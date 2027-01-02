@@ -36,6 +36,7 @@ import Code.Move
 import Compiler.Core.Annotation
 import Compiler.IR.Source
 import Dict exposing (Dict)
+import Formatter
 import Rules.Ast
 import Rules.Check
 import Rules.ToSource
@@ -139,7 +140,12 @@ idOf name names =
 {-| Modules' texts as trees, with their names' ids. `isPackage` says whether a module is a
 package's. `modules` are the others there are.
 -}
-fromTexts : (String -> Bool) -> List ( String, String ) -> SeqDict String Module -> Names -> ( SeqDict String Module, Names )
+fromTexts :
+    (String -> Bool)
+    -> List ( String, String )
+    -> SeqDict String Module
+    -> Names
+    -> ( SeqDict String Module, Names )
 fromTexts isPackage texts modules names =
     let
         parsed : List ( String, Result String Rules.Ast.ParsedModule )
@@ -213,7 +219,9 @@ own declaration =
 
         Rules.Ast.CustomTypeDeclaration data ->
             { kind = Type, namespace = TypeName, name = data.name }
-                :: List.map (\constructor -> { kind = Constructor, namespace = ValueName, name = constructor.name }) data.constructors
+                :: List.map
+                    (\constructor -> { kind = Constructor, namespace = ValueName, name = constructor.name })
+                    data.constructors
 
         Rules.Ast.AliasDeclaration data ->
             [ { kind =
@@ -305,7 +313,13 @@ resolve isPackage declaredIn parsed names =
         -- The names imports give unqualified, with the modules they are from.
         exposed : Dict ( Int, String ) String
         exposed =
-            List.concatMap (\import_ -> List.map (\name -> ( name, import_.moduleName )) (exposedNames (declaredIn import_.moduleName) import_.exposing_)) ours
+            List.concatMap
+                (\import_ ->
+                    List.map
+                        (\name -> ( name, import_.moduleName ))
+                        (exposedNames (declaredIn import_.moduleName) import_.exposing_)
+                )
+                ours
                 |> Dict.fromList
 
         qualifiers : Dict String String
@@ -328,7 +342,10 @@ resolve isPackage declaredIn parsed names =
             if reference.qualifier /= "" then
                 Dict.get reference.qualifier qualifiers |> Maybe.map in_
 
-            else if Maybe.map (\id -> Set.member id ownIds) (Dict.get (key (in_ parsed.name)) withDeclared.ids) == Just True then
+            else if
+                Maybe.map (\id -> Set.member id ownIds) (Dict.get (key (in_ parsed.name)) withDeclared.ids)
+                    == Just True
+            then
                 Just (in_ parsed.name)
 
             else if namespace == ValueName && Set.member reference.name bound then
@@ -385,7 +402,9 @@ resolve isPackage declaredIn parsed names =
                     in
                     ( Dict.insert id name.name soFar, after )
                 )
-                ( List.filterMap (\id -> Dict.get id withDeclared.byId |> Maybe.map (\name -> ( id, name.name ))) (Set.toList ownIds)
+                ( List.filterMap
+                    (\id -> Dict.get id withDeclared.byId |> Maybe.map (\name -> ( id, name.name )))
+                    (Set.toList ownIds)
                     |> Dict.fromList
                 , withDeclared
                 )
@@ -395,7 +414,9 @@ resolve isPackage declaredIn parsed names =
         point bound =
             Rules.Ast.mapDeclaration
                 { region = \_ -> ()
-                , info = \use () -> Maybe.andThen (meaning bound) use |> Maybe.andThen (\name -> Dict.get (key name) withUsed.ids)
+                , info =
+                    \use () ->
+                        Maybe.andThen (meaning bound) use |> Maybe.andThen (\name -> Dict.get (key name) withUsed.ids)
                 , reference = \_ _ reference -> reference
                 , expr = \_ -> Nothing
                 }
@@ -602,7 +623,9 @@ withNames renamed tree =
             byName =
                 Dict.toList renamed
                     |> List.filterMap
-                        (\( id, now ) -> Dict.get id tree.written |> Maybe.map (\old -> ( key { now | name = old }, now.name )))
+                        (\( id, now ) ->
+                            Dict.get id tree.written |> Maybe.map (\old -> ( key { now | name = old }, now.name ))
+                        )
                     |> Dict.fromList
 
             newName : Namespace -> String -> String -> String
@@ -630,19 +653,38 @@ withNames renamed tree =
                 { frame
                     | header =
                         Maybe.map
-                            (\header -> { header | exports = Tuple.mapSecond (exportsWithNames (\namespace -> newName namespace syntax.name)) header.exports })
+                            (\header ->
+                                { header
+                                    | exports =
+                                        Tuple.mapSecond
+                                            (exportsWithNames (\namespace -> newName namespace syntax.name))
+                                            header.exports
+                                }
+                            )
                             frame.header
                 }
             , imports =
                 List.map
-                    (\import_ -> { import_ | exposing_ = exposingWithNames (\namespace -> newName namespace import_.moduleName) import_.exposing_ })
+                    (\import_ ->
+                        { import_
+                            | exposing_ =
+                                exposingWithNames
+                                    (\namespace -> newName namespace import_.moduleName)
+                                    import_.exposing_
+                        }
+                    )
                     syntax.imports
             , declarations =
-                List.map (\item -> declarationWithNames (\namespace -> newName namespace syntax.name) (declaration item)) syntax.declarations
+                List.map
+                    (\item -> declarationWithNames (\namespace -> newName namespace syntax.name) (declaration item))
+                    syntax.declarations
         }
 
 
-declarationWithNames : (Namespace -> String -> String) -> Rules.Ast.Declaration region info -> Rules.Ast.Declaration region info
+declarationWithNames :
+    (Namespace -> String -> String)
+    -> Rules.Ast.Declaration region info
+    -> Rules.Ast.Declaration region info
 declarationWithNames newName declaration =
     case declaration of
         Rules.Ast.ValueDeclaration data ->
@@ -657,7 +699,10 @@ declarationWithNames newName declaration =
             Rules.Ast.CustomTypeDeclaration
                 { data
                     | name = newName TypeName data.name
-                    , constructors = List.map (\constructor -> { constructor | name = newName ValueName constructor.name }) data.constructors
+                    , constructors =
+                        List.map
+                            (\constructor -> { constructor | name = newName ValueName constructor.name })
+                            data.constructors
                 }
 
         Rules.Ast.AliasDeclaration data ->
@@ -698,7 +743,10 @@ exposingWithNames newName exposing_ =
 
 {-| The `exposing` of the `module` line.
 -}
-exportsWithNames : (Namespace -> String -> String) -> Compiler.Core.Annotation.Located Compiler.IR.Source.Exposing -> Compiler.Core.Annotation.Located Compiler.IR.Source.Exposing
+exportsWithNames :
+    (Namespace -> String -> String)
+    -> Compiler.Core.Annotation.Located Compiler.IR.Source.Exposing
+    -> Compiler.Core.Annotation.Located Compiler.IR.Source.Exposing
 exportsWithNames newName =
     mapLocated
         (\exposing_ ->
@@ -739,7 +787,10 @@ mapLocated change (Compiler.Core.Annotation.At region value) =
 
 {-| Renames a top level declaration in modules' texts (by name): the texts that change, formatted.
 -}
-renameTexts : { module_ : String, name : String, newName : String } -> List ( String, String ) -> Result String (List ( String, String ))
+renameTexts :
+    { module_ : String, name : String, newName : String }
+    -> List ( String, String )
+    -> Result String (List ( String, String ))
 renameTexts { module_, name, newName } texts =
     let
         names : Set String
@@ -758,7 +809,7 @@ renameTexts { module_, name, newName } texts =
             (\after ->
                 SeqDict.toList modules
                     |> List.filter (\( _, tree ) -> isRenamed after tree)
-                    |> List.map (Tuple.mapSecond (text after))
+                    |> List.map (Tuple.mapSecond (\tree -> Formatter.shortLines (text after tree)))
             )
 
 
@@ -769,9 +820,19 @@ rename : { module_ : String, name : String, newName : String } -> SeqDict String
 rename { module_, name, newName } modules names =
     case SeqDict.get module_ modules of
         Just (Parsed tree) ->
-            case List.filter (\declared -> isDeclaration declared.kind && currentName names declared.id == name) tree.declared of
+            case
+                List.filter
+                    (\declared -> isDeclaration declared.kind && currentName names declared.id == name)
+                    tree.declared
+            of
                 declared :: _ ->
-                    case List.filterMap identity [ nameProblem declared name newName, clash (declaredIds declared) declared.kind module_ name newName modules names tree ] of
+                    case
+                        List.filterMap
+                            identity
+                            [ nameProblem declared name newName
+                            , clash (declaredIds declared) declared.kind module_ name newName modules names tree
+                            ]
+                    of
                         problem :: _ ->
                             Err problem
 
@@ -921,14 +982,18 @@ clash ids kind module_ name newName modules names source =
 
         binds : Tree -> Bool
         binds tree =
-            kindNamespace kind == ValueName && List.any (\item -> List.member newName (Rules.Ast.boundNames item)) tree.syntax.declarations
+            kindNamespace kind
+                == ValueName
+                && List.any (\item -> List.member newName (Rules.Ast.boundNames item)) tree.syntax.declarations
 
         usesUnqualified : Tree -> Bool
         usesUnqualified tree =
             List.any
                 (\item ->
                     List.any
-                        (\use -> use.reference.qualifier == "" && Maybe.map (\id -> List.member id ids) use.info == Just True)
+                        (\use ->
+                            use.reference.qualifier == "" && Maybe.map (\id -> List.member id ids) use.info == Just True
+                        )
                         (Rules.Ast.declarationNames item)
                 )
                 tree.syntax.declarations
@@ -937,22 +1002,41 @@ clash ids kind module_ name newName modules names source =
         Just (module_ ++ " has a " ++ newName ++ " already.")
 
     else if binds source then
-        Just ("Something in " ++ module_ ++ " is called " ++ newName ++ " already, which the new name would clash with.")
+        Just
+            ("Something in " ++ module_ ++ " is called " ++ newName ++ " already, which the new name would clash with.")
 
     else
         SeqDict.foldr
             (\userName other found ->
                 case other of
                     Parsed tree ->
-                        if userName /= module_ && List.any (\id -> Dict.member id tree.written) ids && usesUnqualified tree && (declares tree || binds tree) then
-                            Just (userName ++ " has its own " ++ newName ++ " and uses " ++ name ++ " unqualified, so the new name would clash there.")
+                        if
+                            userName
+                                /= module_
+                                && List.any (\id -> Dict.member id tree.written) ids
+                                && usesUnqualified tree
+                                && (declares tree || binds tree)
+                        then
+                            Just
+                                (userName
+                                    ++ " has its own "
+                                    ++ newName
+                                    ++ " and uses "
+                                    ++ name
+                                    ++ " unqualified, so the new name would clash there."
+                                )
 
                         else
                             found
 
                     Unparsed source_ ->
                         if mentions module_ name source_ then
-                            Just (userName ++ " uses " ++ module_ ++ " but doesn't parse, so it can't be changed to match.")
+                            Just
+                                (userName
+                                    ++ " uses "
+                                    ++ module_
+                                    ++ " but doesn't parse, so it can't be changed to match."
+                                )
 
                         else
                             found

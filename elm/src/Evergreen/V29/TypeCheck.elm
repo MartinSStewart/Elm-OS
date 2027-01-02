@@ -60,7 +60,14 @@ type alias Entry =
 
 emptyCache : TypeCheckCache
 emptyCache =
-    TypeCheckCache { packages = Nothing, modules = Dict.empty, stamps = 0, waiting = Nothing, results = Dict.empty, working = Nothing }
+    TypeCheckCache
+        { packages = Nothing
+        , modules = Dict.empty
+        , stamps = 0
+        , waiting = Nothing
+        , results = Dict.empty
+        , working = Nothing
+        }
 
 
 {-| One of eco's error reports: its title, where it is (lines and columns from 1, the end

@@ -1009,7 +1009,8 @@ unionEncoderS st (Union u) =
 -}
 unionDecoderS : StringTable -> Bytes.Decode.Decoder Union
 unionDecoderS st =
-    Bytes.Decode.map4 (\vars_ alts_ numAlts_ opts_ -> Union { vars = vars_, alts = alts_, numAlts = numAlts_, opts = opts_ })
+    Bytes.Decode.map4
+        (\vars_ alts_ numAlts_ opts_ -> Union { vars = vars_, alts = alts_, numAlts = numAlts_, opts = opts_ })
         (BD.list (StringTable.stringDec st))
         (BD.list (ctorDecoderS st))
         BD.int
@@ -1034,7 +1035,8 @@ table equal to `st`.
 -}
 ctorDecoderS : StringTable -> Bytes.Decode.Decoder Ctor
 ctorDecoderS st =
-    Bytes.Decode.map4 (\name_ index_ numArgs_ args_ -> Ctor { name = name_, index = index_, numArgs = numArgs_, args = args_ })
+    Bytes.Decode.map4
+        (\name_ index_ numArgs_ args_ -> Ctor { name = name_, index = index_, numArgs = numArgs_, args = args_ })
         (StringTable.stringDec st)
         Index.zeroBasedDecoder
         BD.int

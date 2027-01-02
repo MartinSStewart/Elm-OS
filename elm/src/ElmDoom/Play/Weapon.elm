@@ -463,7 +463,9 @@ punch env n _ =
                 Just target ->
                     w4
                         |> playerSound n Sfx.Punch
-                        |> World.updateMobj mo.id (\m -> { m | angle = Geometry.pointToAngle2 m.x m.y target.x target.y })
+                        |> World.updateMobj
+                            mo.id
+                            (\m -> { m | angle = Geometry.pointToAngle2 m.x m.y target.x target.y })
 
                 Nothing ->
                     w4
@@ -576,7 +578,12 @@ firePlasma env n _ world =
                     ( r, w1 ) =
                         World.pRandom w
                 in
-                Env.setPsprite env n FlashPsp (stateOffset (Defs.weaponInfo p.readyweapon).flashstate (Bitwise.and r 1)) w1
+                Env.setPsprite
+                    env
+                    n
+                    FlashPsp
+                    (stateOffset (Defs.weaponInfo p.readyweapon).flashstate (Bitwise.and r 1))
+                    w1
             )
         |> onPlayerMo n (\_ mo -> Movement.spawnPlayerMissile env mo.id MobjType.Plasma)
 

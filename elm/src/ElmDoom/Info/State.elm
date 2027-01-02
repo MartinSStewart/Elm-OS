@@ -4908,27 +4908,111 @@ defs =
     Array.fromList
         [ { sprite = Sprite.Troo, frame = 0, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Shtg, frame = 4, tics = 0, action = Just Action.Light0, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pung, frame = 0, tics = 1, action = Just Action.WeaponReady, next = Punch, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pung, frame = 0, tics = 1, action = Just Action.Lower, next = Punchdown, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pung, frame = 0, tics = 1, action = Just Action.Raise, next = Punchup, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Pung
+          , frame = 0
+          , tics = 1
+          , action = Just Action.WeaponReady
+          , next = Punch
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pung
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Lower
+          , next = Punchdown
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pung
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Raise
+          , next = Punchup
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Pung, frame = 1, tics = 4, action = Nothing, next = Punch2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Pung, frame = 2, tics = 4, action = Just Action.Punch, next = Punch3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Pung, frame = 3, tics = 5, action = Nothing, next = Punch4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Pung, frame = 2, tics = 4, action = Nothing, next = Punch5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Pung, frame = 1, tics = 5, action = Just Action.ReFire, next = Punch, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pisg, frame = 0, tics = 1, action = Just Action.WeaponReady, next = Pistol, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pisg, frame = 0, tics = 1, action = Just Action.Lower, next = Pistoldown, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pisg, frame = 0, tics = 1, action = Just Action.Raise, next = Pistolup, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Pisg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.WeaponReady
+          , next = Pistol
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pisg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Lower
+          , next = Pistoldown
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pisg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Raise
+          , next = Pistolup
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Pisg, frame = 0, tics = 4, action = Nothing, next = Pistol2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pisg, frame = 1, tics = 6, action = Just Action.FirePistol, next = Pistol3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Pisg
+          , frame = 1
+          , tics = 6
+          , action = Just Action.FirePistol
+          , next = Pistol3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Pisg, frame = 2, tics = 4, action = Nothing, next = Pistol4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pisg, frame = 1, tics = 5, action = Just Action.ReFire, next = Pistol, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pisf, frame = 32768, tics = 7, action = Just Action.Light1, next = Lightdone, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Shtg, frame = 0, tics = 1, action = Just Action.WeaponReady, next = Sgun, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Shtg, frame = 0, tics = 1, action = Just Action.Lower, next = Sgundown, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Pisg
+          , frame = 1
+          , tics = 5
+          , action = Just Action.ReFire
+          , next = Pistol
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pisf
+          , frame = 32768
+          , tics = 7
+          , action = Just Action.Light1
+          , next = Lightdone
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Shtg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.WeaponReady
+          , next = Sgun
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Shtg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Lower
+          , next = Sgundown
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Shtg, frame = 0, tics = 1, action = Just Action.Raise, next = Sgunup, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Shtg, frame = 0, tics = 3, action = Nothing, next = Sgun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Shtg, frame = 0, tics = 7, action = Just Action.FireShotgun, next = Sgun3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Shtg
+          , frame = 0
+          , tics = 7
+          , action = Just Action.FireShotgun
+          , next = Sgun3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Shtg, frame = 1, tics = 5, action = Nothing, next = Sgun4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Shtg, frame = 2, tics = 5, action = Nothing, next = Sgun5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Shtg, frame = 3, tics = 4, action = Nothing, next = Sgun6, misc1 = 0, misc2 = 0 }
@@ -4936,66 +5020,388 @@ defs =
         , { sprite = Sprite.Shtg, frame = 1, tics = 5, action = Nothing, next = Sgun8, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Shtg, frame = 0, tics = 3, action = Nothing, next = Sgun9, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Shtg, frame = 0, tics = 7, action = Just Action.ReFire, next = Sgun, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Shtf, frame = 32768, tics = 4, action = Just Action.Light1, next = Sgunflash2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Shtf, frame = 32769, tics = 3, action = Just Action.Light2, next = Lightdone, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sht2, frame = 0, tics = 1, action = Just Action.WeaponReady, next = Dsgun, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sht2, frame = 0, tics = 1, action = Just Action.Lower, next = Dsgundown, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sht2, frame = 0, tics = 1, action = Just Action.Raise, next = Dsgunup, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Shtf
+          , frame = 32768
+          , tics = 4
+          , action = Just Action.Light1
+          , next = Sgunflash2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Shtf
+          , frame = 32769
+          , tics = 3
+          , action = Just Action.Light2
+          , next = Lightdone
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sht2
+          , frame = 0
+          , tics = 1
+          , action = Just Action.WeaponReady
+          , next = Dsgun
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sht2
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Lower
+          , next = Dsgundown
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sht2
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Raise
+          , next = Dsgunup
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sht2, frame = 0, tics = 3, action = Nothing, next = Dsgun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sht2, frame = 0, tics = 7, action = Just Action.FireShotgun2, next = Dsgun3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sht2
+          , frame = 0
+          , tics = 7
+          , action = Just Action.FireShotgun2
+          , next = Dsgun3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sht2, frame = 1, tics = 7, action = Nothing, next = Dsgun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sht2, frame = 2, tics = 7, action = Just Action.CheckReload, next = Dsgun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sht2, frame = 3, tics = 7, action = Just Action.OpenShotgun2, next = Dsgun6, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sht2
+          , frame = 2
+          , tics = 7
+          , action = Just Action.CheckReload
+          , next = Dsgun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sht2
+          , frame = 3
+          , tics = 7
+          , action = Just Action.OpenShotgun2
+          , next = Dsgun6
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sht2, frame = 4, tics = 7, action = Nothing, next = Dsgun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sht2, frame = 5, tics = 7, action = Just Action.LoadShotgun2, next = Dsgun8, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sht2
+          , frame = 5
+          , tics = 7
+          , action = Just Action.LoadShotgun2
+          , next = Dsgun8
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sht2, frame = 6, tics = 6, action = Nothing, next = Dsgun9, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sht2, frame = 7, tics = 6, action = Just Action.CloseShotgun2, next = Dsgun10, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sht2
+          , frame = 7
+          , tics = 6
+          , action = Just Action.CloseShotgun2
+          , next = Dsgun10
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sht2, frame = 0, tics = 5, action = Just Action.ReFire, next = Dsgun, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sht2, frame = 1, tics = 7, action = Nothing, next = Dsnr2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sht2, frame = 0, tics = 3, action = Nothing, next = Dsgundown, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sht2, frame = 32776, tics = 5, action = Just Action.Light1, next = Dsgunflash2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sht2, frame = 32777, tics = 4, action = Just Action.Light2, next = Lightdone, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Chgg, frame = 0, tics = 1, action = Just Action.WeaponReady, next = Chain, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Chgg, frame = 0, tics = 1, action = Just Action.Lower, next = Chaindown, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Chgg, frame = 0, tics = 1, action = Just Action.Raise, next = Chainup, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Chgg, frame = 0, tics = 4, action = Just Action.FireCGun, next = Chain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Chgg, frame = 1, tics = 4, action = Just Action.FireCGun, next = Chain3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sht2
+          , frame = 32776
+          , tics = 5
+          , action = Just Action.Light1
+          , next = Dsgunflash2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sht2
+          , frame = 32777
+          , tics = 4
+          , action = Just Action.Light2
+          , next = Lightdone
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Chgg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.WeaponReady
+          , next = Chain
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Chgg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Lower
+          , next = Chaindown
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Chgg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Raise
+          , next = Chainup
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Chgg
+          , frame = 0
+          , tics = 4
+          , action = Just Action.FireCGun
+          , next = Chain2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Chgg
+          , frame = 1
+          , tics = 4
+          , action = Just Action.FireCGun
+          , next = Chain3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Chgg, frame = 1, tics = 0, action = Just Action.ReFire, next = Chain, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Chgf, frame = 32768, tics = 5, action = Just Action.Light1, next = Lightdone, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Chgf, frame = 32769, tics = 5, action = Just Action.Light2, next = Lightdone, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misg, frame = 0, tics = 1, action = Just Action.WeaponReady, next = Missile, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misg, frame = 0, tics = 1, action = Just Action.Lower, next = Missiledown, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misg, frame = 0, tics = 1, action = Just Action.Raise, next = Missileup, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misg, frame = 1, tics = 8, action = Just Action.GunFlash, next = Missile2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misg, frame = 1, tics = 12, action = Just Action.FireMissile, next = Missile3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misg, frame = 1, tics = 0, action = Just Action.ReFire, next = Missile, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misf, frame = 32768, tics = 3, action = Just Action.Light1, next = Missileflash2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misf, frame = 32769, tics = 4, action = Nothing, next = Missileflash3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misf, frame = 32770, tics = 4, action = Just Action.Light2, next = Missileflash4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misf, frame = 32771, tics = 4, action = Just Action.Light2, next = Lightdone, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sawg, frame = 2, tics = 4, action = Just Action.WeaponReady, next = Sawb, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sawg, frame = 3, tics = 4, action = Just Action.WeaponReady, next = Saw, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sawg, frame = 2, tics = 1, action = Just Action.Lower, next = Sawdown, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Chgf
+          , frame = 32768
+          , tics = 5
+          , action = Just Action.Light1
+          , next = Lightdone
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Chgf
+          , frame = 32769
+          , tics = 5
+          , action = Just Action.Light2
+          , next = Lightdone
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.WeaponReady
+          , next = Missile
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Lower
+          , next = Missiledown
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Raise
+          , next = Missileup
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misg
+          , frame = 1
+          , tics = 8
+          , action = Just Action.GunFlash
+          , next = Missile2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misg
+          , frame = 1
+          , tics = 12
+          , action = Just Action.FireMissile
+          , next = Missile3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misg
+          , frame = 1
+          , tics = 0
+          , action = Just Action.ReFire
+          , next = Missile
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misf
+          , frame = 32768
+          , tics = 3
+          , action = Just Action.Light1
+          , next = Missileflash2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misf
+          , frame = 32769
+          , tics = 4
+          , action = Nothing
+          , next = Missileflash3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misf
+          , frame = 32770
+          , tics = 4
+          , action = Just Action.Light2
+          , next = Missileflash4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misf
+          , frame = 32771
+          , tics = 4
+          , action = Just Action.Light2
+          , next = Lightdone
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sawg
+          , frame = 2
+          , tics = 4
+          , action = Just Action.WeaponReady
+          , next = Sawb
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sawg
+          , frame = 3
+          , tics = 4
+          , action = Just Action.WeaponReady
+          , next = Saw
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sawg
+          , frame = 2
+          , tics = 1
+          , action = Just Action.Lower
+          , next = Sawdown
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sawg, frame = 2, tics = 1, action = Just Action.Raise, next = Sawup, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sawg, frame = 0, tics = 4, action = Just Action.Saw, next = Saw2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sawg, frame = 1, tics = 4, action = Just Action.Saw, next = Saw3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sawg, frame = 1, tics = 0, action = Just Action.ReFire, next = Saw, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Plsg, frame = 0, tics = 1, action = Just Action.WeaponReady, next = Plasma, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Plsg, frame = 0, tics = 1, action = Just Action.Lower, next = Plasmadown, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Plsg, frame = 0, tics = 1, action = Just Action.Raise, next = Plasmaup, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Plsg, frame = 0, tics = 3, action = Just Action.FirePlasma, next = Plasma2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Plsg, frame = 1, tics = 20, action = Just Action.ReFire, next = Plasma, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Plsf, frame = 32768, tics = 4, action = Just Action.Light1, next = Lightdone, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Plsf, frame = 32769, tics = 4, action = Just Action.Light1, next = Lightdone, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bfgg, frame = 0, tics = 1, action = Just Action.WeaponReady, next = Bfg, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bfgg, frame = 0, tics = 1, action = Just Action.Lower, next = Bfgdown, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Plsg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.WeaponReady
+          , next = Plasma
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Plsg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Lower
+          , next = Plasmadown
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Plsg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Raise
+          , next = Plasmaup
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Plsg
+          , frame = 0
+          , tics = 3
+          , action = Just Action.FirePlasma
+          , next = Plasma2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Plsg
+          , frame = 1
+          , tics = 20
+          , action = Just Action.ReFire
+          , next = Plasma
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Plsf
+          , frame = 32768
+          , tics = 4
+          , action = Just Action.Light1
+          , next = Lightdone
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Plsf
+          , frame = 32769
+          , tics = 4
+          , action = Just Action.Light1
+          , next = Lightdone
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bfgg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.WeaponReady
+          , next = Bfg
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bfgg
+          , frame = 0
+          , tics = 1
+          , action = Just Action.Lower
+          , next = Bfgdown
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bfgg, frame = 0, tics = 1, action = Just Action.Raise, next = Bfgup, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bfgg, frame = 0, tics = 20, action = Just Action.BFGsound, next = Bfg2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bfgg, frame = 1, tics = 10, action = Just Action.GunFlash, next = Bfg3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bfgg, frame = 1, tics = 10, action = Just Action.FireBFG, next = Bfg4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bfgg
+          , frame = 0
+          , tics = 20
+          , action = Just Action.BFGsound
+          , next = Bfg2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bfgg
+          , frame = 1
+          , tics = 10
+          , action = Just Action.GunFlash
+          , next = Bfg3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bfgg
+          , frame = 1
+          , tics = 10
+          , action = Just Action.FireBFG
+          , next = Bfg4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bfgg, frame = 1, tics = 20, action = Just Action.ReFire, next = Bfg, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bfgf, frame = 32768, tics = 11, action = Just Action.Light1, next = Bfgflash2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bfgf, frame = 32769, tics = 6, action = Just Action.Light2, next = Lightdone, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bfgf
+          , frame = 32768
+          , tics = 11
+          , action = Just Action.Light1
+          , next = Bfgflash2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bfgf
+          , frame = 32769
+          , tics = 6
+          , action = Just Action.Light2
+          , next = Lightdone
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Blud, frame = 2, tics = 8, action = Nothing, next = Blood2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Blud, frame = 1, tics = 8, action = Nothing, next = Blood3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Blud, frame = 0, tics = 8, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
@@ -5025,7 +5431,14 @@ defs =
         , { sprite = Sprite.Bfs1, frame = 32769, tics = 4, action = Nothing, next = Bfgshot, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bfe1, frame = 32768, tics = 8, action = Nothing, next = Bfgland2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bfe1, frame = 32769, tics = 8, action = Nothing, next = Bfgland3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bfe1, frame = 32770, tics = 8, action = Just Action.BFGSpray, next = Bfgland4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bfe1
+          , frame = 32770
+          , tics = 8
+          , action = Just Action.BFGSpray
+          , next = Bfgland4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bfe1, frame = 32771, tics = 8, action = Nothing, next = Bfgland5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bfe1, frame = 32772, tics = 8, action = Nothing, next = Bfgland6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bfe1, frame = 32773, tics = 8, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
@@ -5033,7 +5446,14 @@ defs =
         , { sprite = Sprite.Bfe2, frame = 32769, tics = 8, action = Nothing, next = Bfgexp3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bfe2, frame = 32770, tics = 8, action = Nothing, next = Bfgexp4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bfe2, frame = 32771, tics = 8, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misl, frame = 32769, tics = 8, action = Just Action.Explode, next = Explode2, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Misl
+          , frame = 32769
+          , tics = 8
+          , action = Just Action.Explode
+          , next = Explode2
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Misl, frame = 32770, tics = 6, action = Nothing, next = Explode3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Misl, frame = 32771, tics = 4, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Tfog, frame = 32768, tics = 6, action = Nothing, next = Tfog01, misc1 = 0, misc2 = 0 }
@@ -5065,44 +5485,191 @@ defs =
         , { sprite = Sprite.Play, frame = 6, tics = 4, action = Nothing, next = PlayPain2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 6, tics = 4, action = Just Action.Pain, next = Play, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 7, tics = 10, action = Nothing, next = PlayDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Play, frame = 8, tics = 10, action = Just Action.PlayerScream, next = PlayDie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Play, frame = 9, tics = 10, action = Just Action.Fall, next = PlayDie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Play
+          , frame = 8
+          , tics = 10
+          , action = Just Action.PlayerScream
+          , next = PlayDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Play
+          , frame = 9
+          , tics = 10
+          , action = Just Action.Fall
+          , next = PlayDie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Play, frame = 10, tics = 10, action = Nothing, next = PlayDie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 11, tics = 10, action = Nothing, next = PlayDie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 12, tics = 10, action = Nothing, next = PlayDie7, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 13, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 14, tics = 5, action = Nothing, next = PlayXdie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Play, frame = 15, tics = 5, action = Just Action.XScream, next = PlayXdie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Play, frame = 16, tics = 5, action = Just Action.Fall, next = PlayXdie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Play
+          , frame = 15
+          , tics = 5
+          , action = Just Action.XScream
+          , next = PlayXdie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Play
+          , frame = 16
+          , tics = 5
+          , action = Just Action.Fall
+          , next = PlayXdie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Play, frame = 17, tics = 5, action = Nothing, next = PlayXdie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 18, tics = 5, action = Nothing, next = PlayXdie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 19, tics = 5, action = Nothing, next = PlayXdie7, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 20, tics = 5, action = Nothing, next = PlayXdie8, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 21, tics = 5, action = Nothing, next = PlayXdie9, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Play, frame = 22, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 0, tics = 10, action = Just Action.Look, next = PossStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 1, tics = 10, action = Just Action.Look, next = PossStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 0, tics = 4, action = Just Action.Chase, next = PossRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 0, tics = 4, action = Just Action.Chase, next = PossRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 1, tics = 4, action = Just Action.Chase, next = PossRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 1, tics = 4, action = Just Action.Chase, next = PossRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 2, tics = 4, action = Just Action.Chase, next = PossRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 2, tics = 4, action = Just Action.Chase, next = PossRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 3, tics = 4, action = Just Action.Chase, next = PossRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 3, tics = 4, action = Just Action.Chase, next = PossRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 4, tics = 10, action = Just Action.FaceTarget, next = PossAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 5, tics = 8, action = Just Action.PosAttack, next = PossAtk3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Poss
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = PossStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = PossStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 0
+          , tics = 4
+          , action = Just Action.Chase
+          , next = PossRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 0
+          , tics = 4
+          , action = Just Action.Chase
+          , next = PossRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 1
+          , tics = 4
+          , action = Just Action.Chase
+          , next = PossRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 1
+          , tics = 4
+          , action = Just Action.Chase
+          , next = PossRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 2
+          , tics = 4
+          , action = Just Action.Chase
+          , next = PossRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 2
+          , tics = 4
+          , action = Just Action.Chase
+          , next = PossRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 3
+          , tics = 4
+          , action = Just Action.Chase
+          , next = PossRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 3
+          , tics = 4
+          , action = Just Action.Chase
+          , next = PossRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 4
+          , tics = 10
+          , action = Just Action.FaceTarget
+          , next = PossAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 5
+          , tics = 8
+          , action = Just Action.PosAttack
+          , next = PossAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Poss, frame = 4, tics = 8, action = Nothing, next = PossRun1, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Poss, frame = 6, tics = 3, action = Nothing, next = PossPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 6, tics = 3, action = Just Action.Pain, next = PossRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Poss
+          , frame = 6
+          , tics = 3
+          , action = Just Action.Pain
+          , next = PossRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Poss, frame = 7, tics = 5, action = Nothing, next = PossDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 8, tics = 5, action = Just Action.Scream, next = PossDie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 9, tics = 5, action = Just Action.Fall, next = PossDie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Poss
+          , frame = 8
+          , tics = 5
+          , action = Just Action.Scream
+          , next = PossDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 9
+          , tics = 5
+          , action = Just Action.Fall
+          , next = PossDie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Poss, frame = 10, tics = 5, action = Nothing, next = PossDie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Poss, frame = 11, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Poss, frame = 12, tics = 5, action = Nothing, next = PossXdie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 13, tics = 5, action = Just Action.XScream, next = PossXdie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Poss, frame = 14, tics = 5, action = Just Action.Fall, next = PossXdie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Poss
+          , frame = 13
+          , tics = 5
+          , action = Just Action.XScream
+          , next = PossXdie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Poss
+          , frame = 14
+          , tics = 5
+          , action = Just Action.Fall
+          , next = PossXdie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Poss, frame = 15, tics = 5, action = Nothing, next = PossXdie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Poss, frame = 16, tics = 5, action = Nothing, next = PossXdie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Poss, frame = 17, tics = 5, action = Nothing, next = PossXdie7, misc1 = 0, misc2 = 0 }
@@ -5113,29 +5680,148 @@ defs =
         , { sprite = Sprite.Poss, frame = 9, tics = 5, action = Nothing, next = PossRaise3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Poss, frame = 8, tics = 5, action = Nothing, next = PossRaise4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Poss, frame = 7, tics = 5, action = Nothing, next = PossRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 0, tics = 10, action = Just Action.Look, next = SposStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 1, tics = 10, action = Just Action.Look, next = SposStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 0, tics = 3, action = Just Action.Chase, next = SposRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 0, tics = 3, action = Just Action.Chase, next = SposRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 1, tics = 3, action = Just Action.Chase, next = SposRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 1, tics = 3, action = Just Action.Chase, next = SposRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 2, tics = 3, action = Just Action.Chase, next = SposRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 2, tics = 3, action = Just Action.Chase, next = SposRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 3, tics = 3, action = Just Action.Chase, next = SposRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 3, tics = 3, action = Just Action.Chase, next = SposRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 4, tics = 10, action = Just Action.FaceTarget, next = SposAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 32773, tics = 10, action = Just Action.SPosAttack, next = SposAtk3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Spos
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = SposStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = SposStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SposRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SposRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SposRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SposRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SposRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SposRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SposRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SposRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 4
+          , tics = 10
+          , action = Just Action.FaceTarget
+          , next = SposAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 32773
+          , tics = 10
+          , action = Just Action.SPosAttack
+          , next = SposAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Spos, frame = 4, tics = 10, action = Nothing, next = SposRun1, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spos, frame = 6, tics = 3, action = Nothing, next = SposPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 6, tics = 3, action = Just Action.Pain, next = SposRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Spos
+          , frame = 6
+          , tics = 3
+          , action = Just Action.Pain
+          , next = SposRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Spos, frame = 7, tics = 5, action = Nothing, next = SposDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 8, tics = 5, action = Just Action.Scream, next = SposDie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 9, tics = 5, action = Just Action.Fall, next = SposDie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Spos
+          , frame = 8
+          , tics = 5
+          , action = Just Action.Scream
+          , next = SposDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 9
+          , tics = 5
+          , action = Just Action.Fall
+          , next = SposDie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Spos, frame = 10, tics = 5, action = Nothing, next = SposDie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spos, frame = 11, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spos, frame = 12, tics = 5, action = Nothing, next = SposXdie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 13, tics = 5, action = Just Action.XScream, next = SposXdie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spos, frame = 14, tics = 5, action = Just Action.Fall, next = SposXdie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Spos
+          , frame = 13
+          , tics = 5
+          , action = Just Action.XScream
+          , next = SposXdie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spos
+          , frame = 14
+          , tics = 5
+          , action = Just Action.Fall
+          , next = SposXdie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Spos, frame = 15, tics = 5, action = Nothing, next = SposXdie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spos, frame = 16, tics = 5, action = Nothing, next = SposXdie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spos, frame = 17, tics = 5, action = Nothing, next = SposXdie7, misc1 = 0, misc2 = 0 }
@@ -5147,39 +5833,228 @@ defs =
         , { sprite = Sprite.Spos, frame = 9, tics = 5, action = Nothing, next = SposRaise4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spos, frame = 8, tics = 5, action = Nothing, next = SposRaise5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spos, frame = 7, tics = 5, action = Nothing, next = SposRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 0, tics = 10, action = Just Action.Look, next = VileStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 1, tics = 10, action = Just Action.Look, next = VileStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 0, tics = 2, action = Just Action.VileChase, next = VileRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 0, tics = 2, action = Just Action.VileChase, next = VileRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 1, tics = 2, action = Just Action.VileChase, next = VileRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 1, tics = 2, action = Just Action.VileChase, next = VileRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 2, tics = 2, action = Just Action.VileChase, next = VileRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 2, tics = 2, action = Just Action.VileChase, next = VileRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 3, tics = 2, action = Just Action.VileChase, next = VileRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 3, tics = 2, action = Just Action.VileChase, next = VileRun9, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 4, tics = 2, action = Just Action.VileChase, next = VileRun10, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 4, tics = 2, action = Just Action.VileChase, next = VileRun11, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 5, tics = 2, action = Just Action.VileChase, next = VileRun12, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 5, tics = 2, action = Just Action.VileChase, next = VileRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 32774, tics = 0, action = Just Action.VileStart, next = VileAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 32774, tics = 10, action = Just Action.FaceTarget, next = VileAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 32775, tics = 8, action = Just Action.VileTarget, next = VileAtk4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 32776, tics = 8, action = Just Action.FaceTarget, next = VileAtk5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 32777, tics = 8, action = Just Action.FaceTarget, next = VileAtk6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 32778, tics = 8, action = Just Action.FaceTarget, next = VileAtk7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 32779, tics = 8, action = Just Action.FaceTarget, next = VileAtk8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 32780, tics = 8, action = Just Action.FaceTarget, next = VileAtk9, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 32781, tics = 8, action = Just Action.FaceTarget, next = VileAtk10, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 32782, tics = 8, action = Just Action.VileAttack, next = VileAtk11, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Vile
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = VileStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = VileStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 0
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 0
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 1
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 1
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 2
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 2
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 3
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 3
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun9
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 4
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun10
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 4
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun11
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 5
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun12
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 5
+          , tics = 2
+          , action = Just Action.VileChase
+          , next = VileRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 32774
+          , tics = 0
+          , action = Just Action.VileStart
+          , next = VileAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 32774
+          , tics = 10
+          , action = Just Action.FaceTarget
+          , next = VileAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 32775
+          , tics = 8
+          , action = Just Action.VileTarget
+          , next = VileAtk4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 32776
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = VileAtk5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 32777
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = VileAtk6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 32778
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = VileAtk7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 32779
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = VileAtk8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 32780
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = VileAtk9
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 32781
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = VileAtk10
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 32782
+          , tics = 8
+          , action = Just Action.VileAttack
+          , next = VileAtk11
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Vile, frame = 32783, tics = 20, action = Nothing, next = VileRun1, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Vile, frame = 32794, tics = 10, action = Nothing, next = VileHeal2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Vile, frame = 32795, tics = 10, action = Nothing, next = VileHeal3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Vile, frame = 32796, tics = 10, action = Nothing, next = VileRun1, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Vile, frame = 16, tics = 5, action = Nothing, next = VilePain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 16, tics = 5, action = Just Action.Pain, next = VileRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Vile
+          , frame = 16
+          , tics = 5
+          , action = Just Action.Pain
+          , next = VileRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Vile, frame = 16, tics = 7, action = Nothing, next = VileDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 17, tics = 7, action = Just Action.Scream, next = VileDie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Vile, frame = 18, tics = 7, action = Just Action.Fall, next = VileDie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Vile
+          , frame = 17
+          , tics = 7
+          , action = Just Action.Scream
+          , next = VileDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Vile
+          , frame = 18
+          , tics = 7
+          , action = Just Action.Fall
+          , next = VileDie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Vile, frame = 19, tics = 7, action = Nothing, next = VileDie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Vile, frame = 20, tics = 7, action = Nothing, next = VileDie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Vile, frame = 21, tics = 7, action = Nothing, next = VileDie7, misc1 = 0, misc2 = 0 }
@@ -5187,74 +6062,473 @@ defs =
         , { sprite = Sprite.Vile, frame = 23, tics = 5, action = Nothing, next = VileDie9, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Vile, frame = 24, tics = 5, action = Nothing, next = VileDie10, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Vile, frame = 25, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32768, tics = 2, action = Just Action.StartFire, next = Fire2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32769, tics = 2, action = Just Action.Fire, next = Fire3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32768, tics = 2, action = Just Action.Fire, next = Fire4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32769, tics = 2, action = Just Action.Fire, next = Fire5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32770, tics = 2, action = Just Action.FireCrackle, next = Fire6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32769, tics = 2, action = Just Action.Fire, next = Fire7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32770, tics = 2, action = Just Action.Fire, next = Fire8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32769, tics = 2, action = Just Action.Fire, next = Fire9, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32770, tics = 2, action = Just Action.Fire, next = Fire10, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32771, tics = 2, action = Just Action.Fire, next = Fire11, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32770, tics = 2, action = Just Action.Fire, next = Fire12, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32771, tics = 2, action = Just Action.Fire, next = Fire13, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32770, tics = 2, action = Just Action.Fire, next = Fire14, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32771, tics = 2, action = Just Action.Fire, next = Fire15, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32772, tics = 2, action = Just Action.Fire, next = Fire16, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32771, tics = 2, action = Just Action.Fire, next = Fire17, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32772, tics = 2, action = Just Action.Fire, next = Fire18, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32771, tics = 2, action = Just Action.Fire, next = Fire19, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32772, tics = 2, action = Just Action.FireCrackle, next = Fire20, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32773, tics = 2, action = Just Action.Fire, next = Fire21, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32772, tics = 2, action = Just Action.Fire, next = Fire22, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32773, tics = 2, action = Just Action.Fire, next = Fire23, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32772, tics = 2, action = Just Action.Fire, next = Fire24, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32773, tics = 2, action = Just Action.Fire, next = Fire25, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32774, tics = 2, action = Just Action.Fire, next = Fire26, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32775, tics = 2, action = Just Action.Fire, next = Fire27, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32774, tics = 2, action = Just Action.Fire, next = Fire28, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32775, tics = 2, action = Just Action.Fire, next = Fire29, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32774, tics = 2, action = Just Action.Fire, next = Fire30, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32775, tics = 2, action = Just Action.Fire, next = Null, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Fire
+          , frame = 32768
+          , tics = 2
+          , action = Just Action.StartFire
+          , next = Fire2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32769
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32768
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32769
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32770
+          , tics = 2
+          , action = Just Action.FireCrackle
+          , next = Fire6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32769
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32770
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32769
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire9
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32770
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire10
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32771
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire11
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32770
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire12
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32771
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire13
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32770
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire14
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32771
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire15
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32772
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire16
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32771
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire17
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32772
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire18
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32771
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire19
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32772
+          , tics = 2
+          , action = Just Action.FireCrackle
+          , next = Fire20
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32773
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire21
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32772
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire22
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32773
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire23
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32772
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire24
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32773
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire25
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32774
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire26
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32775
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire27
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32774
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire28
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32775
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire29
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32774
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Fire30
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32775
+          , tics = 2
+          , action = Just Action.Fire
+          , next = Null
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Puff, frame = 1, tics = 4, action = Nothing, next = Smoke2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Puff, frame = 2, tics = 4, action = Nothing, next = Smoke3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Puff, frame = 1, tics = 4, action = Nothing, next = Smoke4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Puff, frame = 2, tics = 4, action = Nothing, next = Smoke5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Puff, frame = 3, tics = 4, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatb, frame = 32768, tics = 2, action = Just Action.Tracer, next = Tracer2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatb, frame = 32769, tics = 2, action = Just Action.Tracer, next = Tracer, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Fatb
+          , frame = 32768
+          , tics = 2
+          , action = Just Action.Tracer
+          , next = Tracer2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatb
+          , frame = 32769
+          , tics = 2
+          , action = Just Action.Tracer
+          , next = Tracer
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Fbxp, frame = 32768, tics = 8, action = Nothing, next = Traceexp2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fbxp, frame = 32769, tics = 6, action = Nothing, next = Traceexp3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fbxp, frame = 32770, tics = 4, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 0, tics = 10, action = Just Action.Look, next = SkelStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 1, tics = 10, action = Just Action.Look, next = SkelStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 0, tics = 2, action = Just Action.Chase, next = SkelRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 0, tics = 2, action = Just Action.Chase, next = SkelRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 1, tics = 2, action = Just Action.Chase, next = SkelRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 1, tics = 2, action = Just Action.Chase, next = SkelRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 2, tics = 2, action = Just Action.Chase, next = SkelRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 2, tics = 2, action = Just Action.Chase, next = SkelRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 3, tics = 2, action = Just Action.Chase, next = SkelRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 3, tics = 2, action = Just Action.Chase, next = SkelRun9, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 4, tics = 2, action = Just Action.Chase, next = SkelRun10, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 4, tics = 2, action = Just Action.Chase, next = SkelRun11, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 5, tics = 2, action = Just Action.Chase, next = SkelRun12, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 5, tics = 2, action = Just Action.Chase, next = SkelRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 6, tics = 0, action = Just Action.FaceTarget, next = SkelFist2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 6, tics = 6, action = Just Action.SkelWhoosh, next = SkelFist3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 7, tics = 6, action = Just Action.FaceTarget, next = SkelFist4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 8, tics = 6, action = Just Action.SkelFist, next = SkelRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 32777, tics = 0, action = Just Action.FaceTarget, next = SkelMiss2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 32777, tics = 10, action = Just Action.FaceTarget, next = SkelMiss3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 10, tics = 10, action = Just Action.SkelMissile, next = SkelMiss4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 10, tics = 10, action = Just Action.FaceTarget, next = SkelRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Skel
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = SkelStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = SkelStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 0
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 0
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 1
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 1
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 2
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 2
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 3
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 3
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun9
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 4
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun10
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 4
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun11
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 5
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun12
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 5
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SkelRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 6
+          , tics = 0
+          , action = Just Action.FaceTarget
+          , next = SkelFist2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 6
+          , tics = 6
+          , action = Just Action.SkelWhoosh
+          , next = SkelFist3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 7
+          , tics = 6
+          , action = Just Action.FaceTarget
+          , next = SkelFist4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 8
+          , tics = 6
+          , action = Just Action.SkelFist
+          , next = SkelRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 32777
+          , tics = 0
+          , action = Just Action.FaceTarget
+          , next = SkelMiss2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 32777
+          , tics = 10
+          , action = Just Action.FaceTarget
+          , next = SkelMiss3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 10
+          , tics = 10
+          , action = Just Action.SkelMissile
+          , next = SkelMiss4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 10
+          , tics = 10
+          , action = Just Action.FaceTarget
+          , next = SkelRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Skel, frame = 11, tics = 5, action = Nothing, next = SkelPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 11, tics = 5, action = Just Action.Pain, next = SkelRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Skel
+          , frame = 11
+          , tics = 5
+          , action = Just Action.Pain
+          , next = SkelRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Skel, frame = 11, tics = 7, action = Nothing, next = SkelDie2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Skel, frame = 12, tics = 7, action = Nothing, next = SkelDie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 13, tics = 7, action = Just Action.Scream, next = SkelDie4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skel, frame = 14, tics = 7, action = Just Action.Fall, next = SkelDie5, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Skel
+          , frame = 13
+          , tics = 7
+          , action = Just Action.Scream
+          , next = SkelDie4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skel
+          , frame = 14
+          , tics = 7
+          , action = Just Action.Fall
+          , next = SkelDie5
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Skel, frame = 15, tics = 7, action = Nothing, next = SkelDie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Skel, frame = 16, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Skel, frame = 16, tics = 5, action = Nothing, next = SkelRaise2, misc1 = 0, misc2 = 0 }
@@ -5268,42 +6542,238 @@ defs =
         , { sprite = Sprite.Misl, frame = 32769, tics = 8, action = Nothing, next = Fatshotx2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Misl, frame = 32770, tics = 6, action = Nothing, next = Fatshotx3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Misl, frame = 32771, tics = 4, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 0, tics = 15, action = Just Action.Look, next = FattStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 1, tics = 15, action = Just Action.Look, next = FattStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 0, tics = 4, action = Just Action.Chase, next = FattRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 0, tics = 4, action = Just Action.Chase, next = FattRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 1, tics = 4, action = Just Action.Chase, next = FattRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 1, tics = 4, action = Just Action.Chase, next = FattRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 2, tics = 4, action = Just Action.Chase, next = FattRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 2, tics = 4, action = Just Action.Chase, next = FattRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 3, tics = 4, action = Just Action.Chase, next = FattRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 3, tics = 4, action = Just Action.Chase, next = FattRun9, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 4, tics = 4, action = Just Action.Chase, next = FattRun10, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 4, tics = 4, action = Just Action.Chase, next = FattRun11, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 5, tics = 4, action = Just Action.Chase, next = FattRun12, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 5, tics = 4, action = Just Action.Chase, next = FattRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 6, tics = 20, action = Just Action.FatRaise, next = FattAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 32775, tics = 10, action = Just Action.FatAttack1, next = FattAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 8, tics = 5, action = Just Action.FaceTarget, next = FattAtk4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 6, tics = 5, action = Just Action.FaceTarget, next = FattAtk5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 32775, tics = 10, action = Just Action.FatAttack2, next = FattAtk6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 8, tics = 5, action = Just Action.FaceTarget, next = FattAtk7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 6, tics = 5, action = Just Action.FaceTarget, next = FattAtk8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 32775, tics = 10, action = Just Action.FatAttack3, next = FattAtk9, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 8, tics = 5, action = Just Action.FaceTarget, next = FattAtk10, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 6, tics = 5, action = Just Action.FaceTarget, next = FattRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Fatt
+          , frame = 0
+          , tics = 15
+          , action = Just Action.Look
+          , next = FattStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 1
+          , tics = 15
+          , action = Just Action.Look
+          , next = FattStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 0
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 0
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 1
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 1
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 2
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 2
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 3
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 3
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun9
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 4
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun10
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 4
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun11
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 5
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun12
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 5
+          , tics = 4
+          , action = Just Action.Chase
+          , next = FattRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 6
+          , tics = 20
+          , action = Just Action.FatRaise
+          , next = FattAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 32775
+          , tics = 10
+          , action = Just Action.FatAttack1
+          , next = FattAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 8
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = FattAtk4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 6
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = FattAtk5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 32775
+          , tics = 10
+          , action = Just Action.FatAttack2
+          , next = FattAtk6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 8
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = FattAtk7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 6
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = FattAtk8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 32775
+          , tics = 10
+          , action = Just Action.FatAttack3
+          , next = FattAtk9
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 8
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = FattAtk10
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 6
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = FattRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Fatt, frame = 9, tics = 3, action = Nothing, next = FattPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 9, tics = 3, action = Just Action.Pain, next = FattRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Fatt
+          , frame = 9
+          , tics = 3
+          , action = Just Action.Pain
+          , next = FattRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Fatt, frame = 10, tics = 6, action = Nothing, next = FattDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 11, tics = 6, action = Just Action.Scream, next = FattDie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 12, tics = 6, action = Just Action.Fall, next = FattDie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Fatt
+          , frame = 11
+          , tics = 6
+          , action = Just Action.Scream
+          , next = FattDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fatt
+          , frame = 12
+          , tics = 6
+          , action = Just Action.Fall
+          , next = FattDie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Fatt, frame = 13, tics = 6, action = Nothing, next = FattDie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fatt, frame = 14, tics = 6, action = Nothing, next = FattDie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fatt, frame = 15, tics = 6, action = Nothing, next = FattDie7, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fatt, frame = 16, tics = 6, action = Nothing, next = FattDie8, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fatt, frame = 17, tics = 6, action = Nothing, next = FattDie9, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fatt, frame = 18, tics = 6, action = Nothing, next = FattDie10, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fatt, frame = 19, tics = -1, action = Just Action.BossDeath, next = Null, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Fatt
+          , frame = 19
+          , tics = -1
+          , action = Just Action.BossDeath
+          , next = Null
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Fatt, frame = 17, tics = 5, action = Nothing, next = FattRaise2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fatt, frame = 16, tics = 5, action = Nothing, next = FattRaise3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fatt, frame = 15, tics = 5, action = Nothing, next = FattRaise4, misc1 = 0, misc2 = 0 }
@@ -5312,32 +6782,165 @@ defs =
         , { sprite = Sprite.Fatt, frame = 12, tics = 5, action = Nothing, next = FattRaise7, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fatt, frame = 11, tics = 5, action = Nothing, next = FattRaise8, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fatt, frame = 10, tics = 5, action = Nothing, next = FattRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 0, tics = 10, action = Just Action.Look, next = CposStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 1, tics = 10, action = Just Action.Look, next = CposStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 0, tics = 3, action = Just Action.Chase, next = CposRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 0, tics = 3, action = Just Action.Chase, next = CposRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 1, tics = 3, action = Just Action.Chase, next = CposRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 1, tics = 3, action = Just Action.Chase, next = CposRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 2, tics = 3, action = Just Action.Chase, next = CposRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 2, tics = 3, action = Just Action.Chase, next = CposRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 3, tics = 3, action = Just Action.Chase, next = CposRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 3, tics = 3, action = Just Action.Chase, next = CposRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 4, tics = 10, action = Just Action.FaceTarget, next = CposAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 32773, tics = 4, action = Just Action.CPosAttack, next = CposAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 32772, tics = 4, action = Just Action.CPosAttack, next = CposAtk4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 5, tics = 1, action = Just Action.CPosRefire, next = CposAtk2, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Cpos
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = CposStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = CposStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CposRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CposRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CposRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CposRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CposRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CposRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CposRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CposRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 4
+          , tics = 10
+          , action = Just Action.FaceTarget
+          , next = CposAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 32773
+          , tics = 4
+          , action = Just Action.CPosAttack
+          , next = CposAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 32772
+          , tics = 4
+          , action = Just Action.CPosAttack
+          , next = CposAtk4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 5
+          , tics = 1
+          , action = Just Action.CPosRefire
+          , next = CposAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Cpos, frame = 6, tics = 3, action = Nothing, next = CposPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 6, tics = 3, action = Just Action.Pain, next = CposRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Cpos
+          , frame = 6
+          , tics = 3
+          , action = Just Action.Pain
+          , next = CposRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Cpos, frame = 7, tics = 5, action = Nothing, next = CposDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 8, tics = 5, action = Just Action.Scream, next = CposDie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 9, tics = 5, action = Just Action.Fall, next = CposDie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Cpos
+          , frame = 8
+          , tics = 5
+          , action = Just Action.Scream
+          , next = CposDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 9
+          , tics = 5
+          , action = Just Action.Fall
+          , next = CposDie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Cpos, frame = 10, tics = 5, action = Nothing, next = CposDie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cpos, frame = 11, tics = 5, action = Nothing, next = CposDie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cpos, frame = 12, tics = 5, action = Nothing, next = CposDie7, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cpos, frame = 13, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cpos, frame = 14, tics = 5, action = Nothing, next = CposXdie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 15, tics = 5, action = Just Action.XScream, next = CposXdie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cpos, frame = 16, tics = 5, action = Just Action.Fall, next = CposXdie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Cpos
+          , frame = 15
+          , tics = 5
+          , action = Just Action.XScream
+          , next = CposXdie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cpos
+          , frame = 16
+          , tics = 5
+          , action = Just Action.Fall
+          , next = CposXdie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Cpos, frame = 17, tics = 5, action = Nothing, next = CposXdie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cpos, frame = 18, tics = 5, action = Nothing, next = CposXdie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cpos, frame = 19, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
@@ -5348,30 +6951,156 @@ defs =
         , { sprite = Sprite.Cpos, frame = 9, tics = 5, action = Nothing, next = CposRaise6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cpos, frame = 8, tics = 5, action = Nothing, next = CposRaise7, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cpos, frame = 7, tics = 5, action = Nothing, next = CposRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 0, tics = 10, action = Just Action.Look, next = TrooStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 1, tics = 10, action = Just Action.Look, next = TrooStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 0, tics = 3, action = Just Action.Chase, next = TrooRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 0, tics = 3, action = Just Action.Chase, next = TrooRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 1, tics = 3, action = Just Action.Chase, next = TrooRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 1, tics = 3, action = Just Action.Chase, next = TrooRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 2, tics = 3, action = Just Action.Chase, next = TrooRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 2, tics = 3, action = Just Action.Chase, next = TrooRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 3, tics = 3, action = Just Action.Chase, next = TrooRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 3, tics = 3, action = Just Action.Chase, next = TrooRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 4, tics = 8, action = Just Action.FaceTarget, next = TrooAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 5, tics = 8, action = Just Action.FaceTarget, next = TrooAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 6, tics = 6, action = Just Action.TroopAttack, next = TrooRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Troo
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = TrooStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = TrooStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = TrooRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = TrooRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = TrooRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = TrooRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = TrooRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = TrooRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = TrooRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = TrooRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 4
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = TrooAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 5
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = TrooAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Troo
+          , frame = 6
+          , tics = 6
+          , action = Just Action.TroopAttack
+          , next = TrooRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Troo, frame = 7, tics = 2, action = Nothing, next = TrooPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 7, tics = 2, action = Just Action.Pain, next = TrooRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Troo
+          , frame = 7
+          , tics = 2
+          , action = Just Action.Pain
+          , next = TrooRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Troo, frame = 8, tics = 8, action = Nothing, next = TrooDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 9, tics = 8, action = Just Action.Scream, next = TrooDie3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Troo
+          , frame = 9
+          , tics = 8
+          , action = Just Action.Scream
+          , next = TrooDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Troo, frame = 10, tics = 6, action = Nothing, next = TrooDie4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 11, tics = 6, action = Just Action.Fall, next = TrooDie5, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Troo
+          , frame = 11
+          , tics = 6
+          , action = Just Action.Fall
+          , next = TrooDie5
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Troo, frame = 12, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Troo, frame = 13, tics = 5, action = Nothing, next = TrooXdie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 14, tics = 5, action = Just Action.XScream, next = TrooXdie3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Troo
+          , frame = 14
+          , tics = 5
+          , action = Just Action.XScream
+          , next = TrooXdie3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Troo, frame = 15, tics = 5, action = Nothing, next = TrooXdie4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Troo, frame = 16, tics = 5, action = Just Action.Fall, next = TrooXdie5, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Troo
+          , frame = 16
+          , tics = 5
+          , action = Just Action.Fall
+          , next = TrooXdie5
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Troo, frame = 17, tics = 5, action = Nothing, next = TrooXdie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Troo, frame = 18, tics = 5, action = Nothing, next = TrooXdie7, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Troo, frame = 19, tics = 5, action = Nothing, next = TrooXdie8, misc1 = 0, misc2 = 0 }
@@ -5381,25 +7110,137 @@ defs =
         , { sprite = Sprite.Troo, frame = 10, tics = 6, action = Nothing, next = TrooRaise4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Troo, frame = 9, tics = 6, action = Nothing, next = TrooRaise5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Troo, frame = 8, tics = 6, action = Nothing, next = TrooRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 0, tics = 10, action = Just Action.Look, next = SargStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 1, tics = 10, action = Just Action.Look, next = SargStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 0, tics = 2, action = Just Action.Chase, next = SargRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 0, tics = 2, action = Just Action.Chase, next = SargRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 1, tics = 2, action = Just Action.Chase, next = SargRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 1, tics = 2, action = Just Action.Chase, next = SargRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 2, tics = 2, action = Just Action.Chase, next = SargRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 2, tics = 2, action = Just Action.Chase, next = SargRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 3, tics = 2, action = Just Action.Chase, next = SargRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 3, tics = 2, action = Just Action.Chase, next = SargRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 4, tics = 8, action = Just Action.FaceTarget, next = SargAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 5, tics = 8, action = Just Action.FaceTarget, next = SargAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 6, tics = 8, action = Just Action.SargAttack, next = SargRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sarg
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = SargStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = SargStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 0
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SargRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 0
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SargRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 1
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SargRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 1
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SargRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 2
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SargRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 2
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SargRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 3
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SargRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 3
+          , tics = 2
+          , action = Just Action.Chase
+          , next = SargRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 4
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = SargAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 5
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = SargAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sarg
+          , frame = 6
+          , tics = 8
+          , action = Just Action.SargAttack
+          , next = SargRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sarg, frame = 7, tics = 2, action = Nothing, next = SargPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 7, tics = 2, action = Just Action.Pain, next = SargRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sarg
+          , frame = 7
+          , tics = 2
+          , action = Just Action.Pain
+          , next = SargRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sarg, frame = 8, tics = 8, action = Nothing, next = SargDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 9, tics = 8, action = Just Action.Scream, next = SargDie3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sarg
+          , frame = 9
+          , tics = 8
+          , action = Just Action.Scream
+          , next = SargDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sarg, frame = 10, tics = 4, action = Nothing, next = SargDie4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sarg, frame = 11, tics = 4, action = Just Action.Fall, next = SargDie5, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sarg
+          , frame = 11
+          , tics = 4
+          , action = Just Action.Fall
+          , next = SargDie5
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sarg, frame = 12, tics = 4, action = Nothing, next = SargDie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sarg, frame = 13, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sarg, frame = 13, tics = 5, action = Nothing, next = SargRaise2, misc1 = 0, misc2 = 0 }
@@ -5408,19 +7249,75 @@ defs =
         , { sprite = Sprite.Sarg, frame = 10, tics = 5, action = Nothing, next = SargRaise5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sarg, frame = 9, tics = 5, action = Nothing, next = SargRaise6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sarg, frame = 8, tics = 5, action = Nothing, next = SargRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Head, frame = 0, tics = 10, action = Just Action.Look, next = HeadStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Head, frame = 0, tics = 3, action = Just Action.Chase, next = HeadRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Head, frame = 1, tics = 5, action = Just Action.FaceTarget, next = HeadAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Head, frame = 2, tics = 5, action = Just Action.FaceTarget, next = HeadAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Head, frame = 32771, tics = 5, action = Just Action.HeadAttack, next = HeadRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Head
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = HeadStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Head
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = HeadRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Head
+          , frame = 1
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = HeadAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Head
+          , frame = 2
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = HeadAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Head
+          , frame = 32771
+          , tics = 5
+          , action = Just Action.HeadAttack
+          , next = HeadRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Head, frame = 4, tics = 3, action = Nothing, next = HeadPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Head, frame = 4, tics = 3, action = Just Action.Pain, next = HeadPain3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Head
+          , frame = 4
+          , tics = 3
+          , action = Just Action.Pain
+          , next = HeadPain3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Head, frame = 5, tics = 6, action = Nothing, next = HeadRun1, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Head, frame = 6, tics = 8, action = Nothing, next = HeadDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Head, frame = 7, tics = 8, action = Just Action.Scream, next = HeadDie3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Head
+          , frame = 7
+          , tics = 8
+          , action = Just Action.Scream
+          , next = HeadDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Head, frame = 8, tics = 8, action = Nothing, next = HeadDie4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Head, frame = 9, tics = 8, action = Nothing, next = HeadDie5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Head, frame = 10, tics = 8, action = Just Action.Fall, next = HeadDie6, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Head
+          , frame = 10
+          , tics = 8
+          , action = Just Action.Fall
+          , next = HeadDie6
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Head, frame = 11, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Head, frame = 11, tics = 8, action = Nothing, next = HeadRaise2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Head, frame = 10, tics = 8, action = Nothing, next = HeadRaise3, misc1 = 0, misc2 = 0 }
@@ -5433,28 +7330,147 @@ defs =
         , { sprite = Sprite.Bal7, frame = 32770, tics = 6, action = Nothing, next = Brballx2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bal7, frame = 32771, tics = 6, action = Nothing, next = Brballx3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bal7, frame = 32772, tics = 6, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 0, tics = 10, action = Just Action.Look, next = BossStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 1, tics = 10, action = Just Action.Look, next = BossStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 0, tics = 3, action = Just Action.Chase, next = BossRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 0, tics = 3, action = Just Action.Chase, next = BossRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 1, tics = 3, action = Just Action.Chase, next = BossRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 1, tics = 3, action = Just Action.Chase, next = BossRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 2, tics = 3, action = Just Action.Chase, next = BossRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 2, tics = 3, action = Just Action.Chase, next = BossRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 3, tics = 3, action = Just Action.Chase, next = BossRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 3, tics = 3, action = Just Action.Chase, next = BossRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 4, tics = 8, action = Just Action.FaceTarget, next = BossAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 5, tics = 8, action = Just Action.FaceTarget, next = BossAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 6, tics = 8, action = Just Action.BruisAttack, next = BossRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Boss
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = BossStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = BossStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BossRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BossRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BossRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BossRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BossRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BossRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BossRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BossRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 4
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = BossAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 5
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = BossAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Boss
+          , frame = 6
+          , tics = 8
+          , action = Just Action.BruisAttack
+          , next = BossRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Boss, frame = 7, tics = 2, action = Nothing, next = BossPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 7, tics = 2, action = Just Action.Pain, next = BossRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Boss
+          , frame = 7
+          , tics = 2
+          , action = Just Action.Pain
+          , next = BossRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Boss, frame = 8, tics = 8, action = Nothing, next = BossDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 9, tics = 8, action = Just Action.Scream, next = BossDie3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Boss
+          , frame = 9
+          , tics = 8
+          , action = Just Action.Scream
+          , next = BossDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Boss, frame = 10, tics = 8, action = Nothing, next = BossDie4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 11, tics = 8, action = Just Action.Fall, next = BossDie5, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Boss
+          , frame = 11
+          , tics = 8
+          , action = Just Action.Fall
+          , next = BossDie5
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Boss, frame = 12, tics = 8, action = Nothing, next = BossDie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Boss, frame = 13, tics = 8, action = Nothing, next = BossDie7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Boss, frame = 14, tics = -1, action = Just Action.BossDeath, next = Null, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Boss
+          , frame = 14
+          , tics = -1
+          , action = Just Action.BossDeath
+          , next = Null
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Boss, frame = 14, tics = 8, action = Nothing, next = BossRaise2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Boss, frame = 13, tics = 8, action = Nothing, next = BossRaise3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Boss, frame = 12, tics = 8, action = Nothing, next = BossRaise4, misc1 = 0, misc2 = 0 }
@@ -5462,25 +7478,137 @@ defs =
         , { sprite = Sprite.Boss, frame = 10, tics = 8, action = Nothing, next = BossRaise6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Boss, frame = 9, tics = 8, action = Nothing, next = BossRaise7, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Boss, frame = 8, tics = 8, action = Nothing, next = BossRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 0, tics = 10, action = Just Action.Look, next = Bos2Stnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 1, tics = 10, action = Just Action.Look, next = Bos2Stnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 0, tics = 3, action = Just Action.Chase, next = Bos2Run2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 0, tics = 3, action = Just Action.Chase, next = Bos2Run3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 1, tics = 3, action = Just Action.Chase, next = Bos2Run4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 1, tics = 3, action = Just Action.Chase, next = Bos2Run5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 2, tics = 3, action = Just Action.Chase, next = Bos2Run6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 2, tics = 3, action = Just Action.Chase, next = Bos2Run7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 3, tics = 3, action = Just Action.Chase, next = Bos2Run8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 3, tics = 3, action = Just Action.Chase, next = Bos2Run1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 4, tics = 8, action = Just Action.FaceTarget, next = Bos2Atk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 5, tics = 8, action = Just Action.FaceTarget, next = Bos2Atk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 6, tics = 8, action = Just Action.BruisAttack, next = Bos2Run1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bos2
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = Bos2Stnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = Bos2Stnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = Bos2Run2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = Bos2Run3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = Bos2Run4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = Bos2Run5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = Bos2Run6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = Bos2Run7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = Bos2Run8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = Bos2Run1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 4
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = Bos2Atk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 5
+          , tics = 8
+          , action = Just Action.FaceTarget
+          , next = Bos2Atk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bos2
+          , frame = 6
+          , tics = 8
+          , action = Just Action.BruisAttack
+          , next = Bos2Run1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bos2, frame = 7, tics = 2, action = Nothing, next = Bos2Pain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 7, tics = 2, action = Just Action.Pain, next = Bos2Run1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bos2
+          , frame = 7
+          , tics = 2
+          , action = Just Action.Pain
+          , next = Bos2Run1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bos2, frame = 8, tics = 8, action = Nothing, next = Bos2Die2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 9, tics = 8, action = Just Action.Scream, next = Bos2Die3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bos2
+          , frame = 9
+          , tics = 8
+          , action = Just Action.Scream
+          , next = Bos2Die3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bos2, frame = 10, tics = 8, action = Nothing, next = Bos2Die4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bos2, frame = 11, tics = 8, action = Just Action.Fall, next = Bos2Die5, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bos2
+          , frame = 11
+          , tics = 8
+          , action = Just Action.Fall
+          , next = Bos2Die5
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bos2, frame = 12, tics = 8, action = Nothing, next = Bos2Die6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bos2, frame = 13, tics = 8, action = Nothing, next = Bos2Die7, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bos2, frame = 14, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
@@ -5491,44 +7619,254 @@ defs =
         , { sprite = Sprite.Bos2, frame = 10, tics = 8, action = Nothing, next = Bos2Raise6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bos2, frame = 9, tics = 8, action = Nothing, next = Bos2Raise7, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bos2, frame = 8, tics = 8, action = Nothing, next = Bos2Run1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skul, frame = 32768, tics = 10, action = Just Action.Look, next = SkullStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skul, frame = 32769, tics = 10, action = Just Action.Look, next = SkullStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skul, frame = 32768, tics = 6, action = Just Action.Chase, next = SkullRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skul, frame = 32769, tics = 6, action = Just Action.Chase, next = SkullRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skul, frame = 32770, tics = 10, action = Just Action.FaceTarget, next = SkullAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skul, frame = 32771, tics = 4, action = Just Action.SkullAttack, next = SkullAtk3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Skul
+          , frame = 32768
+          , tics = 10
+          , action = Just Action.Look
+          , next = SkullStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skul
+          , frame = 32769
+          , tics = 10
+          , action = Just Action.Look
+          , next = SkullStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skul
+          , frame = 32768
+          , tics = 6
+          , action = Just Action.Chase
+          , next = SkullRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skul
+          , frame = 32769
+          , tics = 6
+          , action = Just Action.Chase
+          , next = SkullRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skul
+          , frame = 32770
+          , tics = 10
+          , action = Just Action.FaceTarget
+          , next = SkullAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Skul
+          , frame = 32771
+          , tics = 4
+          , action = Just Action.SkullAttack
+          , next = SkullAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Skul, frame = 32770, tics = 4, action = Nothing, next = SkullAtk4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Skul, frame = 32771, tics = 4, action = Nothing, next = SkullAtk3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Skul, frame = 32772, tics = 3, action = Nothing, next = SkullPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skul, frame = 32772, tics = 3, action = Just Action.Pain, next = SkullRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Skul
+          , frame = 32772
+          , tics = 3
+          , action = Just Action.Pain
+          , next = SkullRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Skul, frame = 32773, tics = 6, action = Nothing, next = SkullDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skul, frame = 32774, tics = 6, action = Just Action.Scream, next = SkullDie3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Skul
+          , frame = 32774
+          , tics = 6
+          , action = Just Action.Scream
+          , next = SkullDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Skul, frame = 32775, tics = 6, action = Nothing, next = SkullDie4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Skul, frame = 32776, tics = 6, action = Just Action.Fall, next = SkullDie5, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Skul
+          , frame = 32776
+          , tics = 6
+          , action = Just Action.Fall
+          , next = SkullDie5
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Skul, frame = 9, tics = 6, action = Nothing, next = SkullDie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Skul, frame = 10, tics = 6, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 0, tics = 10, action = Just Action.Look, next = SpidStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 1, tics = 10, action = Just Action.Look, next = SpidStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 0, tics = 3, action = Just Action.Metal, next = SpidRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 0, tics = 3, action = Just Action.Chase, next = SpidRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 1, tics = 3, action = Just Action.Chase, next = SpidRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 1, tics = 3, action = Just Action.Chase, next = SpidRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 2, tics = 3, action = Just Action.Metal, next = SpidRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 2, tics = 3, action = Just Action.Chase, next = SpidRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 3, tics = 3, action = Just Action.Chase, next = SpidRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 3, tics = 3, action = Just Action.Chase, next = SpidRun9, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 4, tics = 3, action = Just Action.Metal, next = SpidRun10, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 4, tics = 3, action = Just Action.Chase, next = SpidRun11, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 5, tics = 3, action = Just Action.Chase, next = SpidRun12, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 5, tics = 3, action = Just Action.Chase, next = SpidRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 32768, tics = 20, action = Just Action.FaceTarget, next = SpidAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 32774, tics = 4, action = Just Action.SPosAttack, next = SpidAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 32775, tics = 4, action = Just Action.SPosAttack, next = SpidAtk4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 32775, tics = 1, action = Just Action.SpidRefire, next = SpidAtk2, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Spid
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = SpidStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = SpidStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Metal
+          , next = SpidRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SpidRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SpidRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SpidRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Metal
+          , next = SpidRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SpidRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SpidRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SpidRun9
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 4
+          , tics = 3
+          , action = Just Action.Metal
+          , next = SpidRun10
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 4
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SpidRun11
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 5
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SpidRun12
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 5
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SpidRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 32768
+          , tics = 20
+          , action = Just Action.FaceTarget
+          , next = SpidAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 32774
+          , tics = 4
+          , action = Just Action.SPosAttack
+          , next = SpidAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 32775
+          , tics = 4
+          , action = Just Action.SPosAttack
+          , next = SpidAtk4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 32775
+          , tics = 1
+          , action = Just Action.SpidRefire
+          , next = SpidAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Spid, frame = 8, tics = 3, action = Nothing, next = SpidPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 8, tics = 3, action = Just Action.Pain, next = SpidRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 9, tics = 20, action = Just Action.Scream, next = SpidDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 10, tics = 10, action = Just Action.Fall, next = SpidDie3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Spid
+          , frame = 8
+          , tics = 3
+          , action = Just Action.Pain
+          , next = SpidRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 9
+          , tics = 20
+          , action = Just Action.Scream
+          , next = SpidDie2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Spid
+          , frame = 10
+          , tics = 10
+          , action = Just Action.Fall
+          , next = SpidDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Spid, frame = 11, tics = 10, action = Nothing, next = SpidDie4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spid, frame = 12, tics = 10, action = Nothing, next = SpidDie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spid, frame = 13, tics = 10, action = Nothing, next = SpidDie6, misc1 = 0, misc2 = 0 }
@@ -5537,35 +7875,189 @@ defs =
         , { sprite = Sprite.Spid, frame = 16, tics = 10, action = Nothing, next = SpidDie9, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spid, frame = 17, tics = 10, action = Nothing, next = SpidDie10, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Spid, frame = 18, tics = 30, action = Nothing, next = SpidDie11, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Spid, frame = 18, tics = -1, action = Just Action.BossDeath, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 0, tics = 10, action = Just Action.Look, next = BspiStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 1, tics = 10, action = Just Action.Look, next = BspiStnd, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Spid
+          , frame = 18
+          , tics = -1
+          , action = Just Action.BossDeath
+          , next = Null
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = BspiStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = BspiStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bspi, frame = 0, tics = 20, action = Nothing, next = BspiRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 0, tics = 3, action = Just Action.BabyMetal, next = BspiRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 0, tics = 3, action = Just Action.Chase, next = BspiRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 1, tics = 3, action = Just Action.Chase, next = BspiRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 1, tics = 3, action = Just Action.Chase, next = BspiRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 2, tics = 3, action = Just Action.Chase, next = BspiRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 2, tics = 3, action = Just Action.Chase, next = BspiRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 3, tics = 3, action = Just Action.BabyMetal, next = BspiRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 3, tics = 3, action = Just Action.Chase, next = BspiRun9, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 4, tics = 3, action = Just Action.Chase, next = BspiRun10, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 4, tics = 3, action = Just Action.Chase, next = BspiRun11, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 5, tics = 3, action = Just Action.Chase, next = BspiRun12, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 5, tics = 3, action = Just Action.Chase, next = BspiRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 32768, tics = 20, action = Just Action.FaceTarget, next = BspiAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 32774, tics = 4, action = Just Action.BspiAttack, next = BspiAtk3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bspi
+          , frame = 0
+          , tics = 3
+          , action = Just Action.BabyMetal
+          , next = BspiRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BspiRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BspiRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BspiRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BspiRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BspiRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 3
+          , tics = 3
+          , action = Just Action.BabyMetal
+          , next = BspiRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BspiRun9
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 4
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BspiRun10
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 4
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BspiRun11
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 5
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BspiRun12
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 5
+          , tics = 3
+          , action = Just Action.Chase
+          , next = BspiRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 32768
+          , tics = 20
+          , action = Just Action.FaceTarget
+          , next = BspiAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 32774
+          , tics = 4
+          , action = Just Action.BspiAttack
+          , next = BspiAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bspi, frame = 32775, tics = 4, action = Nothing, next = BspiAtk4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 32775, tics = 1, action = Just Action.SpidRefire, next = BspiAtk2, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bspi
+          , frame = 32775
+          , tics = 1
+          , action = Just Action.SpidRefire
+          , next = BspiAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bspi, frame = 8, tics = 3, action = Nothing, next = BspiPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 8, tics = 3, action = Just Action.Pain, next = BspiRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 9, tics = 20, action = Just Action.Scream, next = BspiDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 10, tics = 7, action = Just Action.Fall, next = BspiDie3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bspi
+          , frame = 8
+          , tics = 3
+          , action = Just Action.Pain
+          , next = BspiRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 9
+          , tics = 20
+          , action = Just Action.Scream
+          , next = BspiDie2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bspi
+          , frame = 10
+          , tics = 7
+          , action = Just Action.Fall
+          , next = BspiDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bspi, frame = 11, tics = 7, action = Nothing, next = BspiDie4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bspi, frame = 12, tics = 7, action = Nothing, next = BspiDie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bspi, frame = 13, tics = 7, action = Nothing, next = BspiDie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bspi, frame = 14, tics = 7, action = Nothing, next = BspiDie7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bspi, frame = 15, tics = -1, action = Just Action.BossDeath, next = Null, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bspi
+          , frame = 15
+          , tics = -1
+          , action = Just Action.BossDeath
+          , next = Null
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bspi, frame = 15, tics = 5, action = Nothing, next = BspiRaise2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bspi, frame = 14, tics = 5, action = Nothing, next = BspiRaise3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bspi, frame = 13, tics = 5, action = Nothing, next = BspiRaise4, misc1 = 0, misc2 = 0 }
@@ -5580,51 +8072,289 @@ defs =
         , { sprite = Sprite.Apbx, frame = 32770, tics = 5, action = Nothing, next = ArachPlex4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Apbx, frame = 32771, tics = 5, action = Nothing, next = ArachPlex5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Apbx, frame = 32772, tics = 5, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 0, tics = 10, action = Just Action.Look, next = CyberStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 1, tics = 10, action = Just Action.Look, next = CyberStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 0, tics = 3, action = Just Action.Hoof, next = CyberRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 0, tics = 3, action = Just Action.Chase, next = CyberRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 1, tics = 3, action = Just Action.Chase, next = CyberRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 1, tics = 3, action = Just Action.Chase, next = CyberRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 2, tics = 3, action = Just Action.Chase, next = CyberRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 2, tics = 3, action = Just Action.Chase, next = CyberRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 3, tics = 3, action = Just Action.Metal, next = CyberRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 3, tics = 3, action = Just Action.Chase, next = CyberRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 4, tics = 6, action = Just Action.FaceTarget, next = CyberAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 5, tics = 12, action = Just Action.CyberAttack, next = CyberAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 4, tics = 12, action = Just Action.FaceTarget, next = CyberAtk4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 5, tics = 12, action = Just Action.CyberAttack, next = CyberAtk5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 4, tics = 12, action = Just Action.FaceTarget, next = CyberAtk6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 5, tics = 12, action = Just Action.CyberAttack, next = CyberRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 6, tics = 10, action = Just Action.Pain, next = CyberRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Cybr
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = CyberStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = CyberStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Hoof
+          , next = CyberRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CyberRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CyberRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CyberRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CyberRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CyberRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Metal
+          , next = CyberRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = CyberRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 4
+          , tics = 6
+          , action = Just Action.FaceTarget
+          , next = CyberAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 5
+          , tics = 12
+          , action = Just Action.CyberAttack
+          , next = CyberAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 4
+          , tics = 12
+          , action = Just Action.FaceTarget
+          , next = CyberAtk4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 5
+          , tics = 12
+          , action = Just Action.CyberAttack
+          , next = CyberAtk5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 4
+          , tics = 12
+          , action = Just Action.FaceTarget
+          , next = CyberAtk6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 5
+          , tics = 12
+          , action = Just Action.CyberAttack
+          , next = CyberRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Cybr
+          , frame = 6
+          , tics = 10
+          , action = Just Action.Pain
+          , next = CyberRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Cybr, frame = 7, tics = 10, action = Nothing, next = CyberDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 8, tics = 10, action = Just Action.Scream, next = CyberDie3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Cybr
+          , frame = 8
+          , tics = 10
+          , action = Just Action.Scream
+          , next = CyberDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Cybr, frame = 9, tics = 10, action = Nothing, next = CyberDie4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cybr, frame = 10, tics = 10, action = Nothing, next = CyberDie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cybr, frame = 11, tics = 10, action = Nothing, next = CyberDie6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 12, tics = 10, action = Just Action.Fall, next = CyberDie7, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Cybr
+          , frame = 12
+          , tics = 10
+          , action = Just Action.Fall
+          , next = CyberDie7
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Cybr, frame = 13, tics = 10, action = Nothing, next = CyberDie8, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cybr, frame = 14, tics = 10, action = Nothing, next = CyberDie9, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Cybr, frame = 15, tics = 30, action = Nothing, next = CyberDie10, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Cybr, frame = 15, tics = -1, action = Just Action.BossDeath, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 0, tics = 10, action = Just Action.Look, next = PainStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 0, tics = 3, action = Just Action.Chase, next = PainRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 0, tics = 3, action = Just Action.Chase, next = PainRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 1, tics = 3, action = Just Action.Chase, next = PainRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 1, tics = 3, action = Just Action.Chase, next = PainRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 2, tics = 3, action = Just Action.Chase, next = PainRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 2, tics = 3, action = Just Action.Chase, next = PainRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 3, tics = 5, action = Just Action.FaceTarget, next = PainAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 4, tics = 5, action = Just Action.FaceTarget, next = PainAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 32773, tics = 5, action = Just Action.FaceTarget, next = PainAtk4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 32773, tics = 0, action = Just Action.PainAttack, next = PainRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Cybr
+          , frame = 15
+          , tics = -1
+          , action = Just Action.BossDeath
+          , next = Null
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = PainStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = PainRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = PainRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = PainRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = PainRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = PainRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = PainRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 3
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = PainAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 4
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = PainAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 32773
+          , tics = 5
+          , action = Just Action.FaceTarget
+          , next = PainAtk4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Pain
+          , frame = 32773
+          , tics = 0
+          , action = Just Action.PainAttack
+          , next = PainRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Pain, frame = 6, tics = 6, action = Nothing, next = PainPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 6, tics = 6, action = Just Action.Pain, next = PainRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Pain
+          , frame = 6
+          , tics = 6
+          , action = Just Action.Pain
+          , next = PainRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Pain, frame = 32775, tics = 8, action = Nothing, next = PainDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 32776, tics = 8, action = Just Action.Scream, next = PainDie3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Pain
+          , frame = 32776
+          , tics = 8
+          , action = Just Action.Scream
+          , next = PainDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Pain, frame = 32777, tics = 8, action = Nothing, next = PainDie4, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Pain, frame = 32778, tics = 8, action = Nothing, next = PainDie5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Pain, frame = 32779, tics = 8, action = Just Action.PainDie, next = PainDie6, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Pain
+          , frame = 32779
+          , tics = 8
+          , action = Just Action.PainDie
+          , next = PainDie6
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Pain, frame = 32780, tics = 8, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Pain, frame = 12, tics = 8, action = Nothing, next = PainRaise2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Pain, frame = 11, tics = 8, action = Nothing, next = PainRaise3, misc1 = 0, misc2 = 0 }
@@ -5632,32 +8362,179 @@ defs =
         , { sprite = Sprite.Pain, frame = 9, tics = 8, action = Nothing, next = PainRaise5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Pain, frame = 8, tics = 8, action = Nothing, next = PainRaise6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Pain, frame = 7, tics = 8, action = Nothing, next = PainRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 0, tics = 10, action = Just Action.Look, next = SswvStnd2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 1, tics = 10, action = Just Action.Look, next = SswvStnd, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 0, tics = 3, action = Just Action.Chase, next = SswvRun2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 0, tics = 3, action = Just Action.Chase, next = SswvRun3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 1, tics = 3, action = Just Action.Chase, next = SswvRun4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 1, tics = 3, action = Just Action.Chase, next = SswvRun5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 2, tics = 3, action = Just Action.Chase, next = SswvRun6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 2, tics = 3, action = Just Action.Chase, next = SswvRun7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 3, tics = 3, action = Just Action.Chase, next = SswvRun8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 3, tics = 3, action = Just Action.Chase, next = SswvRun1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 4, tics = 10, action = Just Action.FaceTarget, next = SswvAtk2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 5, tics = 10, action = Just Action.FaceTarget, next = SswvAtk3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 32774, tics = 4, action = Just Action.CPosAttack, next = SswvAtk4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 5, tics = 6, action = Just Action.FaceTarget, next = SswvAtk5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 32774, tics = 4, action = Just Action.CPosAttack, next = SswvAtk6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 5, tics = 1, action = Just Action.CPosRefire, next = SswvAtk2, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sswv
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = SswvStnd2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 1
+          , tics = 10
+          , action = Just Action.Look
+          , next = SswvStnd
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SswvRun2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 0
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SswvRun3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SswvRun4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 1
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SswvRun5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SswvRun6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 2
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SswvRun7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SswvRun8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 3
+          , tics = 3
+          , action = Just Action.Chase
+          , next = SswvRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 4
+          , tics = 10
+          , action = Just Action.FaceTarget
+          , next = SswvAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 5
+          , tics = 10
+          , action = Just Action.FaceTarget
+          , next = SswvAtk3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 32774
+          , tics = 4
+          , action = Just Action.CPosAttack
+          , next = SswvAtk4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 5
+          , tics = 6
+          , action = Just Action.FaceTarget
+          , next = SswvAtk5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 32774
+          , tics = 4
+          , action = Just Action.CPosAttack
+          , next = SswvAtk6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 5
+          , tics = 1
+          , action = Just Action.CPosRefire
+          , next = SswvAtk2
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sswv, frame = 7, tics = 3, action = Nothing, next = SswvPain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 7, tics = 3, action = Just Action.Pain, next = SswvRun1, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sswv
+          , frame = 7
+          , tics = 3
+          , action = Just Action.Pain
+          , next = SswvRun1
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sswv, frame = 8, tics = 5, action = Nothing, next = SswvDie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 9, tics = 5, action = Just Action.Scream, next = SswvDie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 10, tics = 5, action = Just Action.Fall, next = SswvDie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sswv
+          , frame = 9
+          , tics = 5
+          , action = Just Action.Scream
+          , next = SswvDie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 10
+          , tics = 5
+          , action = Just Action.Fall
+          , next = SswvDie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sswv, frame = 11, tics = 5, action = Nothing, next = SswvDie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sswv, frame = 12, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sswv, frame = 13, tics = 5, action = Nothing, next = SswvXdie2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 14, tics = 5, action = Just Action.XScream, next = SswvXdie3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 15, tics = 5, action = Just Action.Fall, next = SswvXdie4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Sswv
+          , frame = 14
+          , tics = 5
+          , action = Just Action.XScream
+          , next = SswvXdie3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 15
+          , tics = 5
+          , action = Just Action.Fall
+          , next = SswvXdie4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Sswv, frame = 16, tics = 5, action = Nothing, next = SswvXdie5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sswv, frame = 17, tics = 5, action = Nothing, next = SswvXdie6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Sswv, frame = 18, tics = 5, action = Nothing, next = SswvXdie7, misc1 = 0, misc2 = 0 }
@@ -5672,7 +8549,14 @@ defs =
         , { sprite = Sprite.Keen, frame = 0, tics = -1, action = Nothing, next = Keenstnd, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Keen, frame = 0, tics = 6, action = Nothing, next = Commkeen2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Keen, frame = 1, tics = 6, action = Nothing, next = Commkeen3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Keen, frame = 2, tics = 6, action = Just Action.Scream, next = Commkeen4, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Keen
+          , frame = 2
+          , tics = 6
+          , action = Just Action.Scream
+          , next = Commkeen4
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Keen, frame = 3, tics = 6, action = Nothing, next = Commkeen5, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Keen, frame = 4, tics = 6, action = Nothing, next = Commkeen6, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Keen, frame = 5, tics = 6, action = Nothing, next = Commkeen7, misc1 = 0, misc2 = 0 }
@@ -5680,34 +8564,195 @@ defs =
         , { sprite = Sprite.Keen, frame = 7, tics = 6, action = Nothing, next = Commkeen9, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Keen, frame = 8, tics = 6, action = Nothing, next = Commkeen10, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Keen, frame = 9, tics = 6, action = Nothing, next = Commkeen11, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Keen, frame = 10, tics = 6, action = Just Action.KeenDie, next = Commkeen12, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Keen
+          , frame = 10
+          , tics = 6
+          , action = Just Action.KeenDie
+          , next = Commkeen12
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Keen, frame = 11, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Keen, frame = 12, tics = 4, action = Nothing, next = Keenpain2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Keen, frame = 12, tics = 8, action = Just Action.Pain, next = Keenstnd, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Keen
+          , frame = 12
+          , tics = 8
+          , action = Just Action.Pain
+          , next = Keenstnd
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bbrn, frame = 0, tics = -1, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bbrn, frame = 1, tics = 36, action = Just Action.BrainPain, next = Brain, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bbrn, frame = 0, tics = 100, action = Just Action.BrainScream, next = BrainDie2, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bbrn
+          , frame = 1
+          , tics = 36
+          , action = Just Action.BrainPain
+          , next = Brain
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bbrn
+          , frame = 0
+          , tics = 100
+          , action = Just Action.BrainScream
+          , next = BrainDie2
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bbrn, frame = 0, tics = 10, action = Nothing, next = BrainDie3, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bbrn, frame = 0, tics = 10, action = Nothing, next = BrainDie4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bbrn, frame = 0, tics = -1, action = Just Action.BrainDie, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 0, tics = 10, action = Just Action.Look, next = Braineye, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 0, tics = 181, action = Just Action.BrainAwake, next = Braineye1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Sswv, frame = 0, tics = 150, action = Just Action.BrainSpit, next = Braineye1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bosf, frame = 32768, tics = 3, action = Just Action.SpawnSound, next = Spawn2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bosf, frame = 32769, tics = 3, action = Just Action.SpawnFly, next = Spawn3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bosf, frame = 32770, tics = 3, action = Just Action.SpawnFly, next = Spawn4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bosf, frame = 32771, tics = 3, action = Just Action.SpawnFly, next = Spawn1, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32768, tics = 4, action = Just Action.Fire, next = Spawnfire2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32769, tics = 4, action = Just Action.Fire, next = Spawnfire3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32770, tics = 4, action = Just Action.Fire, next = Spawnfire4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32771, tics = 4, action = Just Action.Fire, next = Spawnfire5, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32772, tics = 4, action = Just Action.Fire, next = Spawnfire6, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32773, tics = 4, action = Just Action.Fire, next = Spawnfire7, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32774, tics = 4, action = Just Action.Fire, next = Spawnfire8, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Fire, frame = 32775, tics = 4, action = Just Action.Fire, next = Null, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misl, frame = 32769, tics = 10, action = Nothing, next = Brainexplode2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misl, frame = 32770, tics = 10, action = Nothing, next = Brainexplode3, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Misl, frame = 32771, tics = 10, action = Just Action.BrainExplode, next = Null, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bbrn
+          , frame = 0
+          , tics = -1
+          , action = Just Action.BrainDie
+          , next = Null
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 0
+          , tics = 10
+          , action = Just Action.Look
+          , next = Braineye
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 0
+          , tics = 181
+          , action = Just Action.BrainAwake
+          , next = Braineye1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Sswv
+          , frame = 0
+          , tics = 150
+          , action = Just Action.BrainSpit
+          , next = Braineye1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bosf
+          , frame = 32768
+          , tics = 3
+          , action = Just Action.SpawnSound
+          , next = Spawn2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bosf
+          , frame = 32769
+          , tics = 3
+          , action = Just Action.SpawnFly
+          , next = Spawn3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bosf
+          , frame = 32770
+          , tics = 3
+          , action = Just Action.SpawnFly
+          , next = Spawn4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Bosf
+          , frame = 32771
+          , tics = 3
+          , action = Just Action.SpawnFly
+          , next = Spawn1
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32768
+          , tics = 4
+          , action = Just Action.Fire
+          , next = Spawnfire2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32769
+          , tics = 4
+          , action = Just Action.Fire
+          , next = Spawnfire3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32770
+          , tics = 4
+          , action = Just Action.Fire
+          , next = Spawnfire4
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32771
+          , tics = 4
+          , action = Just Action.Fire
+          , next = Spawnfire5
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32772
+          , tics = 4
+          , action = Just Action.Fire
+          , next = Spawnfire6
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32773
+          , tics = 4
+          , action = Just Action.Fire
+          , next = Spawnfire7
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32774
+          , tics = 4
+          , action = Just Action.Fire
+          , next = Spawnfire8
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Fire
+          , frame = 32775
+          , tics = 4
+          , action = Just Action.Fire
+          , next = Null
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misl
+          , frame = 32769
+          , tics = 10
+          , action = Nothing
+          , next = Brainexplode2
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misl
+          , frame = 32770
+          , tics = 10
+          , action = Nothing
+          , next = Brainexplode3
+          , misc1 = 0
+          , misc2 = 0
+          }
+        , { sprite = Sprite.Misl
+          , frame = 32771
+          , tics = 10
+          , action = Just Action.BrainExplode
+          , next = Null
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Arm1, frame = 0, tics = 6, action = Nothing, next = Arm1a, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Arm1, frame = 32769, tics = 7, action = Nothing, next = Arm1, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Arm2, frame = 0, tics = 6, action = Nothing, next = Arm2a, misc1 = 0, misc2 = 0 }
@@ -5715,9 +8760,23 @@ defs =
         , { sprite = Sprite.Bar1, frame = 0, tics = 6, action = Nothing, next = Bar2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bar1, frame = 1, tics = 6, action = Nothing, next = Bar1, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Bexp, frame = 32768, tics = 5, action = Nothing, next = Bexp2, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bexp, frame = 32769, tics = 5, action = Just Action.Scream, next = Bexp3, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bexp
+          , frame = 32769
+          , tics = 5
+          , action = Just Action.Scream
+          , next = Bexp3
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bexp, frame = 32770, tics = 5, action = Nothing, next = Bexp4, misc1 = 0, misc2 = 0 }
-        , { sprite = Sprite.Bexp, frame = 32771, tics = 10, action = Just Action.Explode, next = Bexp5, misc1 = 0, misc2 = 0 }
+        , { sprite = Sprite.Bexp
+          , frame = 32771
+          , tics = 10
+          , action = Just Action.Explode
+          , next = Bexp5
+          , misc1 = 0
+          , misc2 = 0
+          }
         , { sprite = Sprite.Bexp, frame = 32772, tics = 10, action = Nothing, next = Null, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fcan, frame = 32768, tics = 4, action = Nothing, next = Bbar2, misc1 = 0, misc2 = 0 }
         , { sprite = Sprite.Fcan, frame = 32769, tics = 4, action = Nothing, next = Bbar3, misc1 = 0, misc2 = 0 }

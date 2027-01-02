@@ -297,7 +297,12 @@ resolve base relative =
         let
             folders : List String
             folders =
-                String.split "?" base |> List.head |> Maybe.withDefault "" |> String.split "/" |> List.reverse |> List.drop 1
+                String.split "?" base
+                    |> List.head
+                    |> Maybe.withDefault ""
+                    |> String.split "/"
+                    |> List.reverse
+                    |> List.drop 1
 
             {- How many folders up it goes, and what is left of it then. -}
             up : Int -> String -> ( Int, String )
@@ -376,7 +381,9 @@ feedVideo item =
                         _ ->
                             ""
                 , channelId = Nothing
-                , thumbnail = attribute "<media:thumbnail height=\"540\" width=\"960\" url=\"" item |> String.replace "_960?" "_320?"
+                , thumbnail =
+                    attribute "<media:thumbnail height=\"540\" width=\"960\" url=\"" item
+                        |> String.replace "_960?" "_320?"
                 , length =
                     case String.toInt (attribute "medium=\"video\" duration=\"" item) of
                         Just seconds ->

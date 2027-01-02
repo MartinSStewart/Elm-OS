@@ -133,7 +133,12 @@ setPsprite env n psp state world =
                     placed =
                         if st.misc1 /= 0 then
                             -- coordinate set
-                            { sprite | state = Just state, tics = st.tics, sx = Fixed.fromInt st.misc1, sy = Fixed.fromInt st.misc2 }
+                            { sprite
+                                | state = Just state
+                                , tics = st.tics
+                                , sx = Fixed.fromInt st.misc1
+                                , sy = Fixed.fromInt st.misc2
+                            }
 
                         else
                             { sprite | state = Just state, tics = st.tics }

@@ -378,7 +378,10 @@ moduleDefinition text maybeHeader =
 
                 d =
                     { moduleName = Node (fromRegion nameRegion) (String.split "." name)
-                    , exposingList = Node (exposingRange text (fromRegion nameRegion).end exportsRegion) (fromExposing text exportsRegion exports)
+                    , exposingList =
+                        Node
+                            (exposingRange text (fromRegion nameRegion).end exportsRegion)
+                            (fromExposing text exportsRegion exports)
                     }
 
                 ( start, kind ) =
@@ -398,7 +401,10 @@ moduleDefinition text maybeHeader =
             Node { start = { row = 1, column = 1 }, end = { row = 1, column = 1 } }
                 (NormalModule
                     { moduleName = Node { start = { row = 1, column = 1 }, end = { row = 1, column = 1 } } [ "Main" ]
-                    , exposingList = Node { start = { row = 1, column = 1 }, end = { row = 1, column = 1 } } (All { start = { row = 1, column = 1 }, end = { row = 1, column = 1 } })
+                    , exposingList =
+                        Node
+                            { start = { row = 1, column = 1 }, end = { row = 1, column = 1 } }
+                            (All { start = { row = 1, column = 1 }, end = { row = 1, column = 1 } })
                     }
                 )
 
@@ -412,7 +418,10 @@ fromExposing text region exposing_ =
                 r =
                     fromRegion region
             in
-            All { start = { row = r.start.row, column = r.start.column + 1 }, end = { row = r.end.row, column = r.end.column - 1 } }
+            All
+                { start = { row = r.start.row, column = r.start.column + 1 }
+                , end = { row = r.end.row, column = r.end.column - 1 }
+                }
 
         Src.Explicit (A.At _ items) ->
             List.map (\( _, item ) -> fromExposed text item) items |> Explicit
@@ -505,7 +514,15 @@ fromImport text (Src.Import ( _, A.At nameRegion name ) maybeAlias ( _, exposing
                         r =
                             exposingRange text afterName (A.Region (toPosition open) (toPosition close))
                     in
-                    Just (Node r (All { start = { open | column = open.column + 1 }, end = { close | column = close.column - 1 } }))
+                    Just
+                        (Node
+                            r
+                            (All
+                                { start = { open | column = open.column + 1 }
+                                , end = { close | column = close.column - 1 }
+                                }
+                            )
+                        )
 
         end =
             exposingNode |> Maybe.map (range >> .end) |> Maybe.withDefault afterName
@@ -556,7 +573,12 @@ fromDecl text decl =
                                     signatureStart text name (range t).start
                             in
                             Node { start = nameStart, end = (range t).end }
-                                { name = Node { start = nameStart, end = { nameStart | column = nameStart.column + String.length name } } name
+                                { name =
+                                    Node
+                                        { start = nameStart
+                                        , end = { nameStart | column = nameStart.column + String.length name }
+                                        }
+                                        name
                                 , typeAnnotation = t
                                 }
                         )
@@ -578,7 +600,9 @@ fromDecl text decl =
             in
             Just <|
                 Node { start = start, end = (fromRegion region).end }
-                    (FunctionDeclaration { documentation = documentation, signature = signature, declaration = implementation })
+                    (FunctionDeclaration
+                        { documentation = documentation, signature = signature, declaration = implementation }
+                    )
 
         Decl.Union docs (A.At region (Src.Union ( _, A.At nameRegion name ) generics ( _, first ) rest)) ->
             let
@@ -594,7 +618,11 @@ fromDecl text decl =
                             in
                             Node
                                 { start = ctorRange.start
-                                , end = List.reverse arguments |> List.head |> Maybe.map (range >> .end) |> Maybe.withDefault ctorRange.end
+                                , end =
+                                    List.reverse arguments
+                                        |> List.head
+                                        |> Maybe.map (range >> .end)
+                                        |> Maybe.withDefault ctorRange.end
                                 }
                                 { name = Node ctorRange ctor, arguments = arguments }
                         )
@@ -743,7 +771,12 @@ fromType text (A.At region tipe) =
             Node r (Typed (Node (fromRegion nameRegion) ( [], name )) (List.map (\( _, t ) -> fromType_ t) args))
 
         Src.TTypeQual nameRegion home name args ->
-            Node r (Typed (Node (fromRegion nameRegion) ( String.split "." home, name )) (List.map (\( _, t ) -> fromType_ t) args))
+            Node
+                r
+                (Typed
+                    (Node (fromRegion nameRegion) ( String.split "." home, name ))
+                    (List.map (\( _, t ) -> fromType_ t) args)
+                )
 
         Src.TRecord fields _ ->
             Node r (Record (List.map (\( _, field ) -> fromField text field) fields))
@@ -888,8 +921,13 @@ fromExpr text (A.At region expr) =
                                         Node (fromRegion defRegion)
                                             (LetFunction
                                                 { declaration =
-                                                    Node { start = (fromRegion nameRegion).start, end = (fromRegion defRegion).end }
-                                                        { name = Node (fromRegion nameRegion) name, expression = fromExpr_ defBody }
+                                                    Node
+                                                        { start = (fromRegion nameRegion).start
+                                                        , end = (fromRegion defRegion).end
+                                                        }
+                                                        { name = Node (fromRegion nameRegion) name
+                                                        , expression = fromExpr_ defBody
+                                                        }
                                                 }
                                             )
 
@@ -897,7 +935,9 @@ fromExpr text (A.At region expr) =
                                         Node (fromRegion defRegion) (LetDestructuring (fromExpr_ defBody))
 
                                     Src.BadDefinition _ ->
-                                        Node (fromRegion defRegion) (LetDestructuring (Node (fromRegion defRegion) (Other [])))
+                                        Node
+                                            (fromRegion defRegion)
+                                            (LetDestructuring (Node (fromRegion defRegion) (Other [])))
                             )
                             defs
                     , expression = fromExpr_ body
@@ -1173,7 +1213,12 @@ encodeRange r =
 
 rangeDecoder : D.Decoder Range
 rangeDecoder =
-    D.map4 (\a b c d -> { start = { row = a, column = b }, end = { row = c, column = d } }) intDecoder intDecoder intDecoder intDecoder
+    D.map4
+        (\a b c d -> { start = { row = a, column = b }, end = { row = c, column = d } })
+        intDecoder
+        intDecoder
+        intDecoder
+        intDecoder
 
 
 encodeNode : (a -> E.Encoder) -> Node a -> E.Encoder
@@ -1291,7 +1336,10 @@ exposeDecoder =
                         D.map TypeOrAliasExpose stringDecoder
 
                     _ ->
-                        D.map2 (\name open -> TypeExpose { name = name, open = open }) stringDecoder (maybeDecoder rangeDecoder)
+                        D.map2
+                            (\name open -> TypeExpose { name = name, open = open })
+                            stringDecoder
+                            (maybeDecoder rangeDecoder)
             )
 
 
@@ -1338,7 +1386,14 @@ encodeDeclaration d =
                 , encodeMaybe (encodeNode encodeString) t.documentation
                 , encodeNode encodeString t.name
                 , encodeList (encodeNode encodeString) t.generics
-                , encodeList (encodeNode (\c -> E.sequence [ encodeNode encodeString c.name, encodeList (encodeNode encodeType) c.arguments ])) t.constructors
+                , encodeList
+                    (encodeNode
+                        (\c ->
+                            E.sequence
+                                [ encodeNode encodeString c.name, encodeList (encodeNode encodeType) c.arguments ]
+                        )
+                    )
+                    t.constructors
                 ]
 
         PortDeclaration s ->
@@ -1371,7 +1426,15 @@ declarationDecoder =
                             (maybeDecoder (nodeDecoder stringDecoder))
                             (nodeDecoder stringDecoder)
                             (listDecoder (nodeDecoder stringDecoder))
-                            (listDecoder (nodeDecoder (D.map2 ValueConstructor (nodeDecoder stringDecoder) (listDecoder (nodeDecoder typeDecoder)))))
+                            (listDecoder
+                                (nodeDecoder
+                                    (D.map2
+                                        ValueConstructor
+                                        (nodeDecoder stringDecoder)
+                                        (listDecoder (nodeDecoder typeDecoder))
+                                    )
+                                )
+                            )
                             |> D.map CustomTypeDeclaration
 
                     _ ->
@@ -1396,7 +1459,10 @@ encodeImplementation f =
 
 implementationDecoder : D.Decoder FunctionImplementation
 implementationDecoder =
-    D.map2 FunctionImplementation (nodeDecoder stringDecoder) (nodeDecoder (D.andThen (\() -> expressionDecoder) (D.succeed ())))
+    D.map2
+        FunctionImplementation
+        (nodeDecoder stringDecoder)
+        (nodeDecoder (D.andThen (\() -> expressionDecoder) (D.succeed ())))
 
 
 encodeType : TypeAnnotation -> E.Encoder
@@ -1422,7 +1488,11 @@ encodeType t =
             E.sequence [ E.unsignedInt8 4, encodeList (encodeNode encodeField) fields ]
 
         GenericRecord ext fields ->
-            E.sequence [ E.unsignedInt8 5, encodeNode encodeString ext, encodeNode (encodeList (encodeNode encodeField)) fields ]
+            E.sequence
+                [ E.unsignedInt8 5
+                , encodeNode encodeString ext
+                , encodeNode (encodeList (encodeNode encodeField)) fields
+                ]
 
         FunctionTypeAnnotation a b ->
             E.sequence [ E.unsignedInt8 6, encodeNode encodeType a, encodeNode encodeType b ]
@@ -1534,7 +1604,10 @@ expressionDecoder =
                         D.map ParenthesizedExpression expressionNode
 
                     3 ->
-                        D.map2 (\ds x -> LetExpression { declarations = ds, expression = x }) (listDecoder (nodeDecoder letDeclaration)) expressionNode
+                        D.map2
+                            (\ds x -> LetExpression { declarations = ds, expression = x })
+                            (listDecoder (nodeDecoder letDeclaration))
+                            expressionNode
 
                     _ ->
                         D.map Other (listDecoder expressionNode)

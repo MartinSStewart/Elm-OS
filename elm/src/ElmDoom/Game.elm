@@ -393,7 +393,9 @@ readCmds netcmds game =
                                             -- DOS v1.9: running too fast in any tic of the last 4
                                             -- seconds or so is told when the player's turn comes
                                             detected =
-                                                cmd.forwardmove > 0x32 || (Array.get i g.turbodetected |> Maybe.withDefault False)
+                                                cmd.forwardmove
+                                                    > 0x32
+                                                    || (Array.get i g.turbodetected |> Maybe.withDefault False)
 
                                             turbo =
                                                 detected && modBy 32 tic == 0 && modBy 4 (tic // 32) == i
@@ -464,7 +466,10 @@ menuPause game =
     not game.params.netgame
         && game.menuactive
         && not game.demoplayback
-        && (World.player game.params.consoleplayer game.world |> Maybe.map (\p -> p.viewz /= 1) |> Maybe.withDefault True)
+        && (World.player game.params.consoleplayer game.world
+                |> Maybe.map (\p -> p.viewz /= 1)
+                |> Maybe.withDefault True
+           )
 
 
 mainAction : Game -> ( Game, Bool )
@@ -531,7 +536,9 @@ exitLevel game exit =
 
         Just SecretExit ->
             { game
-                | secretexit = not (game.params.gameMode == Commercial && Wad.checkNumForName "MAP31" game.wad == Nothing)
+                | secretexit =
+                    not
+                        (game.params.gameMode == Commercial && Wad.checkNumForName "MAP31" game.wad == Nothing)
                 , action = Completed
             }
 
@@ -1022,7 +1029,39 @@ parTime mode episode map =
 
 cpars : List Int
 cpars =
-    [ 30, 90, 120, 120, 90, 150, 120, 120, 270, 90, 210, 150, 150, 150, 210, 150, 420, 150, 210, 150, 240, 150, 180, 150, 150, 300, 330, 420, 300, 180, 120, 30 ]
+    [ 30
+    , 90
+    , 120
+    , 120
+    , 90
+    , 150
+    , 120
+    , 120
+    , 270
+    , 90
+    , 210
+    , 150
+    , 150
+    , 150
+    , 210
+    , 150
+    , 420
+    , 150
+    , 210
+    , 150
+    , 240
+    , 150
+    , 180
+    , 150
+    , 150
+    , 300
+    , 330
+    , 420
+    , 300
+    , 180
+    , 120
+    , 30
+    ]
 
 
 {-| G\_WorldDone: the intermission is over. Doom II's story screens come after some

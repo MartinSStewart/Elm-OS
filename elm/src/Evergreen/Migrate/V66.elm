@@ -98,8 +98,12 @@ model old =
 migrate_Main_Model : Evergreen.V65.Main.Model -> Evergreen.V66.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
-    , windowSlots = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , windowSlots =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -134,7 +138,9 @@ migrate_Main_Model old =
     , bootInfo = old.bootInfo
     , brightness = old.brightness
     , volume = old.volume
-    , appVolumes = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
+    , appVolumes =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
     , news = old.news
     , hackerNews = old.hackerNews
     , email = old.email
@@ -151,7 +157,10 @@ migrate_Main_Model old =
     , notifications = old.notifications
     , uiState = migrate_Ui_Model migrate_UiId_UiId old.uiState
     , showUiBorders = old.showUiBorders
-    , uiSourceMap = Maybe.map (\w3_r2 -> { display = w3_r2.display, sources = List.map migrate_Ui_Source w3_r2.sources }) old.uiSourceMap
+    , uiSourceMap =
+        Maybe.map
+            (\w3_r2 -> { display = w3_r2.display, sources = List.map migrate_Ui_Source w3_r2.sources })
+            old.uiSourceMap
     , mediaViewer = migrate_MediaViewer_Model old.mediaViewer
     , install = old.install
     , git = old.git
@@ -241,14 +250,24 @@ migrate_AtChat_Model old =
     , dmKeys = old.dmKeys
     , decrypted = SeqDict.empty
     , ivCounter = old.ivCounter
-    , pictures = SeqDict.map (\_ -> \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }) old.pictures
+    , pictures =
+        SeqDict.map
+            (\_ ->
+                \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }
+            )
+            old.pictures
     , pictureCounter = old.pictureCounter
     , uploadCounter = old.uploadCounter
     , call = old.call
     , lamderaId = old.lamderaId
     , callVoices = old.callVoices
     , callSound = old.callSound
-    , callVideos = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_CallVideoId w3_p1_k, w3_p1_v )) (SeqDict.toList old.callVideos))
+    , callVideos =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_CallVideoId w3_p1_k, w3_p1_v ))
+                (SeqDict.toList old.callVideos)
+            )
     , callVideoCounter = old.callVideoCounter
     , bigCallVideo = old.bigCallVideo
     , microphone = migrate_AtChat_MicrophoneState old.microphone
@@ -328,10 +347,19 @@ migrate_Main_ScreenCapture : Evergreen.V65.Main.ScreenCapture -> Evergreen.V66.M
 migrate_Main_ScreenCapture old =
     case old of
         Evergreen.V65.Main.PrintScreenHeld w3_x0 ->
-            Evergreen.V66.Main.PrintScreenHeld ((\w3_r1 -> { display = w3_r1.display, screenshot = migrate_Ui_Screenshot w3_r1.screenshot, since = w3_r1.since }) w3_x0)
+            Evergreen.V66.Main.PrintScreenHeld
+                ((\w3_r1 ->
+                    { display = w3_r1.display
+                    , screenshot = migrate_Ui_Screenshot w3_r1.screenshot
+                    , since = w3_r1.since
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V65.Main.Recording w3_x0 ->
-            Evergreen.V66.Main.Recording ((\w3_r1 -> { display = w3_r1.display, recording = migrate_Ui_ScreenRecording w3_r1.recording }) w3_x0)
+            Evergreen.V66.Main.Recording
+                ((\w3_r1 -> { display = w3_r1.display, recording = migrate_Ui_ScreenRecording w3_r1.recording }) w3_x0)
 
 
 migrate_MediaViewer_Item : Evergreen.V64.MediaViewer.Item -> Evergreen.V66.MediaViewer.Item
@@ -411,7 +439,9 @@ migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V64.Ui.Model old_id -> Evergr
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
     , uiState = migrate_Ui_UiState migrate_id old.uiState
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -843,7 +873,15 @@ migrate_AsciiCollab_NotifyMe old =
             Evergreen.V66.AsciiCollab.NotShown
 
         Evergreen.V64.AsciiCollab.Form w3_x0 ->
-            Evergreen.V66.AsciiCollab.Form ((\w3_r1 -> { status = migrate_AsciiCollab_SubmitStatus w3_r1.status, email = w3_r1.email, frequency = w3_r1.frequency }) w3_x0)
+            Evergreen.V66.AsciiCollab.Form
+                ((\w3_r1 ->
+                    { status = migrate_AsciiCollab_SubmitStatus w3_r1.status
+                    , email = w3_r1.email
+                    , frequency = w3_r1.frequency
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V64.AsciiCollab.Confirmed ->
             Evergreen.V66.AsciiCollab.Confirmed
@@ -942,7 +980,9 @@ migrate_CodeEditor_History old =
     }
 
 
-migrate_CodeEditor_Document_SearchOptions : Evergreen.V60.CodeEditor.Document.SearchOptions -> Evergreen.V66.CodeEditor.Document.SearchOptions
+migrate_CodeEditor_Document_SearchOptions :
+    Evergreen.V60.CodeEditor.Document.SearchOptions
+    -> Evergreen.V66.CodeEditor.Document.SearchOptions
 migrate_CodeEditor_Document_SearchOptions old =
     { matchCase = old.matchCase
     , wholeWord = old.wholeWord
@@ -1029,14 +1069,26 @@ migrate_GameBoy_Search old =
 
 migrate_Ui_ScreenRecording : Evergreen.V64.Ui.ScreenRecording -> Evergreen.V66.Ui.ScreenRecording
 migrate_Ui_ScreenRecording old =
-    { nodes = List.foldl (\w3_p1_v w3_p1_acc -> Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)) Interned.empty (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
+    { nodes =
+        List.foldl
+            (\w3_p1_v w3_p1_acc ->
+                Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)
+            )
+            Interned.empty
+            (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
     , frames = migrate_NonemptyArray_NonemptyArray migrate_Ui_Frame old.frames
     }
 
 
 migrate_Ui_Screenshot : Evergreen.V64.Ui.Screenshot -> Evergreen.V66.Ui.Screenshot
 migrate_Ui_Screenshot old =
-    { nodes = List.foldl (\w3_p1_v w3_p1_acc -> Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)) Interned.empty (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
+    { nodes =
+        List.foldl
+            (\w3_p1_v w3_p1_acc ->
+                Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)
+            )
+            Interned.empty
+            (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
     , frame = migrate_Ui_Frame old.frame
     }
 
@@ -1100,7 +1152,13 @@ migrate_Ui_UiState : (old_id -> new_id) -> Evergreen.V64.Ui.UiState old_id -> Ev
 migrate_Ui_UiState migrate_id old =
     case old of
         Evergreen.V64.Ui.UiState w3_x0 ->
-            Evergreen.V66.Ui.UiState (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, migrate_Ui_ElementState w3_p1_v )) (SeqDict.toList w3_x0)))
+            Evergreen.V66.Ui.UiState
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, migrate_Ui_ElementState w3_p1_v ))
+                        (SeqDict.toList w3_x0)
+                    )
+                )
 
 
 migrate_GameBoy_Types_UiId : Evergreen.V64.GameBoy.Types.UiId -> Evergreen.V66.GameBoy.Types.UiId
@@ -1336,7 +1394,9 @@ migrate_YouTube_Types_UiId old =
             Evergreen.V66.YouTube.Types.TextLink
 
 
-migrate_TypeCheck_Run_DeclarationsJob : Evergreen.V62.TypeCheck.Run.DeclarationsJob -> Evergreen.V66.TypeCheck.Run.DeclarationsJob
+migrate_TypeCheck_Run_DeclarationsJob :
+    Evergreen.V62.TypeCheck.Run.DeclarationsJob
+    -> Evergreen.V66.TypeCheck.Run.DeclarationsJob
 migrate_TypeCheck_Run_DeclarationsJob old =
     { text = old.text
     , imports = old.imports
@@ -1565,7 +1625,10 @@ migrate_GameBoy_SoundChunk old =
     }
 
 
-migrate_NonemptyArray_NonemptyArray : (old_a -> new_a) -> Evergreen.V52.NonemptyArray.NonemptyArray old_a -> Evergreen.V52.NonemptyArray.NonemptyArray new_a
+migrate_NonemptyArray_NonemptyArray :
+    (old_a -> new_a)
+    -> Evergreen.V52.NonemptyArray.NonemptyArray old_a
+    -> Evergreen.V52.NonemptyArray.NonemptyArray new_a
 migrate_NonemptyArray_NonemptyArray migrate_a old =
     case old of
         Evergreen.V52.NonemptyArray.NonemptyArray w3_x0 w3_x1 ->
@@ -1576,19 +1639,63 @@ migrate_Ui_ElementCompact : Evergreen.V64.Ui.ElementCompact -> Evergreen.V66.Ui.
 migrate_Ui_ElementCompact old =
     case old of
         Evergreen.V64.Ui.CompactTextInput w3_x0 ->
-            Evergreen.V66.Ui.CompactTextInput ((\w3_r1 -> { state = migrate_TextInput_Model w3_r1.state, style = migrate_TextInput_Style w3_r1.style, isValid = w3_r1.isValid }) w3_x0)
+            Evergreen.V66.Ui.CompactTextInput
+                ((\w3_r1 ->
+                    { state = migrate_TextInput_Model w3_r1.state
+                    , style = migrate_TextInput_Style w3_r1.style
+                    , isValid = w3_r1.isValid
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V64.Ui.CompactTextInputMultiline w3_x0 ->
-            Evergreen.V66.Ui.CompactTextInputMultiline ((\w3_r1 -> { state = migrate_TextInputMultiline_Model w3_r1.state, style = migrate_TextInputMultiline_Style w3_r1.style }) w3_x0)
+            Evergreen.V66.Ui.CompactTextInputMultiline
+                ((\w3_r1 ->
+                    { state = migrate_TextInputMultiline_Model w3_r1.state
+                    , style = migrate_TextInputMultiline_Style w3_r1.style
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V64.Ui.CompactCodeEditor w3_x0 ->
-            Evergreen.V66.Ui.CompactCodeEditor ((\w3_r1 -> { state = migrate_CodeEditor_Model w3_r1.state, style = migrate_CodeEditor_Style w3_r1.style, underlines = migrate_CodeEditor_Underlines w3_r1.underlines }) w3_x0)
+            Evergreen.V66.Ui.CompactCodeEditor
+                ((\w3_r1 ->
+                    { state = migrate_CodeEditor_Model w3_r1.state
+                    , style = migrate_CodeEditor_Style w3_r1.style
+                    , underlines = migrate_CodeEditor_Underlines w3_r1.underlines
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V64.Ui.CompactText w3_x0 ->
-            Evergreen.V66.Ui.CompactText ((\w3_r1 -> { fontSize = migrate_Sprite_FontSize w3_r1.fontSize, segments = List.map migrate_Sprite_Segment w3_r1.segments, cachedSize = w3_r1.cachedSize }) w3_x0)
+            Evergreen.V66.Ui.CompactText
+                ((\w3_r1 ->
+                    { fontSize = migrate_Sprite_FontSize w3_r1.fontSize
+                    , segments = List.map migrate_Sprite_Segment w3_r1.segments
+                    , cachedSize = w3_r1.cachedSize
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V64.Ui.CompactButton w3_x0 w3_x1 ->
-            Evergreen.V66.Ui.CompactButton ((\w3_r1 -> { state = w3_r1.state, pad = migrate_Ui_Padding w3_r1.pad, style = migrate_Ui_Style w3_r1.style, borderAndFillFocus = migrate_Ui_Style w3_r1.borderAndFillFocus, borderAndFillHover = migrate_Ui_Style w3_r1.borderAndFillHover, cachedSize = w3_r1.cachedSize, inFront = List.map migrate_Ui_NodeId w3_r1.inFront }) w3_x0) (migrate_Ui_NodeId w3_x1)
+            Evergreen.V66.Ui.CompactButton
+                ((\w3_r1 ->
+                    { state = w3_r1.state
+                    , pad = migrate_Ui_Padding w3_r1.pad
+                    , style = migrate_Ui_Style w3_r1.style
+                    , borderAndFillFocus = migrate_Ui_Style w3_r1.borderAndFillFocus
+                    , borderAndFillHover = migrate_Ui_Style w3_r1.borderAndFillHover
+                    , cachedSize = w3_r1.cachedSize
+                    , inFront = List.map migrate_Ui_NodeId w3_r1.inFront
+                    }
+                 )
+                    w3_x0
+                )
+                (migrate_Ui_NodeId w3_x1)
 
         Evergreen.V64.Ui.CompactRow w3_x0 w3_x1 ->
             Evergreen.V66.Ui.CompactRow (migrate_Ui_RowColumn w3_x0) (List.map migrate_Ui_NodeId w3_x1)
@@ -1597,22 +1704,52 @@ migrate_Ui_ElementCompact old =
             Evergreen.V66.Ui.CompactColumn (migrate_Ui_RowColumn w3_x0) (List.map migrate_Ui_NodeId w3_x1)
 
         Evergreen.V64.Ui.CompactSingle w3_x0 w3_x1 ->
-            Evergreen.V66.Ui.CompactSingle ((\w3_r1 -> { pad = migrate_Ui_Padding w3_r1.pad, style = migrate_Ui_Style w3_r1.style, cachedSize = w3_r1.cachedSize, hasId = w3_r1.hasId }) w3_x0) (migrate_Ui_NodeId w3_x1)
+            Evergreen.V66.Ui.CompactSingle
+                ((\w3_r1 ->
+                    { pad = migrate_Ui_Padding w3_r1.pad
+                    , style = migrate_Ui_Style w3_r1.style
+                    , cachedSize = w3_r1.cachedSize
+                    , hasId = w3_r1.hasId
+                    }
+                 )
+                    w3_x0
+                )
+                (migrate_Ui_NodeId w3_x1)
 
         Evergreen.V64.Ui.CompactInFront w3_x0 w3_x1 ->
-            Evergreen.V66.Ui.CompactInFront w3_x0 (List.map (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_Ui_NodeId w3_t2_1 )) w3_x1)
+            Evergreen.V66.Ui.CompactInFront
+                w3_x0
+                (List.map (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_Ui_NodeId w3_t2_1 )) w3_x1)
 
         Evergreen.V64.Ui.CompactQuads w3_x0 ->
-            Evergreen.V66.Ui.CompactQuads ((\w3_r1 -> { size = w3_r1.size, triangles = List.map migrate_Sprite_Triangle w3_r1.triangles }) w3_x0)
+            Evergreen.V66.Ui.CompactQuads
+                ((\w3_r1 -> { size = w3_r1.size, triangles = List.map migrate_Sprite_Triangle w3_r1.triangles }) w3_x0)
 
         Evergreen.V64.Ui.CompactPicture w3_x0 ->
-            Evergreen.V66.Ui.CompactPicture ((\w3_r1 -> { size = w3_r1.size, scale = w3_r1.scale, image = w3_r1.image, sampling = migrate_Sprite_Sampling w3_r1.sampling }) w3_x0)
+            Evergreen.V66.Ui.CompactPicture
+                ((\w3_r1 ->
+                    { size = w3_r1.size
+                    , scale = w3_r1.scale
+                    , image = w3_r1.image
+                    , sampling = migrate_Sprite_Sampling w3_r1.sampling
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V64.Ui.CompactEmpty ->
             Evergreen.V66.Ui.CompactEmpty
 
         Evergreen.V64.Ui.CompactViewport w3_x0 w3_x1 ->
-            Evergreen.V66.Ui.CompactViewport ((\w3_r1 -> { state = migrate_Ui_ViewportModel w3_r1.state, viewportHeight = Quantity.unsafe (Quantity.unwrap w3_r1.viewportHeight) }) w3_x0) (migrate_Ui_NodeId w3_x1)
+            Evergreen.V66.Ui.CompactViewport
+                ((\w3_r1 ->
+                    { state = migrate_Ui_ViewportModel w3_r1.state
+                    , viewportHeight = Quantity.unsafe (Quantity.unwrap w3_r1.viewportHeight)
+                    }
+                 )
+                    w3_x0
+                )
+                (migrate_Ui_NodeId w3_x1)
 
 
 migrate_Ui_Frame : Evergreen.V64.Ui.Frame -> Evergreen.V66.Ui.Frame
@@ -1679,7 +1816,9 @@ migrate_TypeCheck_Run_Problem old =
     }
 
 
-migrate_TypeCheck_Saved_RulesCheck : Evergreen.V62.TypeCheck.Saved.RulesCheck -> Evergreen.V66.TypeCheck.Saved.RulesCheck
+migrate_TypeCheck_Saved_RulesCheck :
+    Evergreen.V62.TypeCheck.Saved.RulesCheck
+    -> Evergreen.V66.TypeCheck.Saved.RulesCheck
 migrate_TypeCheck_Saved_RulesCheck old =
     case old of
         Evergreen.V62.TypeCheck.Saved.RulesWaiting w3_x0 ->
@@ -1975,7 +2114,19 @@ migrate_Sprite_Triangle : Evergreen.V64.Sprite.Triangle old_units -> Evergreen.V
 migrate_Sprite_Triangle old =
     case old of
         Evergreen.V64.Sprite.Triangle w3_x0 ->
-            Evergreen.V66.Sprite.Triangle ((\w3_r1 -> { a = migrate_Sprite_Vertex w3_r1.a, b = migrate_Sprite_Vertex w3_r1.b, c = migrate_Sprite_Vertex w3_r1.c, color = w3_r1.color, sampling = migrate_Sprite_Sampling w3_r1.sampling, tile = Maybe.map migrate_Sprite_Tile w3_r1.tile, uvSpace = migrate_Sprite_UvSpace w3_r1.uvSpace }) w3_x0)
+            Evergreen.V66.Sprite.Triangle
+                ((\w3_r1 ->
+                    { a = migrate_Sprite_Vertex w3_r1.a
+                    , b = migrate_Sprite_Vertex w3_r1.b
+                    , c = migrate_Sprite_Vertex w3_r1.c
+                    , color = w3_r1.color
+                    , sampling = migrate_Sprite_Sampling w3_r1.sampling
+                    , tile = Maybe.map migrate_Sprite_Tile w3_r1.tile
+                    , uvSpace = migrate_Sprite_UvSpace w3_r1.uvSpace
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_TextInput_Model : Evergreen.V64.TextInput.Model -> Evergreen.V66.TextInput.Model
@@ -2071,7 +2222,9 @@ migrate_Ui_ViewportModel old =
     }
 
 
-migrate_Rules_Config_FromDeclaration : Evergreen.V62.Rules.Config.FromDeclaration -> Evergreen.V66.Rules.Config.FromDeclaration
+migrate_Rules_Config_FromDeclaration :
+    Evergreen.V62.Rules.Config.FromDeclaration
+    -> Evergreen.V66.Rules.Config.FromDeclaration
 migrate_Rules_Config_FromDeclaration old =
     case old of
         Evergreen.V62.Rules.Config.Halts w3_x0 ->
@@ -2084,12 +2237,21 @@ migrate_Rules_Config_FromDeclaration old =
             Evergreen.V66.Rules.Config.QualifiedImports w3_x0
 
 
-migrate_Rules_Project_Collected : (old_header -> new_header) -> (old_declaration -> new_declaration) -> Evergreen.V60.Rules.Project.Collected old_header old_declaration -> Evergreen.V66.Rules.Project.Collected new_header new_declaration
+migrate_Rules_Project_Collected :
+    (old_header -> new_header)
+    -> (old_declaration -> new_declaration)
+    -> Evergreen.V60.Rules.Project.Collected old_header old_declaration
+    -> Evergreen.V66.Rules.Project.Collected new_header new_declaration
 migrate_Rules_Project_Collected migrate_header migrate_declaration old =
     { header = List.map (Maybe.map migrate_header) old.imports
 
     {- header is new in version 66 -}
-    , declarations = List.map (\w3_r2 -> { name = w3_r2.name, moved = w3_r2.moved, found = List.map (Maybe.map migrate_declaration) w3_r2.found }) old.declarations
+    , declarations =
+        List.map
+            (\w3_r2 ->
+                { name = w3_r2.name, moved = w3_r2.moved, found = List.map (Maybe.map migrate_declaration) w3_r2.found }
+            )
+            old.declarations
     }
 
 
@@ -2136,7 +2298,9 @@ migrate_CodeEditor_Changes old =
     }
 
 
-migrate_CodeEditor_Document_Document : Evergreen.V60.CodeEditor.Document.Document -> Evergreen.V66.CodeEditor.Document.Document
+migrate_CodeEditor_Document_Document :
+    Evergreen.V60.CodeEditor.Document.Document
+    -> Evergreen.V66.CodeEditor.Document.Document
 migrate_CodeEditor_Document_Document old =
     { chunks = Array.map migrate_CodeEditor_Document_Chunk old.chunks
     , length = old.length
@@ -2204,7 +2368,8 @@ migrate_Sprite_UvSpace old =
             Evergreen.V66.Sprite.InGlyph w3_x0
 
         Evergreen.V64.Sprite.InVideo w3_x0 ->
-            Evergreen.V66.Sprite.InVideo ((\w3_r1 -> { video = w3_r1.video, time = Quantity.unsafe (Quantity.unwrap w3_r1.time) }) w3_x0)
+            Evergreen.V66.Sprite.InVideo
+                ((\w3_r1 -> { video = w3_r1.video, time = Quantity.unsafe (Quantity.unwrap w3_r1.time) }) w3_x0)
 
         Evergreen.V64.Sprite.InPlacedVideo w3_x0 ->
             Evergreen.V66.Sprite.InPlacedVideo w3_x0
@@ -2247,7 +2412,9 @@ migrate_CodeEditor_Document_Chunk old =
     }
 
 
-migrate_CodeEditor_Document_Search : Evergreen.V60.CodeEditor.Document.Search -> Evergreen.V66.CodeEditor.Document.Search
+migrate_CodeEditor_Document_Search :
+    Evergreen.V60.CodeEditor.Document.Search
+    -> Evergreen.V66.CodeEditor.Document.Search
 migrate_CodeEditor_Document_Search old =
     { needle = old.needle
     , options = migrate_CodeEditor_Document_SearchOptions old.options

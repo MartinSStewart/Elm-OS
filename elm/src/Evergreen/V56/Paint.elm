@@ -174,7 +174,8 @@ blank across down =
 
 blankChunk : Evergreen.V29.Image.Chunk
 blankChunk =
-    Evergreen.V56.Image.chunkFromPixels (Array.repeat (chunkSize * chunkSize) (Evergreen.V56.Color.toInt Evergreen.V56.Color.white))
+    Evergreen.V56.Image.chunkFromPixels
+        (Array.repeat (chunkSize * chunkSize) (Evergreen.V56.Color.toInt Evergreen.V56.Color.white))
 
 
 

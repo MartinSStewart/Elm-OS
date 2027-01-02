@@ -403,7 +403,8 @@ toPatternReport source localizer patternRegion category tipe expected =
                                     expectedType
                                     (addPatternCategory "The first pattern is trying to match" category)
                                     "But the expression between `case` and `of` is:"
-                                    [ "These can never match! Is the pattern the problem? Or is it the expression?" |> D.reflow
+                                    [ "These can never match! Is the pattern the problem? Or is it the expression?"
+                                        |> D.reflow
                                     ]
                                 )
 
@@ -415,7 +416,10 @@ toPatternReport source localizer patternRegion category tipe expected =
                                 , patternTypeComparison localizer
                                     tipe
                                     expectedType
-                                    (addPatternCategory ("The " ++ D.ordinal index ++ " pattern is trying to match") category)
+                                    (addPatternCategory
+                                        ("The " ++ D.ordinal index ++ " pattern is trying to match")
+                                        category
+                                    )
                                     "But all the previous patterns match:"
                                     [ D.link "Note"
                                         "A `case` expression can only handle one type of value, so you may want to use"
@@ -452,7 +456,10 @@ toPatternReport source localizer patternRegion category tipe expected =
                             , patternTypeComparison localizer
                                 tipe
                                 expectedType
-                                (addPatternCategory ("The " ++ D.ordinal index ++ " pattern is trying to match") category)
+                                (addPatternCategory
+                                    ("The " ++ D.ordinal index ++ " pattern is trying to match")
+                                    category
+                                )
                                 "But all the previous patterns in the list are:"
                                 [ D.link "Hint"
                                     "Everything in a list must be the same type of value. This way, we never run into unexpected values partway through a List.map, List.foldl, etc. Read"
@@ -769,7 +776,8 @@ problemToHint problem =
             ]
 
         T.AnythingToBool ->
-            [ "Elm does not have “truthiness” such that ints and strings and lists are automatically converted to booleans. Do that conversion explicitly!" |> D.toSimpleHint
+            [ "Elm does not have “truthiness” such that ints and strings and lists are automatically converted to booleans. Do that conversion explicitly!"
+                |> D.toSimpleHint
             ]
 
         T.AnythingFromMaybe ->
@@ -1037,7 +1045,8 @@ badFlexSuper direction super tipe =
                     ]
 
                 _ ->
-                    [ "I only know how to compare ints, floats, chars, strings, lists of comparable values, and tuples of comparable values." |> D.toSimpleHint
+                    [ "I only know how to compare ints, floats, chars, strings, lists of comparable values, and tuples of comparable values."
+                        |> D.toSimpleHint
                     ]
 
         T.Appendable ->
@@ -1248,7 +1257,13 @@ toExprReport source localizer exprRegion category tipe expected =
                             region
                             maybeHighlight
                             ( D.reflow problem
-                            , typeComparison localizer tipe expectedType (addCategory thisIs category) insteadOf furtherDetails
+                            , typeComparison
+                                localizer
+                                tipe
+                                expectedType
+                                (addCategory thisIs category)
+                                insteadOf
+                                furtherDetails
                             )
 
                 badType : ( ( Maybe A.Region, String ), ( String, List D.Doc ) ) -> Report.Report
@@ -1258,7 +1273,12 @@ toExprReport source localizer exprRegion category tipe expected =
                             region
                             maybeHighlight
                             ( D.reflow problem
-                            , loneType localizer tipe expectedType (D.reflow (addCategory thisIs category)) furtherDetails
+                            , loneType
+                                localizer
+                                tipe
+                                expectedType
+                                (D.reflow (addCategory thisIs category))
+                                furtherDetails
                             )
 
                 custom : Maybe A.Region -> ( D.Doc, D.Doc ) -> Report.Report
@@ -1402,7 +1422,8 @@ toExprReport source localizer exprRegion category tipe expected =
                                         OpName op ->
                                             "The (" ++ op ++ ") operator"
                             in
-                            ( (thisValue ++ " is not a function, but it was given " ++ D.args numGivenArgs ++ ".") |> D.reflow
+                            ( (thisValue ++ " is not a function, but it was given " ++ D.args numGivenArgs ++ ".")
+                                |> D.reflow
                             , "Are there any missing commas? Or missing parentheses?" |> D.reflow
                             )
 
@@ -1423,7 +1444,14 @@ toExprReport source localizer exprRegion category tipe expected =
                                         OpName op ->
                                             "The (" ++ op ++ ") operator"
                             in
-                            ( (thisFunction ++ " expects " ++ D.args n ++ ", but it got " ++ String.fromInt numGivenArgs ++ " instead.") |> D.reflow
+                            ( (thisFunction
+                                ++ " expects "
+                                ++ D.args n
+                                ++ ", but it got "
+                                ++ String.fromInt numGivenArgs
+                                ++ " instead."
+                              )
+                                |> D.reflow
                             , "Are there any missing commas? Or missing parentheses?" |> D.reflow
                             )
                     )
@@ -1486,7 +1514,9 @@ toExprReport source localizer exprRegion category tipe expected =
                                         D.stack
                                             [ D.reflow <|
                                                 "This is usually a typo. Here are the "
-                                                    ++ Maybe.withDefault "" (Maybe.map (\n -> "`" ++ n ++ "`") maybeName)
+                                                    ++ Maybe.withDefault
+                                                        ""
+                                                        (Maybe.map (\n -> "`" ++ n ++ "`") maybeName)
                                                     ++ " fields that are most similar:"
                                             , toNearbyRecord localizer f fs ext
                                             , D.fillSep
@@ -1557,7 +1587,8 @@ toExprReport source localizer exprRegion category tipe expected =
 
                                             f :: fs ->
                                                 D.stack
-                                                    [ "This is usually a typo. Here are the record fields that are most similar:" |> D.reflow
+                                                    [ "This is usually a typo. Here are the record fields that are most similar:"
+                                                        |> D.reflow
                                                     , toNearbyRecord localizer f fs ext
                                                     , D.fillSep
                                                         [ D.fromChars "So"
@@ -2804,7 +2835,8 @@ badEquality localizer op tipe expected =
             ("The left side of (" ++ op ++ ") is:")
             "But the right side is:"
             [ if isFloat tipe || isFloat expected then
-                "Equality on floats is not 100% reliable due to the design of IEEE 754. I recommend a check like (abs (x - y) < 0.0001) instead." |> D.toSimpleNote
+                "Equality on floats is not 100% reliable due to the design of IEEE 754. I recommend a check like (abs (x - y) < 0.0001) instead."
+                    |> D.toSimpleNote
 
               else
                 D.reflow "Different types can never be equal though! Which side is messed up?"
@@ -2823,7 +2855,8 @@ toInfiniteReport : Code.Source -> L.Localizer -> A.Region -> Name -> T.Type -> R
 toInfiniteReport source localizer region name overallType =
     ( ("I am inferring a weird self-referential type for " ++ name ++ ":") |> D.reflow
     , D.stack
-        [ "Here is my best effort at writing down the type. You will see ∞ for parts of the type that repeat something already printed out infinitely." |> D.reflow
+        [ "Here is my best effort at writing down the type. You will see ∞ for parts of the type that repeat something already printed out infinitely."
+            |> D.reflow
         , D.indent 4 (D.dullyellow (T.toDoc localizer RT.None overallType))
         , D.reflowLink
             "Staring at this type is usually not so helpful, so I recommend reading the hints at"

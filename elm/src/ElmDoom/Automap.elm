@@ -1587,7 +1587,12 @@ drawer env world _ (Model state) fb =
                         more =
                             ftom state side
                     in
-                    { state | mx = state.mx - more, mx2 = state.mx2 + more, mw = state.mw + 2 * more, frameWidth = fW + 2 * side }
+                    { state
+                        | mx = state.mx - more
+                        , mx2 = state.mx2 + more
+                        , mw = state.mw + 2 * more
+                        , frameWidth = fW + 2 * side
+                    }
 
             dots =
                 []

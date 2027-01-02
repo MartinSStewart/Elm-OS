@@ -4,6 +4,8 @@ module AtChat.Types exposing (Icon(..), UiId(..))
 open (a channel, a DM or a thread).
 -}
 
+import AtChat.Id
+
 
 type UiId
     = EmailInput
@@ -11,8 +13,10 @@ type UiId
     | NameInput
     | SubmitButton
     | StartOverButton
-    | ChannelButton Int Int
-    | DmButton Int
+      -- A channel or a direct message in the list.
+    | ConversationButton AtChat.Id.AnyGuildOrDmId
+      -- A server's heading in the list: folds or unfolds its channels.
+    | ServerButton AtChat.Id.AnyGuildId
     | BackButton
     | OlderMessagesButton
     | MessageInput
@@ -34,10 +38,8 @@ type UiId
       -- An attached picture, by its message and file number.
     | PictureButton Int Int
     | SearchInput
-      -- A thread in the list: its server, channel and first message.
-    | ThreadListButton Int Int Int
-      -- A thread in a direct message: the other person and its first message.
-    | DmThreadListButton Int Int
+      -- A thread in the list: its channel or direct message, and the number of its first message.
+    | ThreadListButton AtChat.Id.AnyGuildOrDmId Int
       -- Where the private key of an encrypted direct message is typed, and its button.
     | PrivateKeyInput
     | PrivateKeyButton
@@ -89,3 +91,5 @@ type Icon
     | PhoneIcon
     | MicrophoneIcon
     | LockIcon
+    | ChevronDownIcon
+    | ChevronUpIcon

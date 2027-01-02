@@ -497,7 +497,7 @@ for name in sum(facts.wait("windows", lambda _: True, "the open windows"), []):
     press(name)
     facts.wait("windows", lambda open_: name not in sum(open_, []), f"the {name} button to close its app")
 app_list(False)
-open_app("Editor")
+open_app("Text editor")
 facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the editor to have the focus")
 type_text("hello")
 wait_text("editor", "hello")

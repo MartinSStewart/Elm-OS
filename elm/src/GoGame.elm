@@ -380,7 +380,12 @@ moved now move game =
 
                         GoGame.Rules.Play _ ->
                             Chess.Sounds.play now
-                                (if position.blackTook > game.position.blackTook || position.whiteTook > game.position.whiteTook then
+                                (if
+                                    position.blackTook
+                                        > game.position.blackTook
+                                        || position.whiteTook
+                                        > game.position.whiteTook
+                                 then
                                     Chess.Sounds.Captured
 
                                  else
@@ -471,7 +476,10 @@ looked id answer game model =
             else
                 case answer of
                     Just analysis ->
-                        lookIfWanted ( { model | game = Just (remember looking.at analysis { game | looking = Nothing }) }, NoOutMsg )
+                        lookIfWanted
+                            ( { model | game = Just (remember looking.at analysis { game | looking = Nothing }) }
+                            , NoOutMsg
+                            )
 
                     Nothing ->
                         ( { model | game = Just { game | looking = Nothing } }, NoOutMsg )
@@ -759,7 +767,13 @@ clicked event id model =
                         game
 
                     else if game.confirmResign then
-                        { game | phase = Resigned, confirmResign = False, thinking = Nothing, hint = False, browsing = 0 }
+                        { game
+                            | phase = Resigned
+                            , confirmResign = False
+                            , thinking = Nothing
+                            , hint = False
+                            , browsing = 0
+                        }
 
                     else
                         { game | confirmResign = True }
@@ -809,7 +823,10 @@ clickedPoint now ((GoGame.Rules.Point index) as point) model =
                                     Set.insert
 
                             after =
-                                List.foldl (\(GoGame.Rules.Point stone) set -> change stone set) judgement.dead chain.stones
+                                List.foldl
+                                    (\(GoGame.Rules.Point stone) set -> change stone set)
+                                    judgement.dead
+                                    chain.stones
                         in
                         ( { model | game = Just { game | phase = Counted { judgement | dead = after } } }, NoOutMsg )
 
@@ -859,7 +876,9 @@ keyPressed event { key, repeat } model =
             clicked event GoGame.Types.Present model
 
         Keyboard.Escape ->
-            ( changeGame (\game -> browse -game.browsing { game | hint = False, confirmResign = False }) model, NoOutMsg )
+            ( changeGame (\game -> browse -game.browsing { game | hint = False, confirmResign = False }) model
+            , NoOutMsg
+            )
 
         _ ->
             if repeat || event.alt then
@@ -1268,7 +1287,9 @@ lines cell =
         dot ( column, row ) =
             Sprite.circle Color.goLineColor
                 1
-                ( toFloat (first + column * cell) + toFloat width / 2, toFloat (first + row * cell) + toFloat width / 2 )
+                ( toFloat (first + column * cell) + toFloat width / 2
+                , toFloat (first + row * cell) + toFloat width / 2
+                )
                 (toFloat (max 2 (cell // 11)))
     in
     Ui.triangles
@@ -1373,7 +1394,10 @@ pointView screen cell shown ground ((GoGame.Rules.Point index) as point) =
                             offset =
                                 (cell - across) // 2
                         in
-                        [ ( Coord.xy offset offset, Ui.lazy3 screen.lazyCache hintView screen.uiScale across Color.goHintColor ) ]
+                        [ ( Coord.xy offset offset
+                          , Ui.lazy3 screen.lazyCache hintView screen.uiScale across Color.goHintColor
+                          )
+                        ]
 
                     [] ->
                         []
@@ -1414,7 +1438,7 @@ stoneView uiScale width tint side =
                     ( Color.goWhiteStoneEdgeColor, Color.goWhiteStoneColor, Color.goWhiteStoneShineColor )
 
         circle color ( cx, cy ) radius =
-            { color = color, paths = [ circleNodes cx cy radius ] }
+            { color = color, paths = [ circleNodes cx cy radius ], modifiers = [] }
     in
     Drawing.smoothLayers { width = width, tint = tint, uiScale = uiScale }
         [ circle edge ( 128, 128 ) 127
@@ -1428,7 +1452,7 @@ stoneView uiScale width tint side =
 hintView : Units.UiScale -> Int -> Color -> Ui.Element UiId
 hintView uiScale width color =
     Drawing.smoothLayers { width = width, tint = Color.white, uiScale = uiScale }
-        [ { color = color, paths = [ circleNodes 128 128 127 ] } ]
+        [ { color = color, paths = [ circleNodes 128 128 127 ], modifiers = [] } ]
 
 
 {-| A circle as the four curves that come closest to it, in a drawing's 256 units.
@@ -1496,7 +1520,9 @@ setupPanel model =
     in
     Ui.column 6
         [ Ui.text "Play the computer"
-        , paragraph Color.dimTextColor "It is a small neural network (KataGo's) running on this computer. Even Easy plays sensibly."
+        , paragraph
+            Color.dimTextColor
+            "It is a small neural network (KataGo's) running on this computer. Even Easy plays sensibly."
         , Ui.radioRows (Ui.padXY 6 3)
             [ List.map level (List.take 2 GoGame.Bot.levels)
             , List.map level (List.drop 2 GoGame.Bot.levels)
@@ -1581,7 +1607,8 @@ gamePanel showEstimate game =
             List.length game.moves
     in
     Ui.column 8
-        [ Ui.text ("Computer: " ++ sideName (GoGame.Rules.other game.side) ++ " (" ++ GoGame.Bot.levelName game.level ++ ")")
+        [ Ui.text
+            ("Computer: " ++ sideName (GoGame.Rules.other game.side) ++ " (" ++ GoGame.Bot.levelName game.level ++ ")")
         , Ui.text ("You: " ++ sideName game.side)
         , paragraph Color.dimTextColor
             (rulesName game.rules
@@ -1718,7 +1745,12 @@ scoreView game judgement =
                     String.fromInt points
 
                 GoGame.Rules.Japanese ->
-                    String.fromInt points ++ " (" ++ String.fromInt (points - prisoners) ++ " surrounded, " ++ String.fromInt prisoners ++ " taken)"
+                    String.fromInt points
+                        ++ " ("
+                        ++ String.fromInt (points - prisoners)
+                        ++ " surrounded, "
+                        ++ String.fromInt prisoners
+                        ++ " taken)"
     in
     Ui.column 6
         [ paragraph Color.textColor ("Black " ++ parts total.black total.blackPrisoners)

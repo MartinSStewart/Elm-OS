@@ -36,7 +36,10 @@ import Workers
 -}
 largeFiles : List String -> Bytes
 largeFiles names =
-    Bytes.Encode.encode (Bytes.Encode.sequence (List.concatMap (\name -> [ Bytes.Encode.unsignedInt8 64, Bytes.Encode.string name ]) names))
+    Bytes.Encode.encode
+        (Bytes.Encode.sequence
+            (List.concatMap (\name -> [ Bytes.Encode.unsignedInt8 64, Bytes.Encode.string name ]) names)
+        )
 
 
 byteList : List Int -> Bytes
@@ -48,7 +51,11 @@ byteList list =
 -}
 effects : List Effect
 effects =
-    [ Effect.SetCursor { image = { width = 24, height = 38, hotSpot = ( 1, 2 ), fill = ( 1, 3585 ), outline = Just ( 27, 3585 ) }, color = Color.rgb255 255 0 0, scale = Units.scaleFor (Quantity 2560) }
+    [ Effect.SetCursor
+        { image = { width = 24, height = 38, hotSpot = ( 1, 2 ), fill = ( 1, 3585 ), outline = Just ( 27, 3585 ) }
+        , color = Color.rgb255 255 0 0
+        , scale = Units.scaleFor (Quantity 2560)
+        }
     , Effect.WifiScan
     , Effect.WifiConnect { ssid = Network.Types.stringToSsid "Home", password = Unsafe.wpa2Password "password" |> Just }
     , Effect.WifiDisconnect
@@ -65,7 +72,15 @@ effects =
         , timeoutMs = Just (Duration.seconds 30)
         , maxBytes = Nothing
         }
-    , Effect.Http { id = "post", method = "POST", url = "https://example.com/", headers = [], body = Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 [ 123, 125, 0, 255 ])), timeoutMs = Nothing, maxBytes = Just 1073741824 }
+    , Effect.Http
+        { id = "post"
+        , method = "POST"
+        , url = "https://example.com/"
+        , headers = []
+        , body = Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 [ 123, 125, 0, 255 ]))
+        , timeoutMs = Nothing
+        , maxBytes = Just 1073741824
+        }
     , Effect.ListDir "/sys/block"
     , Effect.ReadFiles { id = "persist", paths = [ "/data/snapshot", "/data/log" ] }
     , Effect.ReadBytes { path = "/dev/sda", offset = 512, length = 512 }
@@ -77,17 +92,36 @@ effects =
     , Effect.Log "couldn't read a message from the host"
     , Effect.SwitchReady
     , Effect.ReadSnapshot
-    , Effect.WriteSnapshot { pieces = [ Pieces.New 0 (byteList [ 0, 1, 255 ]), Pieces.New 200 (byteList []) ], seq = 300, large = largeFiles [] }
-    , Effect.WriteSnapshot { pieces = [ Pieces.Again 200, Pieces.New 201 (byteList [ 7 ]) ], seq = 1, large = largeFiles [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945", "abababababababababababababababababababababababababababababababab" ] }
+    , Effect.WriteSnapshot
+        { pieces = [ Pieces.New 0 (byteList [ 0, 1, 255 ]), Pieces.New 200 (byteList []) ]
+        , seq = 300
+        , large = largeFiles []
+        }
+    , Effect.WriteSnapshot
+        { pieces = [ Pieces.Again 200, Pieces.New 201 (byteList [ 7 ]) ]
+        , seq = 1
+        , large =
+            largeFiles
+                [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+                , "abababababababababababababababababababababababababababababababab"
+                ]
+        }
     , Effect.ReplayLog { after = 12 }
-    , Effect.WebSocketOpen { id = Effect.SocketId "ascii-collab", url = "wss://ascii-collab.app/_w", headers = [ ( "Cookie", "sid=abc" ) ] }
+    , Effect.WebSocketOpen
+        { id = Effect.SocketId "ascii-collab"
+        , url = "wss://ascii-collab.app/_w"
+        , headers = [ ( "Cookie", "sid=abc" ) ]
+        }
     , Effect.WebSocketSend { id = Effect.SocketId "ascii-collab", data = byteList [ 2, 1, 0, 255 ] }
     , Effect.WebSocketClose (Effect.SocketId "ascii-collab")
     , Effect.TlsOpen { id = Effect.TlsId "email", host = "imap.fastmail.com", portNumber = 993 }
     , Effect.TlsSend { id = Effect.TlsId "email", data = byteList [ 97, 49, 32, 76, 79, 71, 79, 85, 84, 13, 10 ] }
     , Effect.TlsClose (Effect.TlsId "email")
     , Effect.WriteTexture { left = 3, top = 300, width = 2, pixels = byteList [ 255, 0, 0, 255, 0, 0, 255, 128 ] }
-    , Effect.Build { modules = [ ( "Main.elm", "module Main exposing (main)\n" ), ( "Code/Types.elm", "" ) ], running = [ ( "Main.elm", "module Main exposing (main)\n" ) ] }
+    , Effect.Build
+        { modules = [ ( "Main.elm", "module Main exposing (main)\n" ), ( "Code/Types.elm", "" ) ]
+        , running = [ ( "Main.elm", "module Main exposing (main)\n" ) ]
+        }
     , Effect.ListDisks
     , Effect.Install { disk = "nvme0n1", layout = "3f2a", target = Install.Types.FreeSpace 1048576, keepData = True }
     , Effect.Install { disk = "sda", layout = "", target = Install.Types.InPartition 4, keepData = False }
@@ -96,13 +130,33 @@ effects =
     , Effect.FollowDeployed
     , Effect.KeyboardLights { capsLock = True }
     , Effect.Async { id = "async 3", job = Workers.SelfTest [ 5 ] }
-    , Effect.AsyncDone { id = "async 3", answer = byteList [ 1, 2, 255 ], large = largeFiles [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945" ] }
-    , Effect.Audio { graph = byteList [ 0 ], sources = [ { id = Audio.SourceId.fromInt 300, sampleRate = 48000, channels = 1, samples = byteList [ 1, 0, 255, 255 ] } ] }
+    , Effect.AsyncDone
+        { id = "async 3"
+        , answer = byteList [ 1, 2, 255 ]
+        , large = largeFiles [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945" ]
+        }
+    , Effect.Audio
+        { graph = byteList [ 0 ]
+        , sources =
+            [ { id = Audio.SourceId.fromInt 300
+              , sampleRate = 48000
+              , channels = 1
+              , samples = byteList [ 1, 0, 255, 255 ]
+              }
+            ]
+        }
     , Effect.AudioSamples { startMs = 1796342400010.5, samples = byteList [ 0, 0, 1, 0 ], more = True }
     , Effect.MountRemovable
     , Effect.ReadFile "/media/sdb1/Songs/Für Elise.mid"
     , Effect.MakeCertificate "syncthing"
-    , Effect.TlsOpenPeer { id = Effect.TlsId "syncthing-1", host = "192.168.1.5", portNumber = 22000, certificate = byteList [ 48, 1 ], key = byteList [ 48, 2, 255 ], protocol = "bep/1.0" }
+    , Effect.TlsOpenPeer
+        { id = Effect.TlsId "syncthing-1"
+        , host = "192.168.1.5"
+        , portNumber = 22000
+        , certificate = byteList [ 48, 1 ]
+        , key = byteList [ 48, 2, 255 ]
+        , protocol = "bep/1.0"
+        }
     , Effect.UdpListen 21027
     , Effect.ShowVideos
         [ { video = 3000000000, time = Duration.milliseconds 1234.5, bt709 = True, fullRange = False }
@@ -112,9 +166,17 @@ effects =
     , Effect.Microphone True
     , Effect.SoundDriver { older = True }
     , Effect.CapturePointer True
+    , Effect.ArrangeDisplays
+        [ { display = 33, position = Coord.xy 0 300 }, { display = 34, position = Coord.xy 2560 -20 } ]
     , Effect.MicrophoneCleaned (byteList [ 1, 0, 255, 255 ])
     , Effect.PeerMessagesDone { id = Effect.TlsId "syncthing-1", count = 300 }
-    , Effect.JoinParts { id = "syncthing-joined-7", parts = [ { name = "syncthing-1-0", sha256 = byteList [ 1, 2, 255 ] }, { name = "syncthing-1-300", sha256 = byteList [] } ] }
+    , Effect.JoinParts
+        { id = "syncthing-joined-7"
+        , parts =
+            [ { name = "syncthing-1-0", sha256 = byteList [ 1, 2, 255 ] }
+            , { name = "syncthing-1-300", sha256 = byteList [] }
+            ]
+        }
     , Effect.VideoData
         { video = 7
         , restart = True
@@ -125,7 +187,9 @@ effects =
         }
     , Effect.Render
         (\() ->
-            [ { display = 33, triangles = Sprite.atlasRectangle Color.white (Coord.xy 0 0) (Coord.xy 10 10) ( 4, 3588 ) }
+            [ { display = 33
+              , triangles = Sprite.atlasRectangle Color.white (Coord.xy 0 0) (Coord.xy 10 10) ( 4, 3588 )
+              }
             , { display = 34, triangles = [] }
             ]
         )
@@ -220,7 +284,8 @@ fromHex text =
                 [ _ ] ->
                     Nothing
     in
-    bytes (String.toList text) |> Maybe.map (\list -> Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list)))
+    bytes (String.toList text)
+        |> Maybe.map (\list -> Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list)))
 
 
 hexDigits : String
@@ -244,7 +309,15 @@ suite =
             )
         , Test.test "varints: 7 bits a byte, low first; signed ones zigzagged"
             (\_ ->
-                [ Postcard.unsigned 0, Postcard.unsigned 127, Postcard.unsigned 128, Postcard.unsigned 300, Postcard.unsigned (2 ^ 53 - 1), Postcard.int -1, Postcard.int 1, Postcard.int -150 ]
+                [ Postcard.unsigned 0
+                , Postcard.unsigned 127
+                , Postcard.unsigned 128
+                , Postcard.unsigned 300
+                , Postcard.unsigned (2 ^ 53 - 1)
+                , Postcard.int -1
+                , Postcard.int 1
+                , Postcard.int -150
+                ]
                     |> List.map (\encoder -> Bytes.Encode.encode encoder)
                     |> List.map (\bytes -> ( hex bytes, Bytes.Decode.decode Postcard.decodeUnsigned bytes ))
                     |> Expect.equal
@@ -271,7 +344,14 @@ suite =
                 -- Some(300), then Tick at 0.0 (an f64).
                 fromHex "01ac02180000000000000000"
                     |> Maybe.map (Persist.fromHost Main.persistConfig)
-                    |> Expect.equal (Just (Persist.AppMsg (Just 300) 12 (Main.persistConfig.fromHost (Ok (HostMessage.Tick (Time.millisToPosix 0))))))
+                    |> Expect.equal
+                        (Just
+                            (Persist.AppMsg
+                                (Just 300)
+                                12
+                                (Main.persistConfig.fromHost (Ok (HostMessage.Tick (Time.millisToPosix 0))))
+                            )
+                        )
             )
         , Test.test "a message from the host that can't be read is logged, and nothing else happens"
             (\_ ->

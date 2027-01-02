@@ -82,7 +82,11 @@ moveUp env id plat world =
             Plane.movePlane env plat.sector plat.speed plat.high plat.crush 0 1 world
 
         sounded =
-            if (plat.type_ == RaiseAndChange || plat.type_ == RaiseToNearestAndChange) && Bitwise.and moved.leveltime 7 == 0 then
+            if
+                (plat.type_ == RaiseAndChange || plat.type_ == RaiseToNearestAndChange)
+                    && Bitwise.and moved.leveltime 7
+                    == 0
+            then
                 sectorSound plat.sector Sfx.Stnmov moved
 
             else
@@ -246,14 +250,24 @@ startPlat env line type_ amount sec world =
                         changed =
                             World.updateSector sec (\s -> { s | floorpic = frontFloorpic }) withData
                     in
-                    ( { base | speed = Thinker.platSpeed // 2, high = SpecUtil.findNextHighestFloor env sec floor changed, wait = 0, status = PlatUp }
+                    ( { base
+                        | speed = Thinker.platSpeed // 2
+                        , high = SpecUtil.findNextHighestFloor env sec floor changed
+                        , wait = 0
+                        , status = PlatUp
+                      }
                     , changed
                         |> World.updateSector sec (\s -> { s | special = 0 })
                         |> sectorSound sec Sfx.Stnmov
                     )
 
                 RaiseAndChange ->
-                    ( { base | speed = Thinker.platSpeed // 2, high = Fixed.add floor (amount * Fixed.fracunit), wait = 0, status = PlatUp }
+                    ( { base
+                        | speed = Thinker.platSpeed // 2
+                        , high = Fixed.add floor (amount * Fixed.fracunit)
+                        , wait = 0
+                        , status = PlatUp
+                      }
                     , withData
                         |> World.updateSector sec (\s -> { s | floorpic = frontFloorpic })
                         |> sectorSound sec Sfx.Stnmov

@@ -53,40 +53,77 @@ suite : Test
 suite =
     Test.describe "MidiViewer"
         [ Test.test "MuseScore search keeps a title in a single query parameter"
-            (\_ -> MidiViewer.searchUrl "  A & B#é  " |> Expect.equal "https://musescore.com/sheetmusic?text=A%20%26%20B%23%C3%A9")
+            (\_ ->
+                MidiViewer.searchUrl "  A & B#é  "
+                    |> Expect.equal "https://musescore.com/sheetmusic?text=A%20%26%20B%23%C3%A9"
+            )
         , Test.test "synced MIDI files are recognized, except hidden files or lookalikes"
             (\_ ->
                 List.map Syncthing.Types.kindOf [ "Music/one.MID", "two.midi", ".hidden.mid", "file.mid.exe" ]
                     |> Expect.equal [ Just Syncthing.Types.Midi, Just Syncthing.Types.Midi, Nothing, Nothing ]
             )
         , Test.test "a note on and off"
-            (\_ -> parse [ [ 0x90, 60, 100, 0x80, 60, 64 ] ] |> Expect.equal [ MidiViewer.Midi.NoteOn 0 60 100, MidiViewer.Midi.NoteOff 0 60 64 ])
+            (\_ ->
+                parse [ [ 0x90, 60, 100, 0x80, 60, 64 ] ]
+                    |> Expect.equal [ MidiViewer.Midi.NoteOn 0 60 100, MidiViewer.Midi.NoteOff 0 60 64 ]
+            )
         , Test.test "running status: a chord with one status byte"
-            (\_ -> parse [ [ 0x91, 60, 100, 64, 90, 67, 80 ] ] |> Expect.equal [ MidiViewer.Midi.NoteOn 1 60 100, MidiViewer.Midi.NoteOn 1 64 90, MidiViewer.Midi.NoteOn 1 67 80 ])
+            (\_ ->
+                parse [ [ 0x91, 60, 100, 64, 90, 67, 80 ] ]
+                    |> Expect.equal
+                        [ MidiViewer.Midi.NoteOn 1 60 100
+                        , MidiViewer.Midi.NoteOn 1 64 90
+                        , MidiViewer.Midi.NoteOn 1 67 80
+                        ]
+            )
         , Test.test "velocity 0 is a note off"
-            (\_ -> parse [ [ 0x90, 60, 100, 60, 0 ] ] |> Expect.equal [ MidiViewer.Midi.NoteOn 0 60 100, MidiViewer.Midi.NoteOff 0 60 0 ])
+            (\_ ->
+                parse [ [ 0x90, 60, 100, 60, 0 ] ]
+                    |> Expect.equal [ MidiViewer.Midi.NoteOn 0 60 100, MidiViewer.Midi.NoteOff 0 60 0 ]
+            )
         , Test.test "a message split between reads"
-            (\_ -> parse [ [ 0x90 ], [ 60 ], [ 100, 62 ], [ 50 ] ] |> Expect.equal [ MidiViewer.Midi.NoteOn 0 60 100, MidiViewer.Midi.NoteOn 0 62 50 ])
+            (\_ ->
+                parse [ [ 0x90 ], [ 60 ], [ 100, 62 ], [ 50 ] ]
+                    |> Expect.equal [ MidiViewer.Midi.NoteOn 0 60 100, MidiViewer.Midi.NoteOn 0 62 50 ]
+            )
         , Test.test "real-time bytes in the middle of a message"
             (\_ -> parse [ [ 0x90, 0xF8, 60, 0xFE, 100 ] ] |> Expect.equal [ MidiViewer.Midi.NoteOn 0 60 100 ])
         , Test.test "one data byte messages, and pitch bend"
             (\_ ->
                 parse [ [ 0xC0, 5, 0xD2, 70, 0xE0, 0, 64, 0xB0, 64, 127 ] ]
-                    |> Expect.equal [ MidiViewer.Midi.ProgramChange 0 5, MidiViewer.Midi.ChannelAfterTouch 2 70, MidiViewer.Midi.PitchBend 0 0, MidiViewer.Midi.ControlChange 0 64 127 ]
+                    |> Expect.equal
+                        [ MidiViewer.Midi.ProgramChange 0 5
+                        , MidiViewer.Midi.ChannelAfterTouch 2 70
+                        , MidiViewer.Midi.PitchBend 0 0
+                        , MidiViewer.Midi.ControlChange 0 64 127
+                        ]
             )
         , Test.test "SysEx, after which running status is gone"
-            (\_ -> parse [ [ 0x90, 60, 100, 0xF0, 0x43, 0x10, 0xF7, 62, 100 ] ] |> Expect.equal [ MidiViewer.Midi.NoteOn 0 60 100, MidiViewer.Midi.SysEx [ 0x43, 0x10 ] ])
+            (\_ ->
+                parse [ [ 0x90, 60, 100, 0xF0, 0x43, 0x10, 0xF7, 62, 100 ] ]
+                    |> Expect.equal [ MidiViewer.Midi.NoteOn 0 60 100, MidiViewer.Midi.SysEx [ 0x43, 0x10 ] ]
+            )
         , Test.test "data bytes before any status are skipped"
             (\_ -> parse [ [ 60, 100, 0x90, 61, 90 ] ] |> Expect.equal [ MidiViewer.Midi.NoteOn 0 61 90 ])
-        , Test.test "a release whose velocity byte has its top bit set (a cheap USB MIDI cable's), as Martin's MC70 sent it"
+        , Test.test
+            "a release whose velocity byte has its top bit set (a cheap USB MIDI cable's), as Martin's MC70 sent it"
             (\_ ->
                 parse [ [ 0x90, 0x40, 0x3F ], [ 0x90, 0x40, 0x00 ], [ 0x90, 0x40, 0x37 ], [ 0x90, 0x40, 0x80 ] ]
-                    |> Expect.equal [ MidiViewer.Midi.NoteOn 0 64 63, MidiViewer.Midi.NoteOff 0 64 0, MidiViewer.Midi.NoteOn 0 64 55, MidiViewer.Midi.NoteOff 0 64 0 ]
+                    |> Expect.equal
+                        [ MidiViewer.Midi.NoteOn 0 64 63
+                        , MidiViewer.Midi.NoteOff 0 64 0
+                        , MidiViewer.Midi.NoteOn 0 64 55
+                        , MidiViewer.Midi.NoteOff 0 64 0
+                        ]
             )
         , Test.test "the same, with more in the same read"
             (\_ ->
                 parse [ [ 0x90, 0x40, 0x37, 0x90, 0x40, 0x80, 0x90, 0x41, 0x20 ] ]
-                    |> Expect.equal [ MidiViewer.Midi.NoteOn 0 64 55, MidiViewer.Midi.NoteOff 0 64 0, MidiViewer.Midi.NoteOn 0 65 32 ]
+                    |> Expect.equal
+                        [ MidiViewer.Midi.NoteOn 0 64 55
+                        , MidiViewer.Midi.NoteOff 0 64 0
+                        , MidiViewer.Midi.NoteOn 0 65 32
+                        ]
             )
         , Test.test "a status byte cutting a message off still starts a message"
             (\_ -> parse [ [ 0x90, 0x40, 0x80, 0x41, 0x10 ] ] |> Expect.equal [ MidiViewer.Midi.NoteOff 0 65 16 ])
@@ -101,7 +138,9 @@ suite =
                     released =
                         play [ ( 0, [ 0x90, 60, 100 ] ), ( 500, [ 0x80, 60, 0 ] ) ]
                 in
-                ( List.map .note held.held, List.map (\n -> ( n.note, Time.posixToMillis n.end - Time.posixToMillis n.start )) released.played )
+                ( List.map .note held.held
+                , List.map (\n -> ( n.note, Time.posixToMillis n.end - Time.posixToMillis n.start )) released.played
+                )
                     |> Expect.equal ( [ 60 ], [ ( 60, 500 ) ] )
             )
         , Test.test "a key unplugged while held is let go of"
@@ -149,7 +188,13 @@ suite =
                         Just (Time.millisToPosix 4000)
 
                     playing =
-                        { name = "song", song = { notes = [], durationMs = 60000 }, position = 5000, playingSince = startedAt, tempoPercent = 100, startPoint = 2000 }
+                        { name = "song"
+                        , song = { notes = [], durationMs = 60000 }
+                        , position = 5000
+                        , playingSince = startedAt
+                        , tempoPercent = 100
+                        , startPoint = 2000
+                        }
 
                     start =
                         withSong playing
@@ -166,7 +211,10 @@ suite =
                 in
                 [ MidiViewer.spacebar laterAt start |> positionAndPlaying
                 , MidiViewer.spacebar laterAt start |> MidiViewer.spacebar laterAt |> positionAndPlaying
-                , MidiViewer.spacebar laterAt start |> MidiViewer.scrolled laterAt -100 |> MidiViewer.spacebar laterAt |> positionAndPlaying
+                , MidiViewer.spacebar laterAt start
+                    |> MidiViewer.scrolled laterAt -100
+                    |> MidiViewer.spacebar laterAt
+                    |> positionAndPlaying
                 ]
                     |> Expect.equal [ Just ( 2000, False ), Just ( 2000, True ), Just ( 2000, False ) ]
             )
@@ -177,10 +225,19 @@ suite =
                         MidiViewer.init
 
                     song =
-                        { name = "song", song = { notes = [], durationMs = 60000 }, position = 0, playingSince = Nothing, tempoPercent = 100, startPoint = 0 }
+                        { name = "song"
+                        , song = { notes = [], durationMs = 60000 }
+                        , position = 0
+                        , playingSince = Nothing
+                        , tempoPercent = 100
+                        , startPoint = 0
+                        }
 
                     typed =
-                        MidiViewer.settingsTyped (Just (at 0)) { tempo = "200", delay = "2.5" } { base | song = Just song }
+                        MidiViewer.settingsTyped
+                            (Just (at 0))
+                            { tempo = "200", delay = "2.5" }
+                            { base | song = Just song }
 
                     started =
                         MidiViewer.spacebar (Just (at 1000)) typed

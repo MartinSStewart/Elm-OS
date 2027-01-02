@@ -133,6 +133,14 @@ pub struct SleepReport {
     pub error: String,
 }
 
+/// How much of something (RAM, a disk) is used, and how much there is, in MiB.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Usage {
+    pub used: u64,
+    pub total: u64,
+}
+
 /// One frame, from the host asking Elm for it to it being on the screen, in
 /// milliseconds; -1 for a step that didn't happen or isn't known (the CPU renderer has
 /// no elmos-gpu steps; a frame elmos-gpu skipped for a newer one was never shown).
@@ -177,6 +185,18 @@ pub struct Display {
     /// Its physical size in millimetres, 0 if the screen didn't say.
     pub width_mm: u32,
     pub height_mm: u32,
+    /// How often it shows a new picture, in Hz.
+    pub refresh_hz: f32,
+}
+
+/// Where a display's top left corner is in the space the displays share.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DisplayPlace {
+    /// `Display::id`.
+    pub display: u32,
+    pub x: i32,
+    pub y: i32,
 }
 
 /// What Elm asks the host to do.
@@ -411,6 +431,11 @@ pub enum Effect {
     /// as always. Elm hides the cursor itself (an empty picture). A new Elm program starts with
     /// it off.
     CapturePointer { on: bool },
+    /// Puts the displays in these places, which decides where the pointer goes from one to
+    /// another (they start side by side). The host keeps them until the connected displays
+    /// change, and the pointer stays where it is on its display. Answered with
+    /// `ToElm::DisplaysChanged` if that moved any.
+    ArrangeDisplays { places: Vec<DisplayPlace> },
 }
 
 /// A video on the screen.
@@ -638,6 +663,11 @@ pub enum ToElm {
         cpu_gpu: f64,
         mem_used: i64,
         mem_total: i64,
+        /// The Elm program's and its workers' share of that, and the most they may have; none
+        /// without a limit (the dev runner).
+        elm_memory: Option<Usage>,
+        /// None without a data disk.
+        data_disk: Option<Usage>,
         frames: Vec<FrameTiming>,
     },
     /// The wifi card, if there is one.
@@ -1178,6 +1208,7 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::PeerMessagesDone { .. } => "PeerMessagesDone",
         Effect::JoinParts { .. } => "JoinParts",
         Effect::CapturePointer { .. } => "CapturePointer",
+        Effect::ArrangeDisplays { .. } => "ArrangeDisplays",
     }
 }
 
@@ -1270,9 +1301,10 @@ mod tests {
             Effect::PeerMessagesDone { .. } => "peerMessagesDone",
             Effect::JoinParts { .. } => "joinParts",
             Effect::CapturePointer { .. } => "capturePointer",
+            Effect::ArrangeDisplays { .. } => "arrangeDisplays",
         }
     }
-    const EFFECT_TAGS: usize = 49;
+    const EFFECT_TAGS: usize = 50;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {

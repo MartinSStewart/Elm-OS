@@ -78,15 +78,25 @@ suite =
         [ Test.test "nothing open" (\_ -> open [] |> Expect.equal [])
         , Test.test "a Code window saved in a quarter moves to a size it has"
             (\_ ->
-                Layout.arrange [ { app = "code", sizes = Code.windowSizes, slot = Just (Layout.Quarter Layout.Left Layout.Top) } ]
+                Layout.arrange
+                    [ { app = "code", sizes = Code.windowSizes, slot = Just (Layout.Quarter Layout.Left Layout.Top) } ]
                     |> Expect.equal [ ( "code", Layout.Full ) ]
             )
         , Test.test "an app alone is as big as it can be, whatever the order of its sizes"
             (\_ -> open [ paint ] |> Expect.equal [ ( "paint", Layout.Full ) ])
         , Test.test "two halves go side by side"
-            (\_ -> open [ hackerNews, reddit ] |> Expect.equal [ ( "hn", Layout.Half Layout.Left ), ( "reddit", Layout.Half Layout.Right ) ])
+            (\_ ->
+                open [ hackerNews, reddit ]
+                    |> Expect.equal [ ( "hn", Layout.Half Layout.Left ), ( "reddit", Layout.Half Layout.Right ) ]
+            )
         , Test.test "a full screen app makes room for a new one"
-            (\_ -> open [ paint, calculator ] |> Expect.equal [ ( "paint", Layout.Half Layout.Left ), ( "calc", Layout.Eighth Layout.Right Layout.Top Layout.Left ) ])
+            (\_ ->
+                open [ paint, calculator ]
+                    |> Expect.equal
+                        [ ( "paint", Layout.Half Layout.Left )
+                        , ( "calc", Layout.Eighth Layout.Right Layout.Top Layout.Left )
+                        ]
+            )
         , Test.test "small apps share a quarter, so the others stay free"
             (\_ ->
                 open [ hackerNews, calculator, weather, reddit ]
@@ -100,7 +110,11 @@ suite =
         , Test.test "with no slot free, the oldest of the biggest windows shrinks where it is and nothing else moves"
             (\_ ->
                 open [ hackerNews, reddit, calculator ]
-                    |> Expect.equal [ ( "hn", Layout.Quarter Layout.Left Layout.Top ), ( "reddit", Layout.Half Layout.Right ), ( "calc", Layout.Eighth Layout.Left Layout.Bottom Layout.Left ) ]
+                    |> Expect.equal
+                        [ ( "hn", Layout.Quarter Layout.Left Layout.Top )
+                        , ( "reddit", Layout.Half Layout.Right )
+                        , ( "calc", Layout.Eighth Layout.Left Layout.Bottom Layout.Left )
+                        ]
             )
         , Test.test "windows move only when there is room but not in one piece"
             (\_ ->
@@ -109,7 +123,11 @@ suite =
                     , { reddit | slot = Just (Layout.Quarter Layout.Right Layout.Bottom) }
                     , new "code" Layout.HalfScreen []
                     ]
-                    |> Expect.equal [ ( "hn", Layout.Quarter Layout.Right Layout.Top ), ( "reddit", Layout.Quarter Layout.Right Layout.Bottom ), ( "code", Layout.Half Layout.Left ) ]
+                    |> Expect.equal
+                        [ ( "hn", Layout.Quarter Layout.Right Layout.Top )
+                        , ( "reddit", Layout.Quarter Layout.Right Layout.Bottom )
+                        , ( "code", Layout.Half Layout.Left )
+                        ]
             )
         , Test.test "the oldest closes when they don't all fit at their smallest"
             (\_ ->
@@ -118,7 +136,12 @@ suite =
             )
         , Test.test "an old small app stays when closing a newer, bigger one is what makes room"
             (\_ ->
-                open [ calculator, new "a" Layout.HalfScreen [], new "b" Layout.QuarterScreen [], new "c" Layout.HalfScreen [] ]
+                open
+                    [ calculator
+                    , new "a" Layout.HalfScreen []
+                    , new "b" Layout.QuarterScreen []
+                    , new "c" Layout.HalfScreen []
+                    ]
                     |> List.map Tuple.first
                     |> Expect.equal [ "calc", "b", "c" ]
             )
@@ -129,10 +152,15 @@ suite =
                     |> Expect.equal [ ( "hn", Layout.Half Layout.Left ), ( "reddit", Layout.Half Layout.Right ) ]
             )
         , Test.test "closing the left window leaves the right one where it is"
-            (\_ -> openIn [ hackerNews, reddit ] |> close "hn" |> Expect.equal [ ( "reddit", Layout.Half Layout.Right ) ])
+            (\_ ->
+                openIn [ hackerNews, reddit ] |> close "hn" |> Expect.equal [ ( "reddit", Layout.Half Layout.Right ) ]
+            )
         , Test.test "of two windows with the same slot, the newest keeps it"
             (\_ ->
-                Layout.arrange [ { hackerNews | slot = Just (Layout.Half Layout.Left) }, { reddit | slot = Just (Layout.Half Layout.Left) } ]
+                Layout.arrange
+                    [ { hackerNews | slot = Just (Layout.Half Layout.Left) }
+                    , { reddit | slot = Just (Layout.Half Layout.Left) }
+                    ]
                     |> Expect.equal [ ( "hn", Layout.Half Layout.Right ), ( "reddit", Layout.Half Layout.Left ) ]
             )
         , Test.fuzz (Fuzz.listOfLengthBetween 1 12 fuzzSizes)
@@ -161,7 +189,11 @@ suite =
                             |> List.member (String.fromInt (List.length allSizes - 1))
                             |> Expect.equal True
                     , \_ ->
-                        List.filter (\window -> Maybe.map (\slot -> Nonempty.member (sizeOf slot) window.sizes) window.slot /= Just True) opened
+                        List.filter
+                            (\window ->
+                                Maybe.map (\slot -> Nonempty.member (sizeOf slot) window.sizes) window.slot /= Just True
+                            )
+                            opened
                             |> Expect.equal []
                     , \_ -> pairs slots |> List.filter (\( a, b ) -> overlap a b) |> Expect.equal []
                     , \_ -> settle opened |> Expect.equal opened
@@ -177,7 +209,14 @@ suite =
             )
         , Test.test "an odd screen: windows of a size are as big as each other, and reach its edges"
             (\_ ->
-                List.map (corners 1367 769) [ Layout.Full, Layout.Half Layout.Left, Layout.Half Layout.Right, Layout.Quarter Layout.Right Layout.Bottom, Layout.Eighth Layout.Right Layout.Bottom Layout.Right ]
+                List.map
+                    (corners 1367 769)
+                    [ Layout.Full
+                    , Layout.Half Layout.Left
+                    , Layout.Half Layout.Right
+                    , Layout.Quarter Layout.Right Layout.Bottom
+                    , Layout.Eighth Layout.Right Layout.Bottom Layout.Right
+                    ]
                     |> Expect.equal
                         [ ( ( 0, 0 ), ( 1367, 769 ) )
                         , ( ( 0, 0 ), ( 679, 769 ) )

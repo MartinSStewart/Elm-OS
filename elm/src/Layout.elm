@@ -88,7 +88,9 @@ arrange windows =
                         case window.slot of
                             Just slot ->
                                 if Nonempty.member (sizeOf slot) window.sizes && isFree slot placed then
-                                    ( { app = window.app, sizes = window.sizes, slot = slot, age = age } :: placed, others )
+                                    ( { app = window.app, sizes = window.sizes, slot = slot, age = age } :: placed
+                                    , others
+                                    )
 
                                 else
                                     ( placed, ( age, window ) :: others )
@@ -154,7 +156,10 @@ place stepsLeft ( age, window ) placed =
                     size :: _ ->
                         List.map
                             (\other ->
-                                { size = sizeOf other.slot, before = Just other.slot, inSlot = \slot -> { other | slot = slot } }
+                                { size = sizeOf other.slot
+                                , before = Just other.slot
+                                , inSlot = \slot -> { other | slot = slot }
+                                }
                             )
                             placed
                             ++ [ { size = size, before = Nothing, inSlot = inSlot } ]

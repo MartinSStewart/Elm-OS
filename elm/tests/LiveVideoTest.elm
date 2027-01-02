@@ -52,12 +52,19 @@ suite =
         , Test.test "H.264 sizes, as x264 writes them"
             (\_ ->
                 List.map (\sps -> after [ fromHex sps ] |> LiveVideo.size) h264
-                    |> Expect.equal [ Just { width = 640, height = 480 }, Just { width = 1280, height = 720 }, Just { width = 1920, height = 1080 } ]
+                    |> Expect.equal
+                        [ Just { width = 640, height = 480 }
+                        , Just { width = 1280, height = 720 }
+                        , Just { width = 1920, height = 1080 }
+                        ]
             )
         , Test.test "nothing shows before a picture that can be decoded on its own"
             (\_ ->
                 after [ vp8Other, vp8Other ]
-                    |> Expect.all [ \video -> LiveVideo.size video |> Expect.equal Nothing, \video -> numbersFrom 0 video |> Expect.equal [] ]
+                    |> Expect.all
+                        [ \video -> LiveVideo.size video |> Expect.equal Nothing
+                        , \video -> numbersFrom 0 video |> Expect.equal []
+                        ]
             )
         , Test.test "keeps the pictures from the last one that can be decoded on its own"
             (\_ ->

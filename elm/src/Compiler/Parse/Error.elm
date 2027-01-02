@@ -1093,7 +1093,8 @@ toReport source err =
                 |> Report.report "PACKAGES CANNOT HAVE PORTS" region
 
         NoEffectsOutsideKernel region ->
-            ( "It is not possible to declare an `effect module` outside the @elm organization, so I am getting stuck here:" |> D.reflow
+            ( "It is not possible to declare an `effect module` outside the @elm organization, so I am getting stuck here:"
+                |> D.reflow
             , D.stack
                 [ "Switch to a normal module declaration." |> D.reflow
                 , D.toSimpleNote <|
@@ -1388,7 +1389,8 @@ toParseErrorReport source modul =
                     toRegion row col
             in
             ( "I cannot parse this module declaration:" |> D.reflow
-            , "This type of module is reserved for the @elm organization. It is used to define certain effects, avoiding building them into the compiler." |> D.reflow
+            , "This type of module is reserved for the @elm organization. It is used to define certain effects, avoiding building them into the compiler."
+                |> D.reflow
             )
                 |> Code.toSnippet source region Nothing
                 |> Report.report "BAD MODULE DECLARATION" region
@@ -1429,7 +1431,8 @@ toParseErrorReport source modul =
                 _ ->
                     ( "I got stuck here:" |> D.reflow
                     , D.stack
-                        [ "I am not sure what is going on, but I recommend starting an Elm file with the following lines:" |> D.reflow
+                        [ "I am not sure what is going on, but I recommend starting an Elm file with the following lines:"
+                            |> D.reflow
                         , [ D.fillSep [ D.cyan (D.fromChars "import"), D.fromChars "Html" ]
                           , D.fromChars ""
                           , D.fromChars "main ="
@@ -1438,7 +1441,8 @@ toParseErrorReport source modul =
                           ]
                             |> D.vcat
                             |> D.indent 4
-                        , "You should be able to copy those lines directly into your file. Check out the examples at <https://elm-lang.org/examples> for more help getting started!" |> D.reflow
+                        , "You should be able to copy those lines directly into your file. Check out the examples at <https://elm-lang.org/examples> for more help getting started!"
+                            |> D.reflow
                         , "This can also happen when something is indented too much!" |> D.toSimpleNote
                         ]
                     )
@@ -1550,7 +1554,8 @@ toParseErrorReport source modul =
             in
             ( "I was parsing an `import` until I got stuck here:" |> D.reflow
             , D.stack
-                [ "I was expecting to see the list of exposed values next. For example, here are two ways to expose values from the `Html` module:" |> D.reflow
+                [ "I was expecting to see the list of exposed values next. For example, here are two ways to expose values from the `Html` module:"
+                    |> D.reflow
                 , [ D.fillSep
                         [ D.fromChars "import" |> D.cyan
                         , D.fromChars "Html"
@@ -1566,7 +1571,8 @@ toParseErrorReport source modul =
                   ]
                     |> D.vcat
                     |> D.indent 4
-                , "I generally recommend the second style. It is more explicit, making it much easier to figure out where values are coming from in large projects!" |> D.reflow
+                , "I generally recommend the second style. It is more explicit, making it much easier to figure out where values are coming from in large projects!"
+                    |> D.reflow
                 ]
             )
                 |> Code.toSnippet source region Nothing
@@ -1621,7 +1627,11 @@ toWeirdEndReport source row col =
                     toKeywordRegion row col op
             in
             ( D.reflow "I ran into an unexpected symbol:"
-            , ("I was not expecting to see a " ++ op ++ " here. Try deleting it? Maybe I can give a better hint from there?") |> D.reflow
+            , ("I was not expecting to see a "
+                ++ op
+                ++ " here. Try deleting it? Maybe I can give a better hint from there?"
+              )
+                |> D.reflow
             )
                 |> Code.toSnippet source region Nothing
                 |> Report.report "UNEXPECTED SYMBOL" region
@@ -1633,7 +1643,13 @@ toWeirdEndReport source row col =
                     toRegion row col
             in
             ( D.reflow ("I ran into an unexpected " ++ term ++ ":")
-            , D.reflow ("This " ++ String.fromChar bracket ++ " does not match up with an earlier open " ++ term ++ ". Try deleting it?")
+            , D.reflow
+                ("This "
+                    ++ String.fromChar bracket
+                    ++ " does not match up with an earlier open "
+                    ++ term
+                    ++ ". Try deleting it?"
+                )
             )
                 |> Code.toSnippet source region Nothing
                 |> Report.report ("UNEXPECTED " ++ String.toUpper term) region
@@ -1645,7 +1661,8 @@ toWeirdEndReport source row col =
                     toKeywordRegion row col (String.cons c cs)
             in
             ( D.reflow "I got stuck on this name:"
-            , D.reflow "It is confusing me a lot! Normally I can give fairly specific hints, but something is really tripping me up this time."
+            , D.reflow
+                "It is confusing me a lot! Normally I can give fairly specific hints, but something is really tripping me up this time."
             )
                 |> Code.toSnippet source region Nothing
                 |> Report.report "UNEXPECTED NAME" region
@@ -1657,7 +1674,8 @@ toWeirdEndReport source row col =
                     toKeywordRegion row col (String.fromChar c ++ cs)
             in
             ( D.reflow "I got stuck on this name:"
-            , D.reflow "It is confusing me a lot! Normally I can give fairly specific hints, but something is really tripping me up this time."
+            , D.reflow
+                "It is confusing me a lot! Normally I can give fairly specific hints, but something is really tripping me up this time."
             )
                 |> Code.toSnippet source region Nothing
                 |> Report.report "UNEXPECTED NAME" region
@@ -1751,7 +1769,8 @@ the more specific reports recognises.
 toWeirdEndSyntaxProblemReport : Code.Source -> A.Region -> Report.Report
 toWeirdEndSyntaxProblemReport source region =
     ( D.reflow "I got stuck here:"
-    , D.reflow "Whatever I am running into is confusing me a lot! Normally I can give fairly specific hints, but something is really tripping me up this time."
+    , D.reflow
+        "Whatever I am running into is confusing me a lot! Normally I can give fairly specific hints, but something is really tripping me up this time."
     )
         |> Code.toSnippet source region Nothing
         |> Report.report "SYNTAX PROBLEM" region
@@ -1797,7 +1816,8 @@ toImportReport source row col =
                     , D.fromChars "(Html, div, text)"
                     ]
                 ]
-        , D.reflow "You are probably trying to import a different module, but try to make it look like one of these examples!"
+        , D.reflow
+            "You are probably trying to import a different module, but try to make it look like one of these examples!"
         , D.reflowLink "Read" "imports" "to learn more."
         ]
     )
@@ -1883,7 +1903,11 @@ toExposingReport source exposing_ startRow startCol =
                             toKeywordRegion row col keyword
                     in
                     ( D.reflow "I got stuck on this reserved word:"
-                    , D.reflow ("It looks like you are trying to expose `" ++ keyword ++ "` but that is a reserved word. Is there a typo?")
+                    , D.reflow
+                        ("It looks like you are trying to expose `"
+                            ++ keyword
+                            ++ "` but that is a reserved word. Is there a typo?"
+                        )
                     )
                         |> Code.toSnippet source surroundings (Just region)
                         |> Report.report "RESERVED WORD" region
@@ -1929,7 +1953,8 @@ toExposingReport source exposing_ startRow startCol =
                     in
                     ( D.reflow "I got stuck while parsing these exposed values:"
                     , D.stack
-                        [ "I do not have an exact recommendation, so here are some valid examples of `exposing` for reference:" |> D.reflow
+                        [ "I do not have an exact recommendation, so here are some valid examples of `exposing` for reference:"
+                            |> D.reflow
                         , D.indent 4 <|
                             D.vcat
                                 [ D.fillSep
@@ -2168,7 +2193,8 @@ toExposingReport source exposing_ startRow startCol =
                     , D.fromChars "right"
                     , D.fromChars "here?"
                     ]
-                , "I can get confused when there is not enough indentation, so if you already have a closing parenthesis, it probably just needs some spaces in front of it." |> D.toSimpleNote
+                , "I can get confused when there is not enough indentation, so if you already have a closing parenthesis, it probably just needs some spaces in front of it."
+                    |> D.toSimpleNote
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -2291,7 +2317,8 @@ toDeclarationsReport source decl =
                     toRegion row col
             in
             ( D.reflow "I just saw a doc comment, but then I got stuck here:"
-            , D.reflow "I was expecting to see the corresponding declaration next, starting on a fresh line with no indentation."
+            , D.reflow
+                "I was expecting to see the corresponding declaration next, starting on a fresh line with no indentation."
             )
                 |> Code.toSnippet source region Nothing
                 |> Report.report "EXPECTING DECLARATION" region
@@ -2316,7 +2343,13 @@ toDeclStartReport source row col =
                     toRegion row col
             in
             ( D.reflow ("I was not expecting to see a " ++ term ++ " here:")
-            , D.reflow ("This " ++ String.fromChar bracket ++ " does not match up with an earlier open " ++ term ++ ". Try deleting it?")
+            , D.reflow
+                ("This "
+                    ++ String.fromChar bracket
+                    ++ " does not match up with an earlier open "
+                    ++ term
+                    ++ ". Try deleting it?"
+                )
             )
                 |> Code.toSnippet source region Nothing
                 |> Report.report ("STRAY " ++ String.toUpper term) region
@@ -2337,13 +2370,19 @@ toDeclStartReport source row col =
                 "case" ->
                     D.stack
                         [ D.reflow "It is reserved for writing `case` expressions. Try using a different name?"
-                        , D.toSimpleNote "If you are trying to write a `case` expression, it needs to be part of a definition. So you could write something like this instead:"
+                        , D.toSimpleNote
+                            "If you are trying to write a `case` expression, it needs to be part of a definition. So you could write something like this instead:"
                         , D.indent 4 <|
                             D.vcat
-                                [ D.fillSep [ D.fromChars "getWidth", D.fromChars "maybeWidth", D.fromChars "=" ] |> D.indent 0
-                                , D.fillSep [ D.cyan (D.fromChars "case"), D.fromChars "maybeWidth", D.cyan (D.fromChars "of") ] |> D.indent 2
-                                , D.fillSep [ D.blue (D.fromChars "Just"), D.fromChars "width", D.fromChars "->" ] |> D.indent 4
-                                , D.fillSep [ D.fromChars "width", D.fromChars "+", D.dullyellow (D.fromChars "200") ] |> D.indent 6
+                                [ D.fillSep [ D.fromChars "getWidth", D.fromChars "maybeWidth", D.fromChars "=" ]
+                                    |> D.indent 0
+                                , D.fillSep
+                                    [ D.cyan (D.fromChars "case"), D.fromChars "maybeWidth", D.cyan (D.fromChars "of") ]
+                                    |> D.indent 2
+                                , D.fillSep [ D.blue (D.fromChars "Just"), D.fromChars "width", D.fromChars "->" ]
+                                    |> D.indent 4
+                                , D.fillSep [ D.fromChars "width", D.fromChars "+", D.dullyellow (D.fromChars "200") ]
+                                    |> D.indent 6
                                 , D.fromChars ""
                                 , D.fillSep [ D.blue (D.fromChars "Nothing"), D.fromChars "->" ] |> D.indent 4
                                 , D.fillSep [ D.dullyellow (D.fromChars "400") ] |> D.indent 6
@@ -2354,7 +2393,8 @@ toDeclStartReport source row col =
                 "if" ->
                     D.stack
                         [ D.reflow "It is reserved for writing `if` expressions. Try using a different name?"
-                        , D.toSimpleNote "If you are trying to write an `if` expression, it needs to be part of a definition. So you could write something like this instead:"
+                        , D.toSimpleNote
+                            "If you are trying to write an `if` expression, it needs to be part of a definition. So you could write something like this instead:"
                         , D.indent 4 <|
                             D.vcat
                                 [ D.fromChars "greet name ="
@@ -2419,10 +2459,16 @@ toDeclStartReport source row col =
                 region =
                     toRegion row col
             in
-            if List.member char [ '(', '{', '[', '+', '-', '*', '/', '^', '&', '|', '"', '\'', '!', '@', '#', '$', '%' ] then
-                ( D.reflow ("I am getting stuck because this line starts with the " ++ String.fromChar char ++ " symbol:")
+            if
+                List.member
+                    char
+                    [ '(', '{', '[', '+', '-', '*', '/', '^', '&', '|', '"', '\'', '!', '@', '#', '$', '%' ]
+            then
+                ( D.reflow
+                    ("I am getting stuck because this line starts with the " ++ String.fromChar char ++ " symbol:")
                 , D.stack
-                    [ D.reflow "When a line has no spaces at the beginning, I expect it to be a declaration like one of these:"
+                    [ D.reflow
+                        "When a line has no spaces at the beginning, I expect it to be a declaration like one of these:"
                     , D.indent 4 <|
                         D.vcat
                             [ D.fromChars "greet : String -> String"
@@ -2468,7 +2514,8 @@ toDeclStartWeirdDeclarationReport source region =
                 , D.fromChars ""
                 , D.cyan (D.fromChars "type") |> D.a (D.fromChars " User = Anonymous | LoggedIn String")
                 ]
-        , D.reflow "Try to make your declaration look like one of those? Or if this is not supposed to be a declaration, try adding some spaces before it?"
+        , D.reflow
+            "Try to make your declaration look like one of those? Or if this is not supposed to be a declaration, try adding some spaces before it?"
         ]
     )
         |> Code.toSnippet source region Nothing
@@ -2498,7 +2545,11 @@ toPortReport source port_ startRow startCol =
                             toKeywordRegion row col keyword
                     in
                     ( D.reflow "I cannot handle ports with names like this:"
-                    , D.reflow ("You are trying to make a port named `" ++ keyword ++ "` but that is a reserved word. Try using some other name?")
+                    , D.reflow
+                        ("You are trying to make a port named `"
+                            ++ keyword
+                            ++ "` but that is a reserved word. Try using some other name?"
+                        )
                     )
                         |> Code.toSnippet source surroundings (Just region)
                         |> Report.report "RESERVED WORD" region
@@ -2554,7 +2605,8 @@ toPortReport source port_ startRow startCol =
             in
             ( D.reflow "I just saw the start of a `port` declaration, but then I got stuck here:"
             , D.stack
-                [ D.reflow "I was expecting to see a colon next. And then a type that tells me what type of values are going to flow through."
+                [ D.reflow
+                    "I was expecting to see a colon next. And then a type that tells me what type of values are going to flow through."
                 , portNote
                 ]
             )
@@ -2615,7 +2667,8 @@ toPortReport source port_ startRow startCol =
             in
             ( D.reflow "I just saw the start of a `port` declaration, but then I got stuck here:"
             , D.stack
-                [ D.reflow "I was expecting to see a colon next. And then a type that tells me what type of values are going to flow through."
+                [ D.reflow
+                    "I was expecting to see a colon next. And then a type that tells me what type of values are going to flow through."
                 , portNote
                 ]
             )
@@ -2634,7 +2687,8 @@ toPortReport source port_ startRow startCol =
             in
             ( D.reflow "I just saw the start of a `port` declaration, but then I got stuck here:"
             , D.stack
-                [ D.reflow "I was expecting to see a type next. Here are examples of outgoing and incoming ports for reference:"
+                [ D.reflow
+                    "I was expecting to see a type next. Here are examples of outgoing and incoming ports for reference:"
                 , D.indent 4 <|
                     D.vcat
                         [ D.fillSep
@@ -3400,7 +3454,8 @@ toDeclDefReport source name declDef startRow startCol =
                     in
                     ( D.reflow "I was not expecting to see this symbol here:"
                     , D.stack
-                        [ D.reflow "I am not sure what is going wrong exactly, so here is a valid definition (with an optional type annotation) for reference:"
+                        [ D.reflow
+                            "I am not sure what is going wrong exactly, so here is a valid definition (with an optional type annotation) for reference:"
                         , D.indent 4 <|
                             D.vcat
                                 [ D.fromChars "greet : String -> String"
@@ -3434,7 +3489,8 @@ toDeclDefReport source name declDef startRow startCol =
                             ++ name
                             ++ "` definition:"
                     , D.stack
-                        [ D.reflow "I am not sure what is going wrong exactly, so here is a valid definition (with an optional type annotation) for reference:"
+                        [ D.reflow
+                            "I am not sure what is going wrong exactly, so here is a valid definition (with an optional type annotation) for reference:"
                         , D.indent 4 <|
                             D.vcat
                                 [ D.fromChars "greet : String -> String"
@@ -3474,7 +3530,8 @@ toDeclDefReport source name declDef startRow startCol =
                     ++ name
                     ++ "` so I was expecting to see its definition here:"
             , D.stack
-                [ D.reflow "Type annotations always appear directly above the relevant definition, without anything else in between. (Not even doc comments!)"
+                [ D.reflow
+                    "Type annotations always appear directly above the relevant definition, without anything else in between. (Not even doc comments!)"
                 , declDefNote
                 ]
             )
@@ -4210,7 +4267,8 @@ toEscapeReport source escape row col =
                     ]
                     |> D.indent 4
                     |> D.dullyellow
-                , D.reflow "Notice that the code point is always surrounded by curly braces. Maybe you are missing the opening or closing curly brace?"
+                , D.reflow
+                    "Notice that the code point is always surrounded by curly braces. Maybe you are missing the opening or closing curly brace?"
                 ]
             )
                 |> Code.toSnippet source region Nothing
@@ -4333,7 +4391,8 @@ toNumberReport source number row col =
         NumberHexDigit ->
             ( D.reflow "I thought I was reading a hexidecimal number until I got here:"
             , D.stack
-                [ D.reflow "Valid hexidecimal digits include 0123456789abcdefABCDEF, so I can only recognize things like this:"
+                [ D.reflow
+                    "Valid hexidecimal digits include 0123456789abcdefABCDEF, so I can only recognize things like this:"
                 , D.indent 4 <|
                     D.vcat
                         [ D.fromChars "0x2B"
@@ -4360,7 +4419,8 @@ toNumberReport source number row col =
 
         NumberInexactOnHost ->
             ( D.reflow "This integer is too precise for the JavaScript-hosted compiler:"
-            , D.reflow "Its 64-bit value needs more than 53 significant bits, which a JavaScript number cannot hold exactly. Compile this module with the native eco compiler, or write the value another way (for example with Bitwise)."
+            , D.reflow
+                "Its 64-bit value needs more than 53 significant bits, which a JavaScript number cannot hold exactly. Compile this module with the native eco compiler, or write the value another way (for example with Bitwise)."
             )
                 |> Code.toSnippet source region Nothing
                 |> Report.report "INEXACT INTEGER" region
@@ -4387,7 +4447,8 @@ toOperatorReport source context operator row col =
                     toRegion row col
             in
             ( D.fromChars "I was not expecting this dot:"
-            , D.reflow "Dots are for record access and decimal points, so they cannot float around on their own. Maybe there is some extra whitespace?"
+            , D.reflow
+                "Dots are for record access and decimal points, so they cannot float around on their own. Maybe there is some extra whitespace?"
             )
                 |> Code.toSnippet source region Nothing
                 |> Report.report "UNEXPECTED SYMBOL" region
@@ -4432,7 +4493,8 @@ toOperatorReport source context operator row col =
                 ( D.reflow
                     "I was partway through parsing an expression when I got stuck on this arrow:"
                 , D.stack
-                    [ D.fromChars "Arrows should only appear in `case` expressions and anonymous functions.\nMaybe it was supposed to be a > sign instead?"
+                    [ D.fromChars
+                        "Arrows should only appear in `case` expressions and anonymous functions.\nMaybe it was supposed to be a > sign instead?"
                     , D.toSimpleNote
                         "The syntax for anonymous functions is (\\x -> x + 1) so the arguments all appear after the backslash and before the arrow. Maybe a backslash is missing earlier?"
                     ]
@@ -4781,9 +4843,11 @@ toLetDefReport source name def startRow startCol =
                 region =
                     toRegion row col
             in
-            ( D.reflow ("I just saw the type annotation for `" ++ name ++ "` so I was expecting to see its definition here:")
+            ( D.reflow
+                ("I just saw the type annotation for `" ++ name ++ "` so I was expecting to see its definition here:")
             , D.stack
-                [ D.reflow "Type annotations always appear directly above the relevant definition, without anything else in between."
+                [ D.reflow
+                    "Type annotations always appear directly above the relevant definition, without anything else in between."
                 , defNote
                 ]
             )
@@ -4800,7 +4864,13 @@ toLetDefReport source name def startRow startCol =
                 region =
                     toRegion row col
             in
-            ( D.reflow ("I just saw a type annotation for `" ++ name ++ "`, but it is followed by a definition for `" ++ defName ++ "`:")
+            ( D.reflow
+                ("I just saw a type annotation for `"
+                    ++ name
+                    ++ "`, but it is followed by a definition for `"
+                    ++ defName
+                    ++ "`:"
+                )
             , D.stack
                 [ D.reflow "These names do not match! Is there a typo?"
                 , D.indent 4 <|
@@ -4958,7 +5028,8 @@ toLetDefReport source name def startRow startCol =
                     in
                     ( D.reflow "I was not expecting to see this symbol here:"
                     , D.stack
-                        [ D.reflow "I am not sure what is going wrong exactly, so here is a valid definition (with an optional type annotation) for reference:"
+                        [ D.reflow
+                            "I am not sure what is going wrong exactly, so here is a valid definition (with an optional type annotation) for reference:"
                         , D.indent 4 <|
                             D.vcat
                                 [ D.fromChars "greet : String -> String"
@@ -4986,7 +5057,8 @@ toLetDefReport source name def startRow startCol =
                     in
                     ( D.reflow ("I got stuck while parsing the `" ++ name ++ "` definition:")
                     , D.stack
-                        [ D.reflow "I am not sure what is going wrong exactly, so here is a valid definition (with an optional type annotation) for reference:"
+                        [ D.reflow
+                            "I am not sure what is going wrong exactly, so here is a valid definition (with an optional type annotation) for reference:"
                         , D.indent 4 <|
                             D.vcat
                                 [ D.fromChars "greet : String -> String"
@@ -5147,7 +5219,8 @@ toLetDestructReport source destruct startRow startCol =
             , case Code.whatIsNext source row col of
                 Code.Operator ":" ->
                     D.stack
-                        [ D.reflow "I was expecting to see an equals sign next, followed by an expression telling me what to compute."
+                        [ D.reflow
+                            "I was expecting to see an equals sign next, followed by an expression telling me what to compute."
                         , D.toSimpleNote <|
                             "It looks like you may be trying to write a type annotation? "
                                 ++ "It is not possible to add type annotations on destructuring definitions like this. "
@@ -5155,7 +5228,8 @@ toLetDestructReport source destruct startRow startCol =
                         ]
 
                 _ ->
-                    D.reflow "I was expecting to see an equals sign next, followed by an expression telling me what to compute."
+                    D.reflow
+                        "I was expecting to see an equals sign next, followed by an expression telling me what to compute."
             )
                 |> Code.toSnippet source surroundings (Just region)
                 |> Report.report "PROBLEM IN DEFINITION" region
@@ -5174,7 +5248,8 @@ toLetDestructReport source destruct startRow startCol =
                     toRegion row col
             in
             ( D.reflow "I got stuck trying to parse this definition:"
-            , D.reflow "I was expecting to see an equals sign next, followed by an expression telling me what to compute."
+            , D.reflow
+                "I was expecting to see an equals sign next, followed by an expression telling me what to compute."
             )
                 |> Code.toSnippet source surroundings (Just region)
                 |> Report.report "UNFINISHED DEFINITION" region
@@ -5248,7 +5323,11 @@ toCaseReport source context case_ startRow startCol =
                     Report.report "RESERVED WORD" region <|
                         (Code.toSnippet source surroundings (Just region) <|
                             ( D.reflow "I am partway through parsing a `case` expression, but I got stuck here:"
-                            , D.reflow ("It looks like you are trying to use `" ++ keyword ++ "` in one of your patterns, but it is a reserved word. Try using a different name?")
+                            , D.reflow
+                                ("It looks like you are trying to use `"
+                                    ++ keyword
+                                    ++ "` in one of your patterns, but it is a reserved word. Try using a different name?"
+                                )
                             )
                         )
 
@@ -5404,7 +5483,9 @@ toCaseReport source context case_ startRow startCol =
                 col
                 startRow
                 startCol
-                (D.reflow "I was expecting to see an expression next. What should I do when I run into this particular pattern?")
+                (D.reflow
+                    "I was expecting to see an expression next. What should I do when I run into this particular pattern?"
+                )
 
         CasePatternAlignment indent row col ->
             toUnfinishCaseReport source
@@ -5412,7 +5493,12 @@ toCaseReport source context case_ startRow startCol =
                 col
                 startRow
                 startCol
-                (D.reflow ("I suspect this is a pattern that is not indented far enough? (" ++ String.fromInt indent ++ " spaces)"))
+                (D.reflow
+                    ("I suspect this is a pattern that is not indented far enough? ("
+                        ++ String.fromInt indent
+                        ++ " spaces)"
+                    )
+                )
 
 
 {-| Builds the report for a `case` expression whose parse began at `startRow`
@@ -5448,14 +5534,17 @@ noteForCaseError =
     D.stack
         [ D.toSimpleNote "Here is an example of a valid `case` expression for reference."
         , D.vcat
-            [ D.indent 4 (D.fillSep [ D.cyan (D.fromChars "case"), D.fromChars "maybeWidth", D.cyan (D.fromChars "of") ])
+            [ D.indent
+                4
+                (D.fillSep [ D.cyan (D.fromChars "case"), D.fromChars "maybeWidth", D.cyan (D.fromChars "of") ])
             , D.indent 6 (D.fillSep [ D.blue (D.fromChars "Just"), D.fromChars "width", D.fromChars "->" ])
             , D.indent 8 (D.fillSep [ D.fromChars "width", D.fromChars "+", D.dullyellow (D.fromChars "200") ])
             , D.fromChars ""
             , D.indent 6 (D.fillSep [ D.blue (D.fromChars "Nothing"), D.fromChars "->" ])
             , D.indent 8 (D.fillSep [ D.dullyellow (D.fromChars "400") ])
             ]
-        , D.reflow "Notice the indentation. Each pattern is aligned, and each branch is indented a bit more than the corresponding pattern. That is important!"
+        , D.reflow
+            "Notice the indentation. Each pattern is aligned, and each branch is indented a bit more than the corresponding pattern. That is important!"
         ]
 
 
@@ -5467,14 +5556,17 @@ noteForCaseIndentError =
     D.stack
         [ D.toSimpleNote "Sometimes I get confused by indentation, so try to make your `case` look something like this:"
         , D.vcat
-            [ D.indent 4 (D.fillSep [ D.cyan (D.fromChars "case"), D.fromChars "maybeWidth", D.cyan (D.fromChars "of") ])
+            [ D.indent
+                4
+                (D.fillSep [ D.cyan (D.fromChars "case"), D.fromChars "maybeWidth", D.cyan (D.fromChars "of") ])
             , D.indent 6 (D.fillSep [ D.blue (D.fromChars "Just"), D.fromChars "width", D.fromChars "->" ])
             , D.indent 8 (D.fillSep [ D.fromChars "width", D.fromChars "+", D.dullyellow (D.fromChars "200") ])
             , D.fromChars ""
             , D.indent 6 (D.fillSep [ D.blue (D.fromChars "Nothing"), D.fromChars "->" ])
             , D.indent 8 (D.fillSep [ D.dullyellow (D.fromChars "400") ])
             ]
-        , D.reflow "Notice the indentation! Patterns are aligned with each other. Same indentation. The expressions after each arrow are all indented a bit more than the patterns. That is important!"
+        , D.reflow
+            "Notice the indentation! Patterns are aligned with each other. Same indentation. The expressions after each arrow are all indented a bit more than the patterns. That is important!"
         ]
 
 
@@ -5648,7 +5740,8 @@ toIfReport source context if_ startRow startCol =
             ( D.reflow "I got stuck after the start of this `then` branch:"
             , D.stack
                 [ D.reflow "I was expecting to see an expression next. Maybe it is not filled in yet?"
-                , D.toSimpleNote "I can be confused by indentation, so if the `then` branch is already present, it may not be indented enough for me to recognize it."
+                , D.toSimpleNote
+                    "I can be confused by indentation, so if the `then` branch is already present, it may not be indented enough for me to recognize it."
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -5667,7 +5760,8 @@ toIfReport source context if_ startRow startCol =
             ( D.reflow "I got stuck after the start of this `else` branch:"
             , D.stack
                 [ D.reflow "I was expecting to see an expression next. Maybe it is not filled in yet?"
-                , D.toSimpleNote "I can be confused by indentation, so if the `else` branch is already present, it may not be indented enough for me to recognize it."
+                , D.toSimpleNote
+                    "I can be confused by indentation, so if the `else` branch is already present, it may not be indented enough for me to recognize it."
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -5780,7 +5874,11 @@ toRecordReport source context record startRow startCol =
                             toKeywordRegion row col keyword
                     in
                     ( D.reflow "I just started parsing a record, but I got stuck on this field name:"
-                    , ("It looks like you are trying to use `" ++ keyword ++ "` as a field name, but that is a reserved word. Try using a different name!") |> D.reflow
+                    , ("It looks like you are trying to use `"
+                        ++ keyword
+                        ++ "` as a field name, but that is a reserved word. Try using a different name!"
+                      )
+                        |> D.reflow
                     )
                         |> Code.toSnippet source surroundings (Just region)
                         |> Report.report "RESERVED WORD" region
@@ -5821,7 +5919,8 @@ toRecordReport source context record startRow startCol =
                             , D.dullyellow (D.fromChars "plantHeight")
                                 |> D.a (D.fromChars ".")
                             ]
-                        , D.toSimpleNote "Field names must start with a lower-case letter. After that, you can use any sequence of letters, numbers, and underscores."
+                        , D.toSimpleNote
+                            "Field names must start with a lower-case letter. After that, you can use any sequence of letters, numbers, and underscores."
                         , noteForRecordError
                         ]
                     )
@@ -5863,7 +5962,8 @@ toRecordReport source context record startRow startCol =
                     , D.fromChars "that"
                     , D.fromChars "helps?"
                     ]
-                , D.toSimpleNote "When I get stuck like this, it usually means that there is a missing parenthesis or bracket somewhere earlier. It could also be a stray keyword or operator."
+                , D.toSimpleNote
+                    "When I get stuck like this, it usually means that there is a missing parenthesis or bracket somewhere earlier. It could also be a stray keyword or operator."
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -5882,7 +5982,11 @@ toRecordReport source context record startRow startCol =
                             toKeywordRegion row col keyword
                     in
                     ( D.reflow "I am partway through parsing a record, but I got stuck on this field name:"
-                    , ("It looks like you are trying to use `" ++ keyword ++ "` as a field name, but that is a reserved word. Try using a different name!") |> D.reflow
+                    , ("It looks like you are trying to use `"
+                        ++ keyword
+                        ++ "` as a field name, but that is a reserved word. Try using a different name!"
+                      )
+                        |> D.reflow
                     )
                         |> Code.toSnippet source surroundings (Just region)
                         |> Report.report "RESERVED WORD" region
@@ -5919,7 +6023,8 @@ toRecordReport source context record startRow startCol =
                     in
                     ( D.reflow "I am partway through parsing a record, but I got stuck here:"
                     , D.stack
-                        [ D.reflow "Trailing commas are not allowed in records. Try deleting the comma that appears before this closing curly brace."
+                        [ D.reflow
+                            "Trailing commas are not allowed in records. Try deleting the comma that appears before this closing curly brace."
                         , noteForRecordError
                         ]
                     )
@@ -5962,7 +6067,8 @@ toRecordReport source context record startRow startCol =
                             , D.dullyellow (D.fromChars "plantHeight")
                                 |> D.a (D.fromChars ".")
                             ]
-                        , D.toSimpleNote "Field names must start with a lower-case letter. After that, you can use any sequence of letters, numbers, and underscores."
+                        , D.toSimpleNote
+                            "Field names must start with a lower-case letter. After that, you can use any sequence of letters, numbers, and underscores."
                         , noteForRecordError
                         ]
                     )
@@ -6126,7 +6232,8 @@ toRecordReport source context record startRow startCol =
             in
             ( D.reflow "I am partway through parsing a record, but I got stuck after that last comma:"
             , D.stack
-                [ D.reflow "Trailing commas are not allowed in records, so the fix may be to delete that last comma? Or maybe you were in the middle of defining an additional field?"
+                [ D.reflow
+                    "Trailing commas are not allowed in records, so the fix may be to delete that last comma? Or maybe you were in the middle of defining an additional field?"
                 , noteForRecordError
                 ]
             )
@@ -6143,7 +6250,8 @@ toRecordReport source context record startRow startCol =
                 region =
                     toRegion row col
             in
-            ( D.reflow "I am partway through parsing a record. I just saw a record field, so I was expecting to see an equals sign next:"
+            ( D.reflow
+                "I am partway through parsing a record. I just saw a record field, so I was expecting to see an equals sign next:"
             , D.stack
                 [ D.fillSep
                     [ D.fromChars "Try"
@@ -6205,7 +6313,8 @@ noteForRecordError =
                 , D.fromChars ", height = " |> D.a (D.dullyellow (D.fromChars "1.75"))
                 , D.fromChars "}"
                 ]
-        , D.reflow "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem."
+        , D.reflow
+            "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem."
         ]
 
 
@@ -6215,7 +6324,8 @@ lines, worded for an error that may come from indentation.
 noteForRecordIndentError : D.Doc
 noteForRecordIndentError =
     D.stack
-        [ D.toSimpleNote "I may be confused by indentation. For example, if you are trying to define a record across multiple lines, I recommend using this format:"
+        [ D.toSimpleNote
+            "I may be confused by indentation. For example, if you are trying to define a record across multiple lines, I recommend using this format:"
         , D.indent 4 <|
             D.vcat
                 [ D.fromChars "{ name = " |> D.a (D.dullyellow (D.fromChars "\"Alice\""))
@@ -6223,7 +6333,8 @@ noteForRecordIndentError =
                 , D.fromChars ", height = " |> D.a (D.dullyellow (D.fromChars "1.75"))
                 , D.fromChars "}"
                 ]
-        , D.reflow "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem!"
+        , D.reflow
+            "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem!"
         ]
 
 
@@ -6412,7 +6523,8 @@ toTupleReport source context tuple startRow startCol =
                     , D.fromChars "normal"
                     , D.fromChars "expressions."
                     ]
-                , D.toSimpleNote "I can get confused by indentation in cases like this, so maybe you have an expression but it is not indented enough?"
+                , D.toSimpleNote
+                    "I can get confused by indentation in cases like this, so maybe you have an expression but it is not indented enough?"
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -6428,7 +6540,8 @@ toTupleReport source context tuple startRow startCol =
                 region =
                     toRegion row col
             in
-            ( D.reflow "I think I am in the middle of parsing a tuple. I just saw a comma, so I was expecting to see an expression next."
+            ( D.reflow
+                "I think I am in the middle of parsing a tuple. I just saw a comma, so I was expecting to see an expression next."
             , D.stack
                 [ D.fillSep
                     [ D.fromChars "A"
@@ -6449,7 +6562,8 @@ toTupleReport source context tuple startRow startCol =
                     , D.fromChars "missing"
                     , D.fromChars "here?"
                     ]
-                , D.toSimpleNote "I can get confused by indentation in cases like this, so maybe you have an expression but it is not indented enough?"
+                , D.toSimpleNote
+                    "I can get confused by indentation in cases like this, so maybe you have an expression but it is not indented enough?"
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -6478,7 +6592,8 @@ toTupleReport source context tuple startRow startCol =
                     , D.fromChars "that"
                     , D.fromChars "helps!"
                     ]
-                , D.toSimpleNote "I can get confused by indentation in cases like this, so maybe you have a closing parenthesis but it is not indented enough?"
+                , D.toSimpleNote
+                    "I can get confused by indentation in cases like this, so maybe you have a closing parenthesis but it is not indented enough?"
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -6564,7 +6679,8 @@ toListReport source context list startRow startCol =
                                 , D.fromChars ", " |> D.a (D.dullyellow (D.fromChars "\"Chuck\""))
                                 , D.fromChars "]"
                                 ]
-                        , D.reflow "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem."
+                        , D.reflow
+                            "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem."
                         ]
                     )
                         |> Code.toSnippet source surroundings (Just region)
@@ -6672,7 +6788,8 @@ toListReport source context list startRow startCol =
                         , D.fromChars ", " |> D.a (D.dullyellow (D.fromChars "\"Chuck\""))
                         , D.fromChars "]"
                         ]
-                , D.reflow "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem."
+                , D.reflow
+                    "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem."
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -6716,7 +6833,8 @@ toListReport source context list startRow startCol =
                         , D.fromChars ", " |> D.a (D.dullyellow (D.fromChars "\"Chuck\""))
                         , D.fromChars "]"
                         ]
-                , D.reflow "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem."
+                , D.reflow
+                    "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem."
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -6743,7 +6861,8 @@ toListReport source context list startRow startCol =
                         , D.fromChars ", " |> D.a (D.dullyellow (D.fromChars "\"Chuck\""))
                         , D.fromChars "]"
                         ]
-                , D.reflow "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem."
+                , D.reflow
+                    "Notice that each line starts with some indentation. Usually two or four spaces. This is the stylistic convention in the Elm ecosystem."
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -6779,7 +6898,11 @@ toFuncReport source context func startRow startCol =
                             toKeywordRegion row col keyword
                     in
                     ( D.reflow "I was parsing an anonymous function, but I got stuck here:"
-                    , D.reflow ("It looks like you are trying to use `" ++ keyword ++ "` as an argument, but it is a reserved word in this language. Try using a different argument name!")
+                    , D.reflow
+                        ("It looks like you are trying to use `"
+                            ++ keyword
+                            ++ "` as an argument, but it is a reserved word in this language. Try using a different argument name!"
+                        )
                     )
                         |> Code.toSnippet source surroundings (Just region)
                         |> Report.report "RESERVED WORD" region
@@ -6794,7 +6917,8 @@ toFuncReport source context func startRow startCol =
                         region =
                             toRegion row col
                     in
-                    ( D.reflow "I just saw the beginning of an anonymous function, so I was expecting to see an arrow next:"
+                    ( D.reflow
+                        "I just saw the beginning of an anonymous function, so I was expecting to see an arrow next:"
                     , D.fillSep
                         [ D.fromChars "The"
                         , D.fromChars "syntax"
@@ -7017,7 +7141,8 @@ toPatternReport source context pattern startRow startCol =
                             toRegion row col
                     in
                     ( "I ran into a minus sign unexpectedly in this pattern:" |> D.reflow
-                    , "It is not possible to pattern match on negative numbers at this time. Try using an `if` expression for that sort of thing for now." |> D.reflow
+                    , "It is not possible to pattern match on negative numbers at this time. Try using an `if` expression for that sort of thing for now."
+                        |> D.reflow
                     )
                         |> Code.toSnippet source surroundings (Just region)
                         |> Report.report "UNEXPECTED SYMBOL" region
@@ -7263,7 +7388,8 @@ toPatternReport source context pattern startRow startCol =
                     , D.fromChars "would"
                     , D.fromChars "work!"
                     ]
-                , "I can get confused by indentation. If you think there is a pattern next, maybe it needs to be indented a bit more?" |> D.toSimpleNote
+                , "I can get confused by indentation. If you think there is a pattern next, maybe it needs to be indented a bit more?"
+                    |> D.toSimpleNote
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -7334,7 +7460,8 @@ toPRecordReport : Code.Source -> PRecord -> Row -> Col -> Report.Report
 toPRecordReport source record startRow startCol =
     case record of
         PRecordOpen row col ->
-            D.reflow "I was expecting to see a field name next." |> toUnfinishRecordPatternReport source row col startRow startCol
+            D.reflow "I was expecting to see a field name next."
+                |> toUnfinishRecordPatternReport source row col startRow startCol
 
         PRecordEnd row col ->
             toUnfinishRecordPatternReport source row col startRow startCol <|
@@ -7378,13 +7505,15 @@ toPRecordReport source record startRow startCol =
                         |> Report.report "RESERVED WORD" region
 
                 _ ->
-                    D.reflow "I was expecting to see a field name next." |> toUnfinishRecordPatternReport source row col startRow startCol
+                    D.reflow "I was expecting to see a field name next."
+                        |> toUnfinishRecordPatternReport source row col startRow startCol
 
         PRecordSpace space row col ->
             toSpaceReport source space row col
 
         PRecordIndentOpen row col ->
-            D.reflow "I was expecting to see a field name next." |> toUnfinishRecordPatternReport source row col startRow startCol
+            D.reflow "I was expecting to see a field name next."
+                |> toUnfinishRecordPatternReport source row col startRow startCol
 
         PRecordIndentEnd row col ->
             toUnfinishRecordPatternReport source row col startRow startCol <|
@@ -7407,7 +7536,8 @@ toPRecordReport source record startRow startCol =
                     ]
 
         PRecordIndentField row col ->
-            D.reflow "I was expecting to see a field name next." |> toUnfinishRecordPatternReport source row col startRow startCol
+            D.reflow "I was expecting to see a field name next."
+                |> toUnfinishRecordPatternReport source row col startRow startCol
 
 
 {-| Builds the report for a record pattern whose parse began at `startRow` and
@@ -7650,7 +7780,8 @@ toPTupleReport source context tuple startRow startCol =
                     , D.fromChars "that"
                     , D.fromChars "helps?"
                     ]
-                , "I can get confused by indentation in cases like this, so maybe you have a closing parenthesis but it is not indented enough?" |> D.toSimpleNote
+                , "I can get confused by indentation in cases like this, so maybe you have a closing parenthesis but it is not indented enough?"
+                    |> D.toSimpleNote
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -7729,7 +7860,8 @@ toPTupleReport source context tuple startRow startCol =
                     , D.fromChars "(name, _)" |> D.dullyellow
                     , D.fromChars "."
                     ]
-                , "I can get confused by indentation in cases like this, so the problem may be that the next part is not indented enough?" |> D.toSimpleNote
+                , "I can get confused by indentation in cases like this, so the problem may be that the next part is not indented enough?"
+                    |> D.toSimpleNote
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -7841,7 +7973,8 @@ toPListReport source context list startRow startCol =
                     , D.fromChars "that"
                     , D.fromChars "helps?"
                     ]
-                , D.toSimpleNote "I can get confused by indentation in cases like this, so maybe there is something next, but it is not indented enough?"
+                , D.toSimpleNote
+                    "I can get confused by indentation in cases like this, so maybe there is something next, but it is not indented enough?"
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -7870,7 +8003,8 @@ toPListReport source context list startRow startCol =
                     , D.fromChars "that"
                     , D.fromChars "helps?"
                     ]
-                , D.toSimpleNote "I can get confused by indentation in cases like this, so maybe you have a closing square bracket but it is not indented enough?"
+                , D.toSimpleNote
+                    "I can get confused by indentation in cases like this, so maybe you have a closing square bracket but it is not indented enough?"
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -7889,7 +8023,8 @@ toPListReport source context list startRow startCol =
             ( D.reflow "I am partway through parsing a list pattern, but I got stuck here:"
             , D.stack
                 [ D.reflow "I was expecting to see another pattern next. Maybe a variable name."
-                , D.toSimpleNote "I can get confused by indentation in cases like this, so maybe there is more to this pattern but it is not indented enough?"
+                , D.toSimpleNote
+                    "I can get confused by indentation in cases like this, so maybe there is more to this pattern but it is not indented enough?"
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -7934,7 +8069,11 @@ toTypeReport source context tipe startRow startCol =
                             toKeywordRegion row col keyword
                     in
                     ( D.reflow "I was expecting to see a type next, but I got stuck on this reserved word:"
-                    , D.reflow ("It looks like you are trying to use `" ++ keyword ++ "` as a type variable, but it is a reserved word. Try using a different name!")
+                    , D.reflow
+                        ("It looks like you are trying to use `"
+                            ++ keyword
+                            ++ "` as a type variable, but it is a reserved word. Try using a different name!"
+                        )
                     )
                         |> Code.toSnippet source surroundings (Just region)
                         |> Report.report "RESERVED WORD" region
@@ -8048,7 +8187,8 @@ toTypeReport source context tipe startRow startCol =
                     , D.fromChars "for"
                     , D.fromChars "now?"
                     ]
-                , D.toSimpleNote "I can get confused by indentation. If you think there is already a type next, maybe it is not indented enough?"
+                , D.toSimpleNote
+                    "I can get confused by indentation. If you think there is already a type next, maybe it is not indented enough?"
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -8081,7 +8221,11 @@ toTRecordReport source context record startRow startCol =
                             toKeywordRegion row col keyword
                     in
                     ( D.reflow "I just started parsing a record type, but I got stuck on this field name:"
-                    , D.reflow ("It looks like you are trying to use `" ++ keyword ++ "` as a field name, but that is a reserved word. Try using a different name!")
+                    , D.reflow
+                        ("It looks like you are trying to use `"
+                            ++ keyword
+                            ++ "` as a field name, but that is a reserved word. Try using a different name!"
+                        )
                     )
                         |> Code.toSnippet source surroundings (Just region)
                         |> Report.report "RESERVED WORD" region
@@ -8153,7 +8297,8 @@ toTRecordReport source context record startRow startCol =
                     , D.fromChars "that"
                     , D.fromChars "helps?"
                     ]
-                , D.toSimpleNote "When I get stuck like this, it usually means that there is a missing parenthesis or bracket somewhere earlier. It could also be a stray keyword or operator."
+                , D.toSimpleNote
+                    "When I get stuck like this, it usually means that there is a missing parenthesis or bracket somewhere earlier. It could also be a stray keyword or operator."
                 ]
             )
                 |> Code.toSnippet source surroundings (Just region)
@@ -8172,7 +8317,11 @@ toTRecordReport source context record startRow startCol =
                             toKeywordRegion row col keyword
                     in
                     ( D.reflow "I am partway through parsing a record type, but I got stuck on this field name:"
-                    , D.reflow ("It looks like you are trying to use `" ++ keyword ++ "` as a field name, but that is a reserved word. Try using a different name!")
+                    , D.reflow
+                        ("It looks like you are trying to use `"
+                            ++ keyword
+                            ++ "` as a field name, but that is a reserved word. Try using a different name!"
+                        )
                     )
                         |> Code.toSnippet source surroundings (Just region)
                         |> Report.report "RESERVED WORD" region
@@ -8209,7 +8358,8 @@ toTRecordReport source context record startRow startCol =
                     in
                     ( D.reflow "I am partway through parsing a record type, but I got stuck here:"
                     , D.stack
-                        [ D.reflow "Trailing commas are not allowed in record types. Try deleting the comma that appears before this closing curly brace."
+                        [ D.reflow
+                            "Trailing commas are not allowed in record types. Try deleting the comma that appears before this closing curly brace."
                         , noteForRecordTypeError
                         ]
                     )
@@ -8414,7 +8564,8 @@ toTRecordReport source context record startRow startCol =
             in
             ( D.reflow "I am partway through parsing a record type, but I got stuck after that last comma:"
             , D.stack
-                [ D.reflow "Trailing commas are not allowed in record types, so the fix may be to delete that last comma? Or maybe you were in the middle of defining an additional field?"
+                [ D.reflow
+                    "Trailing commas are not allowed in record types, so the fix may be to delete that last comma? Or maybe you were in the middle of defining an additional field?"
                 , noteForRecordTypeIndentError
                 ]
             )
@@ -8431,7 +8582,8 @@ toTRecordReport source context record startRow startCol =
                 region =
                     toRegion row col
             in
-            ( D.reflow "I am partway through parsing a record type. I just saw a record field, so I was expecting to see a colon next:"
+            ( D.reflow
+                "I am partway through parsing a record type. I just saw a record field, so I was expecting to see a colon next:"
             , D.stack
                 [ D.fillSep
                     [ D.fromChars "Try"
@@ -8540,7 +8692,10 @@ toTTupleReport source context tuple startRow startCol =
                     ( D.reflow
                         "I ran into a reserved word unexpectedly:"
                     , D.reflow
-                        ("It looks like you are trying to use `" ++ keyword ++ "` as a variable name, but  it is a reserved word. Try using a different name!")
+                        ("It looks like you are trying to use `"
+                            ++ keyword
+                            ++ "` as a variable name, but  it is a reserved word. Try using a different name!"
+                        )
                     )
                         |> Code.toSnippet source surroundings (Just region)
                         |> Report.report "RESERVED WORD" region

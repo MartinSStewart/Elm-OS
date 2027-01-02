@@ -1506,7 +1506,9 @@ radiusAttackThing env thingId world =
                     in
                     if seen then
                         -- must be in direct path
-                        ( True, Inter.damageMobj env thingId (Just bombspot.id) s.bombsource (s.bombdamage - dist) looked )
+                        ( True
+                        , Inter.damageMobj env thingId (Just bombspot.id) s.bombsource (s.bombdamage - dist) looked
+                        )
 
                     else
                         ( True, looked )

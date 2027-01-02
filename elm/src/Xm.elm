@@ -194,7 +194,10 @@ nextHelper stepsLeft (Decoder decoder) =
     else if FlatArray.length decoder.ready >= 2 * samplesPerBlock then
         Just
             ( FlatArray.slice 0 (2 * samplesPerBlock) decoder.ready
-            , Decoder { decoder | ready = FlatArray.slice (2 * samplesPerBlock) (FlatArray.length decoder.ready) decoder.ready }
+            , Decoder
+                { decoder
+                    | ready = FlatArray.slice (2 * samplesPerBlock) (FlatArray.length decoder.ready) decoder.ready
+                }
             )
 
     else
@@ -379,7 +382,8 @@ playChannel length before played ( state, volume, sounding ) =
                 { state = state
                 , voice =
                     voiceAt (voice.position + toFloat length * step) voice.sample
-                        |> Maybe.map (\position -> { sample = voice.sample, position = position, left = left, right = right })
+                        |> Maybe.map
+                            (\position -> { sample = voice.sample, position = position, left = left, right = right })
                 }
                     :: played.channels
             , parts =
@@ -607,7 +611,10 @@ mixPart samples length part mixed =
                         d =
                             at (index + 3)
                     in
-                    b + 0.5 * between * (c - a + between * (2 * a - 5 * b + 4 * c - d + between * (3 * (b - c) + d - a)))
+                    b
+                        + 0.5
+                        * between
+                        * (c - a + between * (2 * a - 5 * b + 4 * c - d + between * (3 * (b - c) + d - a)))
                 )
 
         gain : Float -> Float -> Int -> Float

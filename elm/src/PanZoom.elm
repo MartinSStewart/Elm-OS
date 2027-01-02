@@ -83,5 +83,8 @@ fit limits ( areaWidth, areaHeight ) ( width, height ) view =
     in
     { view
         | zoom = zoom
-        , offset = ( toFloat (round ((areaWidth - width * zoom) / 2)), toFloat (round ((areaHeight - height * zoom) / 2)) )
+        , offset =
+            ( toFloat (round ((areaWidth - width * zoom) / 2))
+            , toFloat (round ((areaHeight - height * zoom) / 2))
+            )
     }

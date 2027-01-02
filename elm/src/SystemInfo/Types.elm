@@ -1,10 +1,12 @@
-module SystemInfo.Types exposing (FrameTiming, Period(..), RendererInfo, SleepReport, Sleeps, SystemStats, Tab(..), UiId(..), noSleeps)
+module SystemInfo.Types exposing (FrameTiming, Period(..), RendererInfo, SleepReport, Sleeps, SystemStats, Tab(..), UiId(..), Usage, noSleeps)
 
 {-| The System info app's ids, and what the host says about drawing and the machine's load: here
 rather than in SystemInfo.elm, as UiId.elm imports them and can't import a module that imports it.
 -}
 
 import ActiveTime
+import Display
+import Units
 
 
 type alias RendererInfo =
@@ -19,7 +21,16 @@ type alias SystemStats =
     , cpuGpu : Float
     , memUsed : Int
     , memTotal : Int
+    , -- The RAM this program and its workers use, and the most they may.
+      elmMemory : Maybe Usage
+    , dataDisk : Maybe Usage
     }
+
+
+{-| In MiB.
+-}
+type alias Usage =
+    { used : Int, total : Int }
 
 
 {-| One frame, from the host asking Elm for it to it being on the screen
@@ -77,10 +88,11 @@ noSleeps =
     { reports = [], noDriver = [] }
 
 
-{-| The two halves of the app: what the computer is doing, and how long the user has been active in each app.
+{-| The parts of the app: what the computer is doing, its displays, and how long the user has been active in each app.
 -}
 type Tab
     = ComputerTab
+    | DisplaysTab
     | ActiveTimeTab
 
 
@@ -96,6 +108,12 @@ type Period
 type UiId
     = RowsViewport
     | TabButton Tab
+    | DisplaysViewport
+      -- A display in the picture of where they are, which can be dragged.
+    | DisplayBox Display.Connector
+    | SideBySideButton
+      -- A UI scale to choose for a display. Nothing: the one that suits its size.
+    | ScaleButton Display.Connector (Maybe Units.UiScale)
     | ActiveTimeViewport
     | PeriodButton Period
     | EarlierButton

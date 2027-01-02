@@ -47,7 +47,11 @@ problems : Compiler.Checker.Result -> List Problem
 problems result =
     case result.problems of
         [] ->
-            [ { title = "NO TYPES", region = Compiler.Core.Annotation.one, message = "The type checker finds no problem here, but the code rules couldn't get its types." } ]
+            [ { title = "NO TYPES"
+              , region = Compiler.Core.Annotation.one
+              , message = "The type checker finds no problem here, but the code rules couldn't get its types."
+              }
+            ]
 
         found ->
             found
@@ -68,7 +72,10 @@ parse text =
 {-| `text` (in one piece: Formatter.flat) as a tree with types, and its interface, given those
 of the modules it imports.
 -}
-check : Interfaces -> String -> Result (List Problem) ( Rules.Ast.CheckedModule, Compiler.IR.Canonical.Interface.Interface )
+check :
+    Interfaces
+    -> String
+    -> Result (List Problem) ( Rules.Ast.CheckedModule, Compiler.IR.Canonical.Interface.Interface )
 check interfaces text =
     let
         checked : Compiler.Checker.WithTypes
@@ -96,13 +103,23 @@ typed interfaces text checked =
             in
             case
                 Compiler.Reporting.Result.run
-                    (Compiler.Canonicalize.Environment.Foreign.createInitialEnv canonicalData.name interfaces sourceData.imports
+                    (Compiler.Canonicalize.Environment.Foreign.createInitialEnv
+                        canonicalData.name
+                        interfaces
+                        sourceData.imports
                         |> Compiler.Reporting.Result.andThen (Compiler.Canonicalize.LocalEnvironment.add source)
                     )
             of
                 Ok ( env, _, _ ) ->
                     typedModule env
-                        (addDecls canonicalData.decls { exprs = Dict.empty, patterns = Dict.empty, annotations = checked.result.annotations, typeOf = found.typeOf })
+                        (addDecls
+                            canonicalData.decls
+                            { exprs = Dict.empty
+                            , patterns = Dict.empty
+                            , annotations = checked.result.annotations
+                            , typeOf = found.typeOf
+                            }
+                        )
                         text
                         found.parsed
 
@@ -113,7 +130,12 @@ typed interfaces text checked =
             Nothing
 
 
-typedModule : Compiler.Canonicalize.Environment.Env -> Nodes -> String -> Compiler.Parse.Module.Module -> Maybe Rules.Ast.CheckedModule
+typedModule :
+    Compiler.Canonicalize.Environment.Env
+    -> Nodes
+    -> String
+    -> Compiler.Parse.Module.Module
+    -> Maybe Rules.Ast.CheckedModule
 typedModule env nodes text module_ =
     let
         tree : Rules.Ast.Module Rules.Ast.Region (Maybe Rules.Ast.Typed)
@@ -122,7 +144,11 @@ typedModule env nodes text module_ =
                 { expr = \kind region -> Dict.get ( exprKind kind, regionKey region ) nodes.exprs
                 , pattern = \kind region -> Dict.get ( patternKind kind, regionKey region ) nodes.patterns
                 , annotation = Maybe.map (\tipe -> { tipe = \() -> tipe, origin = typeOrigin tipe, scheme = Nothing })
-                , resolve = \tipe -> Compiler.Canonicalize.Type.canonicalize env tipe |> Compiler.Reporting.Result.run |> Result.toMaybe
+                , resolve =
+                    \tipe ->
+                        Compiler.Canonicalize.Type.canonicalize env tipe
+                            |> Compiler.Reporting.Result.run
+                            |> Result.toMaybe
                 }
                 text
                 module_
@@ -131,7 +157,10 @@ typedModule env nodes text module_ =
         Just
             (Rules.Ast.mapModule
                 { region = identity
-                , info = \_ -> Maybe.withDefault { tipe = \() -> Compiler.IR.Canonical.TUnit, origin = Rules.Ast.Local, scheme = Nothing }
+                , info =
+                    \_ ->
+                        Maybe.withDefault
+                            { tipe = \() -> Compiler.IR.Canonical.TUnit, origin = Rules.Ast.Local, scheme = Nothing }
                 , reference = \_ _ reference -> reference
                 , expr = \_ -> Nothing
                 }
@@ -308,25 +337,47 @@ patternKind kind =
             12
 
 
-addExprNode : Rules.FromSource.ExprKind -> Rules.Ast.Origin -> Maybe (Compiler.IR.Canonical.Type String) -> Compiler.Core.Annotation.Region -> Int -> Nodes -> Nodes
+addExprNode :
+    Rules.FromSource.ExprKind
+    -> Rules.Ast.Origin
+    -> Maybe (Compiler.IR.Canonical.Type String)
+    -> Compiler.Core.Annotation.Region
+    -> Int
+    -> Nodes
+    -> Nodes
 addExprNode kind origin scheme region id nodes =
     case nodes.typeOf id of
         Just tipe ->
             -- A `let` with several groups of definitions is a node for each, all with the type of
             -- its body.
-            { nodes | exprs = Dict.insert ( exprKind kind, regionKey region ) { tipe = tipe, origin = origin, scheme = scheme } nodes.exprs }
+            { nodes
+                | exprs =
+                    Dict.insert
+                        ( exprKind kind, regionKey region )
+                        { tipe = tipe, origin = origin, scheme = scheme }
+                        nodes.exprs
+            }
 
         Nothing ->
             nodes
 
 
-addPatternNode : Rules.FromSource.PatternKind -> Rules.Ast.Origin -> Compiler.Core.Annotation.Region -> Int -> Nodes -> Nodes
+addPatternNode :
+    Rules.FromSource.PatternKind
+    -> Rules.Ast.Origin
+    -> Compiler.Core.Annotation.Region
+    -> Int
+    -> Nodes
+    -> Nodes
 addPatternNode kind origin region id nodes =
     case nodes.typeOf id of
         Just tipe ->
             { nodes
                 | patterns =
-                    Dict.insert ( patternKind kind, regionKey region ) { tipe = tipe, origin = origin, scheme = Nothing } nodes.patterns
+                    Dict.insert
+                        ( patternKind kind, regionKey region )
+                        { tipe = tipe, origin = origin, scheme = Nothing }
+                        nodes.patterns
             }
 
         Nothing ->
@@ -446,7 +497,11 @@ addExpr (Compiler.Core.Annotation.At region info) nodes =
 
         Compiler.IR.Canonical.If branches else_ ->
             addExpr else_
-                (List.foldl (\( condition, then_ ) soFar -> addExpr then_ (addExpr condition soFar)) (add Rules.FromSource.IfKind) branches)
+                (List.foldl
+                    (\( condition, then_ ) soFar -> addExpr then_ (addExpr condition soFar))
+                    (add Rules.FromSource.IfKind)
+                    branches
+                )
 
         Compiler.IR.Canonical.Let def body ->
             addExpr body (addDef def (add Rules.FromSource.LetKind))
@@ -458,7 +513,8 @@ addExpr (Compiler.Core.Annotation.At region info) nodes =
             addExpr body (addExpr value (addPattern pattern (add Rules.FromSource.LetKind)))
 
         Compiler.IR.Canonical.Case subject branches ->
-            List.foldl (\(Compiler.IR.Canonical.CaseBranch pattern body) soFar -> addExpr body (addPattern pattern soFar))
+            List.foldl
+                (\(Compiler.IR.Canonical.CaseBranch pattern body) soFar -> addExpr body (addPattern pattern soFar))
                 (addExpr subject (add Rules.FromSource.CaseKind))
                 branches
 
@@ -469,7 +525,10 @@ addExpr (Compiler.Core.Annotation.At region info) nodes =
             addExpr record (add Rules.FromSource.AccessKind)
 
         Compiler.IR.Canonical.Update record fields ->
-            Data.Map.foldl (\_ (Compiler.IR.Canonical.FieldUpdate _ value) -> addExpr value) (addExpr record (add Rules.FromSource.UpdateKind)) fields
+            Data.Map.foldl
+                (\_ (Compiler.IR.Canonical.FieldUpdate _ value) -> addExpr value)
+                (addExpr record (add Rules.FromSource.UpdateKind))
+                fields
 
         Compiler.IR.Canonical.Record fields ->
             Data.Map.foldl (\_ value -> addExpr value) (add Rules.FromSource.RecordKind) fields

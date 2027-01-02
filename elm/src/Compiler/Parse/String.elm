@@ -324,7 +324,14 @@ singleString src pos end row col initialPos revChunks =
                         newPos =
                             pos + delta
                     in
-                    singleString src newPos end row (col + delta) newPos (addEscape (ES.CodePoint code) initialPos pos revChunks)
+                    singleString
+                        src
+                        newPos
+                        end
+                        row
+                        (col + delta)
+                        newPos
+                        (addEscape (ES.CodePoint code) initialPos pos revChunks)
 
                 EscapeProblem r c x ->
                     SRErr r c (E.StringEscape x)
@@ -404,7 +411,16 @@ multiString src pos end row col initialPos sr sc revChunks =
                         newPos =
                             pos + delta
                     in
-                    multiString src newPos end row (col + delta) newPos sr sc (addEscape (ES.CodePoint code) initialPos pos revChunks)
+                    multiString
+                        src
+                        newPos
+                        end
+                        row
+                        (col + delta)
+                        newPos
+                        sr
+                        sc
+                        (addEscape (ES.CodePoint code) initialPos pos revChunks)
 
                 EscapeProblem r c x ->
                     SRErr r c (E.StringEscape x)

@@ -199,7 +199,16 @@ maxVec left right =
         Vec a b c d e f g h leftRest ->
             case right of
                 Vec i j k l m n o p rightRest ->
-                    Vec (larger a i) (larger b j) (larger c k) (larger d l) (larger e m) (larger f n) (larger g o) (larger h p) (maxVec leftRest rightRest)
+                    Vec
+                        (larger a i)
+                        (larger b j)
+                        (larger c k)
+                        (larger d l)
+                        (larger e m)
+                        (larger f n)
+                        (larger g o)
+                        (larger h p)
+                        (maxVec leftRest rightRest)
 
                 NoVec ->
                     left
@@ -446,7 +455,8 @@ evaluate (Network network) inputs =
     in
     { policy =
         FlatArray.toList trunk
-            |> List.map (\values -> dot policy.final (normRelu policy.norm (add (matVec policy.conv values) policyBias)) 0)
+            |> List.map
+                (\values -> dot policy.final (normRelu policy.norm (add (matVec policy.conv values) policyBias)) 0)
     , pass = dot policy.pass pooled 0
     , winChance = winChanceOf outcome
     , lead =
@@ -500,7 +510,16 @@ reluVec : Vec -> Vec
 reluVec values =
     case values of
         Vec a b c d f g h i rest ->
-            Vec (larger 0 a) (larger 0 b) (larger 0 c) (larger 0 d) (larger 0 f) (larger 0 g) (larger 0 h) (larger 0 i) (reluVec rest)
+            Vec
+                (larger 0 a)
+                (larger 0 b)
+                (larger 0 c)
+                (larger 0 d)
+                (larger 0 f)
+                (larger 0 g)
+                (larger 0 h)
+                (larger 0 i)
+                (reluVec rest)
 
         NoVec ->
             NoVec
@@ -841,7 +860,8 @@ decodeValue =
                                                         |> andThen
                                                             (\hiddenBias ->
                                                                 activation
-                                                                    |> andThen (\_ -> valueEnd first norm hidden hiddenBias)
+                                                                    |> andThen
+                                                                        (\_ -> valueEnd first norm hidden hiddenBias)
                                                             )
                                                 )
                                     )
@@ -977,7 +997,12 @@ conv =
                                     floats (height * width * inputs * outputCount)
                                         |> Bytes.Decode.map
                                             (\values ->
-                                                { height = height, width = width, inputs = inputs, outputs = outputCount, weights = FlatArray.fromList values }
+                                                { height = height
+                                                , width = width
+                                                , inputs = inputs
+                                                , outputs = outputCount
+                                                , weights = FlatArray.fromList values
+                                                }
                                             )
 
                                 _ ->
@@ -1008,7 +1033,13 @@ matrix =
                                                 in
                                                 List.map
                                                     (\output ->
-                                                        vec (List.map (\input -> weight weights (input * outputCount + output)) (List.range 0 (inputs - 1)))
+                                                        vec
+                                                            (List.map
+                                                                (\input ->
+                                                                    weight weights (input * outputCount + output)
+                                                                )
+                                                                (List.range 0 (inputs - 1))
+                                                            )
                                                     )
                                                     (List.range 0 (outputCount - 1))
                                             )

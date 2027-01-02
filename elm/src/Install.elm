@@ -170,10 +170,18 @@ click id model =
             -- Only from the "Are you sure?" view.
             case ( model.confirming, model.chosen, Maybe.andThen (chosenDisk model) model.chosen ) of
                 ( True, Just choice, Just disk ) ->
-                    ( { model | confirming = False, status = Just (Install.Types.Running { step = "Starting", done = 0 }) }
+                    ( { model
+                        | confirming = False
+                        , status = Just (Install.Types.Running { step = "Starting", done = 0 })
+                      }
                     , [ case choice of
                             InstallOn _ target ->
-                                Effect.Install { disk = disk.name, layout = disk.layout, target = target, keepData = model.keepData }
+                                Effect.Install
+                                    { disk = disk.name
+                                    , layout = disk.layout
+                                    , target = target
+                                    , keepData = model.keepData
+                                    }
 
                             UpdateOn _ ->
                                 Effect.UpdateInstall { disk = disk.name, layout = disk.layout }
@@ -251,7 +259,9 @@ elmOs first second third =
                     && (efi.contents == Install.Types.EfiSystem)
                     && List.member
                         [ a.contents, b.contents ]
-                        [ [ Install.Types.ElmOsTools, Install.Types.ElmOsData ], [ Install.Types.ElmOsData, Install.Types.ElmOsTools ] ]
+                        [ [ Install.Types.ElmOsTools, Install.Types.ElmOsData ]
+                        , [ Install.Types.ElmOsData, Install.Types.ElmOsTools ]
+                        ]
             then
                 Just
                     (ElmOs
@@ -565,7 +575,11 @@ body model =
                     "Restart to start Elm OS from the disk, which is now first in the computer's boot order. If it starts from the USB stick again, take the stick out and restart. If another system starts instead, pick \"Elm OS\" in the computer's boot menu (a key such as F12, F11, F8 or Esc as it starts)."
                 , wrapped
                     "To start Elm OS from Linux Mint's GRUB menu instead, add these lines to the end of /etc/grub.d/40_custom in Mint, then run sudo update-grub:"
-                , Ui.fixed2 (Ui.column 0 (List.map (\line -> Ui.monoText (String.replace "\t" "    " line)) (String.lines grub)))
+                , Ui.fixed2
+                    (Ui.column
+                        0
+                        (List.map (\line -> Ui.monoText (String.replace "\t" "    " line)) (String.lines grub))
+                    )
                 , Ui.fixed2
                     (Ui.row 8
                         [ Ui.button { id = uiId Install.Types.RestartButton, pad = small } (Ui.text "Restart")
@@ -657,7 +671,10 @@ diskView model disk =
                         []
 
                     else
-                        [ wrappedColor Color.dimTextColor "Its partition table is the old (MBR) kind: Elm OS can only go on the whole disk." ]
+                        [ wrappedColor
+                            Color.dimTextColor
+                            "Its partition table is the old (MBR) kind: Elm OS can only go on the whole disk."
+                        ]
 
                 Install.Types.Gpt ->
                     []
@@ -719,7 +736,10 @@ itemView model disk item =
             model.chosen == Just (InstallOn disk.name (itemTarget item))
     in
     if canPick disk item then
-        Ui.selectableButton2 { id = uiId (Install.Types.RegionButton disk.name (itemStart item)), pad = small } selected (Ui.text2 label)
+        Ui.selectableButton2
+            { id = uiId (Install.Types.RegionButton disk.name (itemStart item)), pad = small }
+            selected
+            (Ui.text2 label)
 
     else
         Ui.el2 { pad = small, style = Ui.NoBorderOrFill } (Ui.colorText2 Color.dimTextColor label)
@@ -854,7 +874,13 @@ erases model choice =
                         ++ "), with all its data, and installs this one there. Everything else on the disk stays. To keep its data, update it instead."
 
                 (OneRegion region) :: _ ->
-                    "This ERASES partition " ++ String.fromInt number ++ " (" ++ regionText region ++ ") on " ++ disk.name ++ ". Everything else stays."
+                    "This ERASES partition "
+                        ++ String.fromInt number
+                        ++ " ("
+                        ++ regionText region
+                        ++ ") on "
+                        ++ disk.name
+                        ++ ". Everything else stays."
 
                 [] ->
                     ""
@@ -862,7 +888,11 @@ erases model choice =
         ( InstallOn _ Install.Types.WholeDisk, Just disk ) ->
             "This ERASES EVERYTHING on "
                 ++ disk.name
-                ++ (case List.filterMap (\item -> Maybe.map (\_ -> itemText item) (itemPartition item)) (items disk.regions) of
+                ++ (case
+                        List.filterMap
+                            (\item -> Maybe.map (\_ -> itemText item) (itemPartition item))
+                            (items disk.regions)
+                    of
                         [] ->
                             "."
 
@@ -960,7 +990,9 @@ choiceView model =
                 , Ui.row2 8
                     ((case choice of
                         InstallOn _ _ ->
-                            [ Ui.checkbox { id = uiId Install.Types.KeepDataButton, pad = small, isChecked = model.keepData } (Ui.text "Copy this USB stick's data to it")
+                            [ Ui.checkbox
+                                { id = uiId Install.Types.KeepDataButton, pad = small, isChecked = model.keepData }
+                                (Ui.text "Copy this USB stick's data to it")
                                 |> Ui.fixed2
                             ]
 

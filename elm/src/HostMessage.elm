@@ -48,7 +48,13 @@ type ToElm
     | Renderer { gpu : Bool, name : String, hardwareCursor : Bool }
       -- `restarts`: when a program hung or crashed since boot (wall clock, milliseconds
       -- since 1970), and how, oldest first.
-    | System { kernel : String, cpu : String, commit : String, build : String, restarts : List { at : Int, why : String } }
+    | System
+        { kernel : String
+        , cpu : String
+        , commit : String
+        , build : String
+        , restarts : List { at : Int, why : String }
+        }
       -- Once, when the first frame is on screen: milliseconds since the kernel started.
     | Boot { initMs : Float, elmMs : Float, frameMs : Float }
       -- For the System info app, twice a second: the load, and each frame shown (or skipped)
@@ -62,7 +68,18 @@ type ToElm
         , cpuGpu : Float
         , memUsed : Int
         , memTotal : Int
-        , frames : List { interval : Float, elm : Float, submit : Float, received : Float, queued : Float, gpu : Float, shown : Float }
+        , elmMemory : Maybe SystemInfo.Types.Usage
+        , dataDisk : Maybe SystemInfo.Types.Usage
+        , frames :
+            List
+                { interval : Float
+                , elm : Float
+                , submit : Float
+                , received : Float
+                , queued : Float
+                , gpu : Float
+                , shown : Float
+                }
         }
       -- The wifi card's name, if there is one.
     | WifiDevice (Maybe String)
@@ -259,7 +276,10 @@ decoder =
                         Bytes.Decode.map Displays (Postcard.decodeList Display.decoder)
 
                     1 ->
-                        Bytes.Decode.map2 (\ms posix -> Frame ms (Time.millisToPosix (round posix))) Postcard.decodeFloat64 Postcard.decodeFloat64
+                        Bytes.Decode.map2
+                            (\ms posix -> Frame ms (Time.millisToPosix (round posix)))
+                            Postcard.decodeFloat64
+                            Postcard.decodeFloat64
 
                     2 ->
                         Bytes.Decode.map2 Mouse Postcard.decodeInt Postcard.decodeInt
@@ -274,21 +294,33 @@ decoder =
                         Bytes.Decode.map3 Key Postcard.decodeUnsigned Postcard.decodeBool Postcard.decodeBool
 
                     6 ->
-                        Bytes.Decode.map3 (\gpu name cursor -> Renderer { gpu = gpu, name = name, hardwareCursor = cursor })
+                        Bytes.Decode.map3
+                            (\gpu name cursor -> Renderer { gpu = gpu, name = name, hardwareCursor = cursor })
                             Postcard.decodeBool
                             Postcard.decodeString
                             Postcard.decodeBool
 
                     7 ->
-                        Bytes.Decode.map5 (\kernel cpu commit build restarts -> System { kernel = kernel, cpu = cpu, commit = commit, build = build, restarts = restarts })
+                        Bytes.Decode.map5
+                            (\kernel cpu commit build restarts ->
+                                System
+                                    { kernel = kernel, cpu = cpu, commit = commit, build = build, restarts = restarts }
+                            )
                             Postcard.decodeString
                             Postcard.decodeString
                             Postcard.decodeString
                             Postcard.decodeString
-                            (Postcard.decodeList (Bytes.Decode.map2 (\at why -> { at = round at, why = why }) Postcard.decodeFloat64 Postcard.decodeString))
+                            (Postcard.decodeList
+                                (Bytes.Decode.map2
+                                    (\at why -> { at = round at, why = why })
+                                    Postcard.decodeFloat64
+                                    Postcard.decodeString
+                                )
+                            )
 
                     8 ->
-                        Bytes.Decode.map3 (\initMs elmMs frameMs -> Boot { initMs = initMs, elmMs = elmMs, frameMs = frameMs })
+                        Bytes.Decode.map3
+                            (\initMs elmMs frameMs -> Boot { initMs = initMs, elmMs = elmMs, frameMs = frameMs })
                             Postcard.decodeFloat64
                             Postcard.decodeFloat64
                             Postcard.decodeFloat64
@@ -343,15 +375,27 @@ decoder =
                         Bytes.Decode.map3 HttpError Postcard.decodeString httpFailure Postcard.decodeString
 
                     18 ->
-                        Bytes.Decode.map2 Dir Postcard.decodeString (Postcard.decodeMaybe (Postcard.decodeList Postcard.decodeString))
+                        Bytes.Decode.map2
+                            Dir
+                            Postcard.decodeString
+                            (Postcard.decodeMaybe (Postcard.decodeList Postcard.decodeString))
 
                     19 ->
                         Bytes.Decode.map2 Files
                             Postcard.decodeString
-                            (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeString (Postcard.decodeMaybe Postcard.decodeString)))
+                            (Postcard.decodeList
+                                (Postcard.decodeTuple
+                                    Postcard.decodeString
+                                    (Postcard.decodeMaybe Postcard.decodeString)
+                                )
+                            )
 
                     20 ->
-                        Bytes.Decode.map3 Bytes Postcard.decodeString Postcard.decodeUnsigned (Postcard.decodeMaybe Postcard.decodeString)
+                        Bytes.Decode.map3
+                            Bytes
+                            Postcard.decodeString
+                            Postcard.decodeUnsigned
+                            (Postcard.decodeMaybe Postcard.decodeString)
 
                     21 ->
                         Bytes.Decode.map2 Sha256 Postcard.decodeString (Postcard.decodeMaybe Postcard.decodeString)
@@ -379,10 +423,16 @@ decoder =
                             (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeString Postcard.decodeString))
 
                     28 ->
-                        Bytes.Decode.map2 WebSocketMessage (Bytes.Decode.map Effect.SocketId Postcard.decodeString) Postcard.decodeBytes
+                        Bytes.Decode.map2
+                            WebSocketMessage
+                            (Bytes.Decode.map Effect.SocketId Postcard.decodeString)
+                            Postcard.decodeBytes
 
                     29 ->
-                        Bytes.Decode.map2 WebSocketClosed (Bytes.Decode.map Effect.SocketId Postcard.decodeString) Postcard.decodeString
+                        Bytes.Decode.map2
+                            WebSocketClosed
+                            (Bytes.Decode.map Effect.SocketId Postcard.decodeString)
+                            Postcard.decodeString
 
                     30 ->
                         Bytes.Decode.map DisplaysChanged (Postcard.decodeList Display.decoder)
@@ -397,10 +447,16 @@ decoder =
                         Bytes.Decode.map TlsOpened (Bytes.Decode.map Effect.TlsId Postcard.decodeString)
 
                     34 ->
-                        Bytes.Decode.map2 TlsData (Bytes.Decode.map Effect.TlsId Postcard.decodeString) Postcard.decodeBytes
+                        Bytes.Decode.map2
+                            TlsData
+                            (Bytes.Decode.map Effect.TlsId Postcard.decodeString)
+                            Postcard.decodeBytes
 
                     35 ->
-                        Bytes.Decode.map2 TlsClosed (Bytes.Decode.map Effect.TlsId Postcard.decodeString) Postcard.decodeString
+                        Bytes.Decode.map2
+                            TlsClosed
+                            (Bytes.Decode.map Effect.TlsId Postcard.decodeString)
+                            Postcard.decodeString
 
                     36 ->
                         buildMessage
@@ -439,7 +495,10 @@ decoder =
                         Bytes.Decode.map2 AudioGraph Postcard.decodeBytes (Postcard.decodeList AudioMix.decodeSource)
 
                     46 ->
-                        Bytes.Decode.map3 (\startMs frames sampleRate -> AudioNeed { startMs = startMs, frames = frames, sampleRate = sampleRate })
+                        Bytes.Decode.map3
+                            (\startMs frames sampleRate ->
+                                AudioNeed { startMs = startMs, frames = frames, sampleRate = sampleRate }
+                            )
                             Postcard.decodeFloat64
                             Postcard.decodeUnsigned
                             Postcard.decodeUnsigned
@@ -449,7 +508,13 @@ decoder =
 
                     48 ->
                         Bytes.Decode.map MidiDevices
-                            (Postcard.decodeList (Bytes.Decode.map2 (\id name -> { id = id, name = name }) Postcard.decodeUnsigned Postcard.decodeString))
+                            (Postcard.decodeList
+                                (Bytes.Decode.map2
+                                    (\id name -> { id = id, name = name })
+                                    Postcard.decodeUnsigned
+                                    Postcard.decodeString
+                                )
+                            )
 
                     49 ->
                         Bytes.Decode.map3 (\device time data -> Midi device (Time.millisToPosix (round time)) data)
@@ -467,7 +532,8 @@ decoder =
                         Bytes.Decode.map Memory Postcard.decodeBool
 
                     53 ->
-                        Bytes.Decode.map3 (\low freeMiB notSaving -> Storage { low = low, freeMiB = freeMiB, notSaving = notSaving })
+                        Bytes.Decode.map3
+                            (\low freeMiB notSaving -> Storage { low = low, freeMiB = freeMiB, notSaving = notSaving })
                             Postcard.decodeBool
                             Postcard.decodeUnsigned
                             (Postcard.decodeMaybe Postcard.decodeString)
@@ -478,13 +544,17 @@ decoder =
                             Postcard.decodeBytes
 
                     55 ->
-                        Bytes.Decode.map2 TlsPeerOpened (Bytes.Decode.map Effect.TlsId Postcard.decodeString) Postcard.decodeBytes
+                        Bytes.Decode.map2
+                            TlsPeerOpened
+                            (Bytes.Decode.map Effect.TlsId Postcard.decodeString)
+                            Postcard.decodeBytes
 
                     56 ->
                         Bytes.Decode.map3 UdpPacket Postcard.decodeUnsigned Postcard.decodeString Postcard.decodeBytes
 
                     57 ->
-                        Bytes.Decode.map2 (\sampleRate samples -> MicrophoneSound { sampleRate = sampleRate, samples = samples })
+                        Bytes.Decode.map2
+                            (\sampleRate samples -> MicrophoneSound { sampleRate = sampleRate, samples = samples })
                             Postcard.decodeUnsigned
                             Postcard.decodeBytes
 
@@ -497,13 +567,17 @@ decoder =
                     60 ->
                         Bytes.Decode.map4
                             (\sampleRate startMs samples played ->
-                                MicrophoneHeard { sampleRate = sampleRate, startMs = startMs, samples = samples, played = played }
+                                MicrophoneHeard
+                                    { sampleRate = sampleRate, startMs = startMs, samples = samples, played = played }
                             )
                             Postcard.decodeUnsigned
                             Postcard.decodeFloat64
                             Postcard.decodeBytes
                             (Postcard.decodeList
-                                (Bytes.Decode.map3 (\sampleRate startMs samples -> { sampleRate = sampleRate, startMs = startMs, samples = samples })
+                                (Bytes.Decode.map3
+                                    (\sampleRate startMs samples ->
+                                        { sampleRate = sampleRate, startMs = startMs, samples = samples }
+                                    )
                                     Postcard.decodeUnsigned
                                     Postcard.decodeFloat64
                                     Postcard.decodeBytes
@@ -539,14 +613,22 @@ peerMessage =
                         Bytes.Decode.map Syncthing.Protocol.Greeting Postcard.decodeBytes
 
                     1 ->
-                        Bytes.Decode.map2 (\kind body -> Syncthing.Protocol.Body kind (Maybe.withDefault (LargeData.set Effect.noBody) body))
+                        Bytes.Decode.map2
+                            (\kind body ->
+                                Syncthing.Protocol.Body kind (Maybe.withDefault (LargeData.set Effect.noBody) body)
+                            )
                             Postcard.decodeUnsigned
                             largeBody
 
                     2 ->
                         Bytes.Decode.map4
                             (\request error part size ->
-                                Syncthing.Protocol.Part { request = Syncthing.Protocol.RequestId request, error = error, part = part, size = size }
+                                Syncthing.Protocol.Part
+                                    { request = Syncthing.Protocol.RequestId request
+                                    , error = error
+                                    , part = part
+                                    , size = size
+                                    }
                             )
                             Postcard.decodeUnsigned
                             Postcard.decodeUnsigned
@@ -681,10 +763,16 @@ installStatus =
             (\index ->
                 case index of
                     0 ->
-                        Bytes.Decode.map2 (\step done -> Install.Types.Running { step = step, done = done }) Postcard.decodeString Postcard.decodeFloat64
+                        Bytes.Decode.map2
+                            (\step done -> Install.Types.Running { step = step, done = done })
+                            Postcard.decodeString
+                            Postcard.decodeFloat64
 
                     1 ->
-                        Bytes.Decode.map3 (\step message wrote -> Install.Types.Failed { step = step, message = message, wrote = wrote })
+                        Bytes.Decode.map3
+                            (\step message wrote ->
+                                Install.Types.Failed { step = step, message = message, wrote = wrote }
+                            )
                             Postcard.decodeString
                             Postcard.decodeString
                             Postcard.decodeBool
@@ -707,16 +795,25 @@ buildMessage =
                         Bytes.Decode.map (\step -> Build (Code.Types.BuildRunning step)) Postcard.decodeString
 
                     1 ->
-                        Bytes.Decode.map2 (\step output -> Build (Code.Types.BuildFailed step output)) Postcard.decodeString Postcard.decodeString
+                        Bytes.Decode.map2
+                            (\step output -> Build (Code.Types.BuildFailed step output))
+                            Postcard.decodeString
+                            Postcard.decodeString
 
                     2 ->
                         Bytes.Decode.map (\build -> Build (Code.Types.Built build)) Postcard.decodeString
 
                     3 ->
-                        Bytes.Decode.map3 (\path text changes -> MigrationNeeded { path = path, text = text, changes = changes }) Postcard.decodeString Postcard.decodeString Postcard.decodeString
+                        Bytes.Decode.map3
+                            (\path text changes -> MigrationNeeded { path = path, text = text, changes = changes })
+                            Postcard.decodeString
+                            Postcard.decodeString
+                            Postcard.decodeString
 
                     4 ->
-                        Bytes.Decode.map LocalTypes (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeString Postcard.decodeString))
+                        Bytes.Decode.map
+                            LocalTypes
+                            (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeString Postcard.decodeString))
 
                     _ ->
                         Bytes.Decode.fail
@@ -727,8 +824,8 @@ stats : Bytes.Decode.Decoder ToElm
 stats =
     Bytes.Decode.map5
         (\cores cpu cpuElm cpuHost cpuGpu ->
-            Bytes.Decode.map3
-                (\memUsed memTotal frames ->
+            Bytes.Decode.map5
+                (\memUsed memTotal elmMemory dataDisk frames ->
                     Stats
                         { cores = cores
                         , cpu = cpu
@@ -737,11 +834,15 @@ stats =
                         , cpuGpu = cpuGpu
                         , memUsed = memUsed
                         , memTotal = memTotal
+                        , elmMemory = elmMemory
+                        , dataDisk = dataDisk
                         , frames = frames
                         }
                 )
                 Postcard.decodeInt
                 Postcard.decodeInt
+                (Postcard.decodeMaybe usage)
+                (Postcard.decodeMaybe usage)
                 (Postcard.decodeList frameTiming)
         )
         Postcard.decodeInt
@@ -752,13 +853,34 @@ stats =
         |> Bytes.Decode.andThen identity
 
 
-frameTiming : Bytes.Decode.Decoder { interval : Float, elm : Float, submit : Float, received : Float, queued : Float, gpu : Float, shown : Float }
+usage : Bytes.Decode.Decoder SystemInfo.Types.Usage
+usage =
+    Bytes.Decode.map2 (\used total -> { used = used, total = total }) Postcard.decodeUnsigned Postcard.decodeUnsigned
+
+
+frameTiming :
+    Bytes.Decode.Decoder
+        { interval : Float
+        , elm : Float
+        , submit : Float
+        , received : Float
+        , queued : Float
+        , gpu : Float
+        , shown : Float
+        }
 frameTiming =
     Bytes.Decode.map5
         (\interval elm submit received queued ->
             Bytes.Decode.map2
                 (\gpu shown ->
-                    { interval = interval, elm = elm, submit = submit, received = received, queued = queued, gpu = gpu, shown = shown }
+                    { interval = interval
+                    , elm = elm
+                    , submit = submit
+                    , received = received
+                    , queued = queued
+                    , gpu = gpu
+                    , shown = shown
+                    }
                 )
                 Postcard.decodeFloat32
                 Postcard.decodeFloat32
@@ -773,7 +895,11 @@ frameTiming =
 
 network : Bytes.Decode.Decoder Network.WifiNetwork
 network =
-    Bytes.Decode.map3 Network.WifiNetwork (Bytes.Decode.map Network.Types.stringToSsid Postcard.decodeString) Postcard.decodeInt security
+    Bytes.Decode.map3
+        Network.WifiNetwork
+        (Bytes.Decode.map Network.Types.stringToSsid Postcard.decodeString)
+        Postcard.decodeInt
+        security
 
 
 {-| protocol::Security's variants, in order.

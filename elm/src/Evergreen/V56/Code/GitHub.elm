@@ -29,4 +29,10 @@ import SeqDict exposing (SeqDict)
 
 init : Evergreen.V56.Code.Types.Git
 init =
-    { base = "", branch = "", from = "", pushed = SeqDict.empty, status = Evergreen.V56.Code.Types.GitIdle, requests = 0 }
+    { base = ""
+    , branch = ""
+    , from = ""
+    , pushed = SeqDict.empty
+    , status = Evergreen.V56.Code.Types.GitIdle
+    , requests = 0
+    }

@@ -13,7 +13,9 @@ rule =
     Rules.Local.inExpressions "Operators" change
 
 
-change : Rules.Ast.Expr Rules.Ast.Region () -> Maybe { region : Rules.Ast.Region, message : String, details : List String, new : Maybe Rules.Ast.NewExpr }
+change :
+    Rules.Ast.Expr Rules.Ast.Region ()
+    -> Maybe { region : Rules.Ast.Region, message : String, details : List String, new : Maybe Rules.Ast.NewExpr }
 change (Rules.Ast.Expr data) =
     case data.node of
         Rules.Ast.Operators _ first rest ->
@@ -36,7 +38,12 @@ change (Rules.Ast.Expr data) =
 
         Rules.Ast.OperatorFunction operator ->
             if isForbidden operator then
-                Just { region = data.region, message = "`" ++ operator ++ "` isn't used in Elm OS", details = [ insteadOf operator ], new = Nothing }
+                Just
+                    { region = data.region
+                    , message = "`" ++ operator ++ "` isn't used in Elm OS"
+                    , details = [ insteadOf operator ]
+                    , new = Nothing
+                    }
 
             else
                 Nothing
@@ -48,7 +55,11 @@ change (Rules.Ast.Expr data) =
                         Just
                             { region = function.region
                             , message = "`(" ++ operator ++ ")` with one argument is easy to read the wrong way round"
-                            , details = [ "The argument goes on its left. Write a function: `\\a -> a " ++ operator ++ " b`." ]
+                            , details =
+                                [ "The argument goes on its left. Write a function: `\\a -> a "
+                                    ++ operator
+                                    ++ " b`."
+                                ]
                             , new = Nothing
                             }
 

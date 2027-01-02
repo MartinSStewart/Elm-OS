@@ -95,7 +95,10 @@ notificationView notification =
         { id = UiId.NotificationButton notification.text, pad = Ui.padXY 10 6 }
         -- As wide as each other, however long the texts are.
         (Ui.elWithSize
-            { size = Coord.xy textWidth (Coord.yRaw (Ui.size (notificationText notification))), pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+            { size = Coord.xy textWidth (Coord.yRaw (Ui.size (notificationText notification)))
+            , pad = Ui.noPadding
+            , style = Ui.NoBorderOrFill
+            }
             (\_ -> notificationText notification)
         )
 

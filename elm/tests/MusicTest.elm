@@ -39,12 +39,20 @@ library count =
         (\number model ->
             let
                 typed =
-                    Music.onTextInput TestEvent.event Music.Types.AddressInput ("example.com/song" ++ String.fromInt number ++ ".mp3") model
+                    Music.onTextInput
+                        TestEvent.event
+                        Music.Types.AddressInput
+                        ("example.com/song" ++ String.fromInt number ++ ".mp3")
+                        model
                         |> Tuple.first
             in
             case Music.onClick TestEvent.event Music.Types.AddButton typed of
                 ( downloading, Music.HttpGet request _ ) ->
-                    Music.gotHttpRequest (at 0) request (Ok { status = 200, body = LargeData.set ToneMp3.bytes }) downloading
+                    Music.gotHttpRequest
+                        (at 0)
+                        request
+                        (Ok { status = 200, body = LargeData.set ToneMp3.bytes })
+                        downloading
 
                 ( downloading, Music.HttpGetAll _ ) ->
                     downloading
@@ -123,9 +131,12 @@ tests =
         , Test.test "a song whose MP3 is too big is its Ogg file, with the MP3's names"
             (\() ->
                 Json.Decode.decodeString
-                    (Music.Archive.decodeTracks { identifier = "ab", title = "Album", artist = "Artist", licence = "CC0" })
+                    (Music.Archive.decodeTracks
+                        { identifier = "ab", title = "Album", artist = "Artist", licence = "CC0" }
+                    )
                     """{"files":[{"name":"one.ogg","size":"5000"},{"name":"one.mp3","size":"20000000","title":"One","artist":"Someone"}]}"""
-                    |> Expect.equal (Ok [ { title = "One", artist = "Someone", url = "https://archive.org/download/ab/one.ogg" } ])
+                    |> Expect.equal
+                        (Ok [ { title = "One", artist = "Someone", url = "https://archive.org/download/ab/one.ogg" } ])
             )
         , Test.test "a song from another device has the names its file says, and else those in the file's name"
             (\() ->
@@ -142,7 +153,9 @@ tests =
         , Test.test "one MP3 for each song, the biggest that fits"
             (\() ->
                 Json.Decode.decodeString
-                    (Music.Archive.decodeTracks { identifier = "a b", title = "Album", artist = "Artist", licence = "CC0" })
+                    (Music.Archive.decodeTracks
+                        { identifier = "a b", title = "Album", artist = "Artist", licence = "CC0" }
+                    )
                     """{"files":[{"name":"01 one.mp3","size":"20000000","title":"One"},{"name":"01 one_64kb.mp3","size":"1000","title":"One"},{"name":"01 one_vbr.mp3","size":"2000","title":"One"},{"name":"cover.jpg","size":"5"}]}"""
                     |> Result.map (List.map (\track -> ( track.artist, track.url )))
                     |> Expect.equal (Ok [ ( "Artist", "https://archive.org/download/a%20b/01%20one_vbr.mp3" ) ])

@@ -154,7 +154,10 @@ type Purpose
 since it was last sound.
 -}
 type alias ShownCheck =
-    { revision : Int, source : Evergreen.V60.TypeCheck.Changes.Source, changed : Maybe { names : Set String, since : Sound } }
+    { revision : Int
+    , source : Evergreen.V60.TypeCheck.Changes.Source
+    , changed : Maybe { names : Set String, since : Sound }
+    }
 
 
 {-| A look for the uses of a type alias's field in every module: the modules left to look

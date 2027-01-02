@@ -21,7 +21,8 @@ run : List HostMessage.ToElm -> Main.Model -> ( Main.Model, List Effect )
 run messages model =
     List.foldl
         (\message ( m, effects ) ->
-            Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) m |> Tuple.mapSecond (\more -> effects ++ more)
+            Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) m
+                |> Tuple.mapSecond (\more -> effects ++ more)
         )
         ( model, [] )
         messages
@@ -62,7 +63,14 @@ saved =
         network =
             init.network
     in
-    { init | network = { network | savedWifiPasswords = SeqDict.fromList [ ( Network.Types.stringToSsid "Home", Unsafe.wpa2Password "password" ) ] } }
+    { init
+        | network =
+            { network
+                | savedWifiPasswords =
+                    SeqDict.fromList
+                        [ ( Network.Types.stringToSsid "Home", Unsafe.wpa2Password "password" ) ]
+            }
+    }
 
 
 scan : HostMessage.ToElm
@@ -130,7 +138,8 @@ suite =
                             |> Network.gotStatus { state = Network.Connected, ssid = home, ip = Nothing, error = "" }
                             |> Network.onClick TestEvent.event Network.Types.DisconnectButton
                             |> Tuple.first
-                            |> Network.gotStatus { state = Network.Idle, ssid = Network.Types.stringToSsid "", ip = Nothing, error = "" }
+                            |> Network.gotStatus
+                                { state = Network.Idle, ssid = Network.Types.stringToSsid "", ip = Nothing, error = "" }
                             |> Network.gotScan [ { ssid = home, signal = -40, security = Network.Wpa } ]
                 in
                 [ disconnected, Network.programStarted disconnected ]

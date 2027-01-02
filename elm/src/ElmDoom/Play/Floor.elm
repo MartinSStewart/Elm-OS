@@ -34,7 +34,15 @@ think : Env -> ThinkerId -> FloorMove -> World -> World
 think env id floor world =
     let
         ( res, moved ) =
-            Plane.movePlaneWith env floor.sector floor.speed floor.floordestheight (crushOf floor) 0 floor.direction world
+            Plane.movePlaneWith
+                env
+                floor.sector
+                floor.speed
+                floor.floordestheight
+                (crushOf floor)
+                0
+                floor.direction
+                world
 
         sounded =
             if Bitwise.and moved.leveltime 7 == 0 then
@@ -224,7 +232,14 @@ startFloor env frontsector type_ sec world =
             addFloor (up Thinker.floorSpeed (Fixed.add s.floorheight (shortestLowerTexture env sec world))) world
 
         LowerAndChange ->
-            addFloor (lowerAndChange env sec world (down Thinker.floorSpeed (SpecUtil.findLowestFloorSurrounding env sec world))) world
+            addFloor
+                (lowerAndChange
+                    env
+                    sec
+                    world
+                    (down Thinker.floorSpeed (SpecUtil.findLowestFloorSurrounding env sec world))
+                )
+                world
 
         DonutRaise ->
             addFloor blank world

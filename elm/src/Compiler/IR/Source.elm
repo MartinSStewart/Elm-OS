@@ -529,7 +529,15 @@ type Type_
     | TType A.Region Name (List (C1 Type))
     | TTypeQual A.Region Name Name (List (C1 Type))
     | TRecord (List (C2Eol ( C1 (A.Located Name), C1 Type ))) FComments
-    | TRecordExt (C2 (A.Located Name)) (C2Eol ( C1 (A.Located Name), C1 Type )) (List (C2Eol ( C1 (A.Located Name), C1 Type ))) FComments
+    | TRecordExt
+        (C2 (A.Located Name))
+        (C2Eol
+            ( C1 (A.Located Name)
+            , C1 Type
+            )
+        )
+        (List (C2Eol ( C1 (A.Located Name), C1 Type )))
+        FComments
     | TUnit
     | TTuple (C2Eol Type) (C2Eol Type) (List (C2Eol Type))
     | TParens (C2 Type)
@@ -576,7 +584,15 @@ constructors (the first, then the rest), each a name with the types of its
 arguments.
 -}
 type Union
-    = Union (C2 (A.Located Name)) (List (C1 (A.Located Name))) (C2Eol ( A.Located Name, List (C1 Type) )) (List (C2Eol ( A.Located Name, List (C1 Type) )))
+    = Union
+        (C2 (A.Located Name))
+        (List (C1 (A.Located Name)))
+        (C2Eol
+            ( A.Located Name
+            , List (C1 Type)
+            )
+        )
+        (List (C2Eol ( A.Located Name, List (C1 Type) )))
 
 
 {-| A type alias declaration, with its comments.

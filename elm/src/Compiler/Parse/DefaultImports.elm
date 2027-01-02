@@ -71,7 +71,10 @@ dropped, because an import names a module as source does. The name's region is
 -}
 import_ : ModuleName.Canonical -> Maybe Name -> Src.Exposing -> Src.Import
 import_ (ModuleName.Canonical _ name) maybeAlias exposing_ =
-    Src.Import ( [], A.At A.zero name ) (Maybe.map (\alias_ -> ( ( [], [] ), alias_ )) maybeAlias) ( ( [], [] ), exposing_ )
+    Src.Import
+        ( [], A.At A.zero name )
+        (Maybe.map (\alias_ -> ( ( [], [] ), alias_ )) maybeAlias)
+        ( ( [], [] ), exposing_ )
 
 
 

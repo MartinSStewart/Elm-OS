@@ -64,7 +64,10 @@ empty rules interfaces =
 type checker finds, and whether what the module gives others changed, so that the modules that
 import it need adding again.
 -}
-add : String -> Project header declaration -> { project : Project header declaration, problems : List Rules.Check.Problem, interfaceChanged : Bool }
+add :
+    String
+    -> Project header declaration
+    -> { project : Project header declaration, problems : List Rules.Check.Problem, interfaceChanged : Bool }
 add text (Project project) =
     case Rules.Check.check project.interfaces text of
         Ok ( tree, interface ) ->
@@ -146,7 +149,11 @@ collect rules tree =
 
 {-| `collect` for a module that parses but has errors, or that is a test.
 -}
-collectParsed : { isTest : Bool } -> List (RuleIn header declaration) -> Rules.Ast.ParsedModule -> Collected header declaration
+collectParsed :
+    { isTest : Bool }
+    -> List (RuleIn header declaration)
+    -> Rules.Ast.ParsedModule
+    -> Collected header declaration
 collectParsed { isTest } rules tree =
     let
         header : Rules.Ast.Header Rules.Ast.Region
@@ -237,7 +244,11 @@ addTest text (Project project) =
 header and those declarations. `moved` is how many lines down each of the declarations it still has
 moved.
 -}
-checkedAgain : Dict String Int -> Collected header declaration -> Collected header declaration -> Collected header declaration
+checkedAgain :
+    Dict String Int
+    -> Collected header declaration
+    -> Collected header declaration
+    -> Collected header declaration
 checkedAgain moved changed before =
     let
         changedNames : Set String
@@ -252,7 +263,8 @@ checkedAgain moved changed before =
                     Nothing
 
                 else
-                    Dict.get declaration.name moved |> Maybe.map (\lines -> { declaration | moved = declaration.moved + lines })
+                    Dict.get declaration.name moved
+                        |> Maybe.map (\lines -> { declaration | moved = declaration.moved + lines })
             )
             before.declarations
             ++ changed.declarations
@@ -332,7 +344,11 @@ findings (Project project) =
                                             , { header = header
                                               , declarations =
                                                     List.filterMap
-                                                        (\declaration -> Maybe.map (Tuple.pair declaration.name) (foundBy index declaration.found))
+                                                        (\declaration ->
+                                                            Maybe.map
+                                                                (Tuple.pair declaration.name)
+                                                                (foundBy index declaration.found)
+                                                        )
                                                         collected.declarations
                                               }
                                             )
@@ -367,7 +383,10 @@ foundBy index found =
 movedBy : Project header declaration -> String -> String -> Int
 movedBy (Project project) moduleName name =
     Dict.get moduleName project.modules
-        |> Maybe.andThen (\{ collected } -> List.filter (\declaration -> declaration.name == name) collected.declarations |> List.head)
+        |> Maybe.andThen
+            (\{ collected } ->
+                List.filter (\declaration -> declaration.name == name) collected.declarations |> List.head
+            )
         |> Maybe.map .moved
         |> Maybe.withDefault 0
 
@@ -378,7 +397,13 @@ toFinding :
     -> Rules.Rule.Found region info
     -> Finding
 toFinding rule treeFor found =
-    { report = { rule = rule, moduleName = found.moduleName, declaration = found.declaration, error = found.error, fixable = found.fix /= Nothing }
+    { report =
+        { rule = rule
+        , moduleName = found.moduleName
+        , declaration = found.declaration
+        , error = found.error
+        , fixable = found.fix /= Nothing
+        }
     , fix =
         Maybe.map
             (\oneFix tree ->
@@ -388,7 +413,9 @@ toFinding rule treeFor found =
 
                     Rules.Rule.FixDeclaration name change ->
                         case
-                            List.filter (\declaration -> Rules.Ast.declarationName declaration == name) (treeFor tree).declarations
+                            List.filter
+                                (\declaration -> Rules.Ast.declarationName declaration == name)
+                                (treeFor tree).declarations
                         of
                             declaration :: _ ->
                                 FixedDeclaration name (change declaration)
@@ -407,7 +434,9 @@ reports project =
     findings project
         |> List.map (\{ report } -> movedReport project report)
         |> List.sortBy
-            (\report -> ( report.moduleName, ( report.error.region.start.row, report.error.region.start.column ), report.rule ))
+            (\report ->
+                ( report.moduleName, ( report.error.region.start.row, report.error.region.start.column ), report.rule )
+            )
 
 
 {-| Where the error is now, if its declaration moved.
@@ -479,7 +508,7 @@ fixModule interfaces text fixes =
                     fixed =
                         applyFixes tree (List.map (\oneFix -> oneFix tree) fixes)
                             |> Rules.ToSource.print
-                            |> Formatter.flat
+                            |> Formatter.shortLines
                 in
                 Rules.Check.check interfaces fixed |> Result.map (\_ -> fixed)
             )

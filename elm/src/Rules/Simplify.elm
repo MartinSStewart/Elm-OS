@@ -33,7 +33,11 @@ rule =
                         |> Maybe.andThen (inTree layout)
                         |> Maybe.map
                             (\found ->
-                                { region = found.region, message = found.message, details = [], new = Just (fromTree layout found.new) }
+                                { region = found.region
+                                , message = found.message
+                                , details = []
+                                , new = Just (fromTree layout found.new)
+                                }
                             )
 
                 _ ->
@@ -44,7 +48,8 @@ rule =
                         Nothing ->
                             other node
                     )
-                        |> Maybe.map (\{ message, new } -> { region = region, message = message, details = [], new = Just new })
+                        |> Maybe.map
+                            (\{ message, new } -> { region = region, message = message, details = [], new = Just new })
         )
 
 
@@ -183,7 +188,10 @@ call apply name arguments =
                 ( True, Just inner ) ->
                     case ( inner.name, inner.arguments ) of
                         ( "List.map", [ toMaybe, items ] ) ->
-                            Just { message = "`List.map` and `List.filterMap identity` are one `List.filterMap`", new = apply "List" "filterMap" [ toMaybe ] items }
+                            Just
+                                { message = "`List.map` and `List.filterMap identity` are one `List.filterMap`"
+                                , new = apply "List" "filterMap" [ toMaybe ] items
+                                }
 
                         _ ->
                             Nothing
@@ -199,7 +207,10 @@ call apply name arguments =
                 ( _, Just inner ) ->
                     case ( inner.name, inner.arguments ) of
                         ( "List.map", [ toList, items ] ) ->
-                            Just { message = "`List.map` and `List.concat` are `List.concatMap`", new = apply "List" "concatMap" [ toList ] items }
+                            Just
+                                { message = "`List.map` and `List.concat` are `List.concatMap`"
+                                , new = apply "List" "concatMap" [ toList ] items
+                                }
 
                         _ ->
                             Nothing
@@ -222,7 +233,10 @@ call apply name arguments =
                         , new =
                             Rules.Ast.operators Rules.Ast.OneLine
                                 (Rules.Ast.call (Rules.Ast.value "List" "head") [ Rules.Ast.uncheck items ])
-                                [ ( "|>", Rules.Ast.call (Rules.Ast.value "Maybe" "map") [ Rules.Ast.uncheck function ] ) ]
+                                [ ( "|>"
+                                  , Rules.Ast.call (Rules.Ast.value "Maybe" "map") [ Rules.Ast.uncheck function ]
+                                  )
+                                ]
                         }
 
                 _ ->
@@ -266,7 +280,9 @@ call apply name arguments =
                 Rules.Ast.IntLiteral number _ ->
                     Just
                         { message = "Write the text itself"
-                        , new = Rules.Ast.new (Rules.Ast.StringLiteral { text = String.fromInt number, tripleQuoted = False })
+                        , new =
+                            Rules.Ast.new
+                                (Rules.Ast.StringLiteral { text = String.fromInt number, tripleQuoted = False })
                         }
 
                 _ ->
@@ -343,7 +359,10 @@ inNot expr =
                             opposite new =
                                 Just
                                     { message = "Write `" ++ new ++ "`"
-                                    , new = fromTree Rules.Ast.OneLine (Both { region = region, operator = new, left = left, right = right })
+                                    , new =
+                                        fromTree
+                                            Rules.Ast.OneLine
+                                            (Both { region = region, operator = new, left = left, right = right })
                                     }
                         in
                         -- Not `<`: a NaN isn't smaller or bigger than anything.
@@ -364,7 +383,10 @@ inFold : Apply -> String -> Expr -> Expr -> Expr -> Maybe Change
 inFold apply otherWay function start list =
     case Maybe.map (\inner -> ( inner.name, inner.arguments )) (toCall list) of
         Just ( "List.reverse", [ items ] ) ->
-            Just { message = "Instead of reversing the list, use `List." ++ otherWay ++ "`", new = apply "List" otherWay [ function, start ] items }
+            Just
+                { message = "Instead of reversing the list, use `List." ++ otherWay ++ "`"
+                , new = apply "List" otherWay [ function, start ] items
+                }
 
         _ ->
             Nothing
@@ -447,7 +469,12 @@ split first rest =
     in
     case Maybe.map (\index -> ( index, List.drop index rest )) place of
         Just ( index, part :: after ) ->
-            Both { region = part.region, operator = part.operator, left = split first (List.take index rest), right = split part.right after }
+            Both
+                { region = part.region
+                , operator = part.operator
+                , left = split first (List.take index rest)
+                , right = split part.right after
+                }
 
         _ ->
             One first
@@ -565,12 +592,19 @@ treeExpr layout tree =
                                 ( middle, after ) =
                                     parts inside.right
                             in
-                            ( first, before ++ { region = inside.region, operator = inside.operator, right = middle } :: after )
+                            ( first
+                            , before ++ { region = inside.region, operator = inside.operator, right = middle } :: after
+                            )
 
                 ( start, rest ) =
                     parts tree
             in
-            Rules.Ast.Expr { region = region, info = (), comments = Rules.Ast.noComments, node = Rules.Ast.Operators layout start rest }
+            Rules.Ast.Expr
+                { region = region
+                , info = ()
+                , comments = Rules.Ast.noComments
+                , node = Rules.Ast.Operators layout start rest
+                }
 
 
 type alias Found =
@@ -593,13 +627,30 @@ inTree layout tree =
                 Nothing ->
                     case inTree layout left of
                         Just found ->
-                            Just { found | new = Both { region = (), operator = operator, left = found.new, right = uncheckTree right } }
+                            Just
+                                { found
+                                    | new =
+                                        Both
+                                            { region = ()
+                                            , operator = operator
+                                            , left = found.new
+                                            , right = uncheckTree right
+                                            }
+                                }
 
                         Nothing ->
                             inTree layout right
                                 |> Maybe.map
                                     (\found ->
-                                        { found | new = Both { region = (), operator = operator, left = uncheckTree left, right = found.new } }
+                                        { found
+                                            | new =
+                                                Both
+                                                    { region = ()
+                                                    , operator = operator
+                                                    , left = uncheckTree left
+                                                    , right = found.new
+                                                    }
+                                        }
                                     )
 
 
@@ -648,7 +699,10 @@ both layout operator left right =
 
         not_ : Tree Rules.Ast.Region -> Maybe Change
         not_ tree =
-            Just { message = "Write `not`", new = Rules.Ast.call (Rules.Ast.value "" "not") [ fromTree Rules.Ast.OneLine tree ] }
+            Just
+                { message = "Write `not`"
+                , new = Rules.Ast.call (Rules.Ast.value "" "not") [ fromTree Rules.Ast.OneLine tree ]
+                }
     in
     case operator of
         "|>" ->
@@ -700,7 +754,10 @@ both layout operator left right =
                 not_ right
 
             else if is isEmptyList right then
-                Just { message = "Write `List.isEmpty`", new = Rules.Ast.call (Rules.Ast.value "List" "isEmpty") [ fromTree Rules.Ast.OneLine left ] }
+                Just
+                    { message = "Write `List.isEmpty`"
+                    , new = Rules.Ast.call (Rules.Ast.value "List" "isEmpty") [ fromTree Rules.Ast.OneLine left ]
+                    }
 
             else
                 Nothing
@@ -840,7 +897,10 @@ inIf condition then_ else_ =
         same "Write the condition alone" condition
 
     else if isName "False" then_ && isName "True" else_ then
-        Just { message = "Write `not` and the condition", new = Rules.Ast.call (Rules.Ast.value "" "not") [ Rules.Ast.uncheck condition ] }
+        Just
+            { message = "Write `not` and the condition"
+            , new = Rules.Ast.call (Rules.Ast.value "" "not") [ Rules.Ast.uncheck condition ]
+            }
 
     else if Rules.Ast.uncheck then_ == Rules.Ast.uncheck else_ then
         same "Both branches are the same" then_

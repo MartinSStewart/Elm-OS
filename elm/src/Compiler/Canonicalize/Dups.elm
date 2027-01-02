@@ -138,7 +138,9 @@ detectHelp toError name values =
 written at, to its value, or fails with a `DuplicateField` for each field
 name that occurs more than once, in ascending order of name.
 -}
-checkLocatedFields : List ( A.Located Name, a ) -> ReportingResult.RResult i w Error (DataMap.Dict String (A.Located Name) a)
+checkLocatedFields :
+    List ( A.Located Name, a )
+    -> ReportingResult.RResult i w Error (DataMap.Dict String (A.Located Name) a)
 checkLocatedFields fields =
     detectLocated Error.DuplicateField (List.foldr addField none fields)
 

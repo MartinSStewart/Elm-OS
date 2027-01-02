@@ -1,6 +1,7 @@
 module AtChat.ChannelName exposing
     ( ChannelName(..)
     , fromString
+    , fromStringLossy
     , maxLength
     , toString
     )
@@ -34,6 +35,21 @@ fromString text =
 
         Nothing ->
             Err "Can't be empty"
+
+
+fromStringLossy : String -> ChannelName
+fromStringLossy text =
+    case
+        String.trim text
+            |> String.left maxLength
+            |> String.filter (\char -> not (char == '\n' || char == '\u{000D}'))
+            |> NonemptyString.fromString
+    of
+        Just nonempty ->
+            ChannelName nonempty
+
+        Nothing ->
+            ChannelName (NonemptyString 'e' "mpty")
 
 
 toString : ChannelName -> String

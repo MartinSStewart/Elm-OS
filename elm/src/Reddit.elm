@@ -2290,7 +2290,14 @@ textButton id child =
         child
 
 
-pictureView : SavedPictures.Model -> String -> SeqDict String PictureEntry -> ( Int, Int ) -> Reddit.Api.Picture -> Ui.TargetSize -> Ui.Element UiId
+pictureView :
+    SavedPictures.Model
+    -> String
+    -> SeqDict String PictureEntry
+    -> ( Int, Int )
+    -> Reddit.Api.Picture
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 pictureView savedPictures title pictures ( boxWidth, boxHeight ) picture target =
     case SeqDict.get picture.url pictures |> Maybe.map .state of
         Just (PictureLoaded data) ->

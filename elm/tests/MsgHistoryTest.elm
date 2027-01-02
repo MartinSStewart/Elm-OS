@@ -32,7 +32,8 @@ run messages =
 paths : MsgHistory.Entry -> List ( String, String, String )
 paths entry =
     Inspect.refine (entry.changes ())
-        |> List.map (\change -> ( String.join "." change.path, Inspect.preview change.before, Inspect.preview change.after ))
+        |> List.map
+            (\change -> ( String.join "." change.path, Inspect.preview change.before, Inspect.preview change.after ))
 
 
 suite : Test
@@ -56,7 +57,10 @@ suite =
                 let
                     value : Int -> Inspect.Value
                     value number =
-                        Inspect.RecordValue [ ( "same", Inspect.IntValue 1 ), ( "list", Inspect.ListValue [ Inspect.VariantValue "Just" [ Inspect.IntValue number ] ] ) ]
+                        Inspect.RecordValue
+                            [ ( "same", Inspect.IntValue 1 )
+                            , ( "list", Inspect.ListValue [ Inspect.VariantValue "Just" [ Inspect.IntValue number ] ] )
+                            ]
                 in
                 Inspect.refine [ Inspect.changed "a" (value 1) (value 2), Inspect.changed "b" (value 3) (value 3) ]
                     |> List.map (\change -> ( change.path, Inspect.preview change.after ))
@@ -67,10 +71,18 @@ suite =
                 let
                     entries : List ( Int, Int ) -> Inspect.Value
                     entries pairs =
-                        Inspect.EntriesValue Inspect.DictEntries (List.map (Tuple.mapBoth Inspect.IntValue Inspect.IntValue) pairs)
+                        Inspect.EntriesValue
+                            Inspect.DictEntries
+                            (List.map (Tuple.mapBoth Inspect.IntValue Inspect.IntValue) pairs)
                 in
-                Inspect.refine [ Inspect.changed "a" (entries [ ( 1, 10 ), ( 3, 30 ) ]) (entries [ ( 1, 10 ), ( 2, 20 ), ( 3, 30 ) ]) ]
-                    |> List.map (\change -> ( change.path, Inspect.preview change.before, Inspect.preview change.after ))
+                Inspect.refine
+                    [ Inspect.changed
+                        "a"
+                        (entries [ ( 1, 10 ), ( 3, 30 ) ])
+                        (entries [ ( 1, 10 ), ( 2, 20 ), ( 3, 30 ) ])
+                    ]
+                    |> List.map
+                        (\change -> ( change.path, Inspect.preview change.before, Inspect.preview change.after ))
                     |> Expect.equal [ ( [ "a", "2" ], "<not there>", "20" ) ]
             )
         , Test.test "old msgs are forgotten"
@@ -79,7 +91,20 @@ suite =
                     kept : List MsgHistory.Entry
                     kept =
                         List.foldl
-                            (\number -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.IntValue number, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue, callsBefore = Inspect.noCalls, callsAfter = Inspect.noCalls })
+                            (\number ->
+                                MsgHistory.record
+                                    { time = Nothing
+                                    , isRoutine = False
+                                    , msg = Inspect.IntValue number
+                                    , note = ""
+                                    , changes = \_ -> []
+                                    , updateMsg = Inspect.UnitValue
+                                    , before = Inspect.UnitValue
+                                    , after = Inspect.UnitValue
+                                    , callsBefore = Inspect.noCalls
+                                    , callsAfter = Inspect.noCalls
+                                    }
+                            )
                             MsgHistory.empty
                             (List.range 1 20000)
                             |> MsgHistory.entries
@@ -90,12 +115,29 @@ suite =
         , Test.test "msgs are forgotten after two minutes, however few came since"
             (\_ ->
                 List.foldl
-                    (\second -> MsgHistory.record { time = Just (Time.millisToPosix (second * 1000)), isRoutine = False, msg = Inspect.IntValue second, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue, callsBefore = Inspect.noCalls, callsAfter = Inspect.noCalls })
+                    (\second ->
+                        MsgHistory.record
+                            { time = Just (Time.millisToPosix (second * 1000))
+                            , isRoutine = False
+                            , msg = Inspect.IntValue second
+                            , note = ""
+                            , changes = \_ -> []
+                            , updateMsg = Inspect.UnitValue
+                            , before = Inspect.UnitValue
+                            , after = Inspect.UnitValue
+                            , callsBefore = Inspect.noCalls
+                            , callsAfter = Inspect.noCalls
+                            }
+                    )
                     MsgHistory.empty
                     (List.range 1 200)
                     |> MsgHistory.entries
                     |> List.map .number
-                    |> (\numbers -> ( List.minimum numbers |> Maybe.map (\oldest -> oldest >= 80 && oldest <= 140), List.maximum numbers ))
+                    |> (\numbers ->
+                            ( List.minimum numbers |> Maybe.map (\oldest -> oldest >= 80 && oldest <= 140)
+                            , List.maximum numbers
+                            )
+                       )
                     |> Expect.equal ( Just True, Just 200 )
             )
         , Test.test "each time memory runs low there is room for a tenth, down to 100"
@@ -104,7 +146,20 @@ suite =
                     recordMany : MsgHistory -> MsgHistory
                     recordMany history =
                         List.foldl
-                            (\number -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.IntValue number, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue, callsBefore = Inspect.noCalls, callsAfter = Inspect.noCalls })
+                            (\number ->
+                                MsgHistory.record
+                                    { time = Nothing
+                                    , isRoutine = False
+                                    , msg = Inspect.IntValue number
+                                    , note = ""
+                                    , changes = \_ -> []
+                                    , updateMsg = Inspect.UnitValue
+                                    , before = Inspect.UnitValue
+                                    , after = Inspect.UnitValue
+                                    , callsBefore = Inspect.noCalls
+                                    , callsAfter = Inspect.noCalls
+                                    }
+                            )
                             history
                             (List.range 1 5010)
 
@@ -121,7 +176,10 @@ suite =
                         List.foldl (\_ -> MsgHistory.shorten) once (List.range 1 5)
                 in
                 ( numbers once
-                , [ List.length (numbers (recordMany once)) <= 1000, List.length (numbers (recordMany often)) <= 100, List.length (numbers often) == 50 ]
+                , [ List.length (numbers (recordMany once)) <= 1000
+                  , List.length (numbers (recordMany often)) <= 100
+                  , List.length (numbers often) == 50
+                  ]
                 )
                     |> Expect.equal ( List.reverse (List.range 4511 5010), [ True, True, True ] )
             )
@@ -131,7 +189,20 @@ suite =
                     recordMany : MsgHistory -> MsgHistory
                     recordMany history =
                         List.foldl
-                            (\_ -> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.LargeDataValue (\() -> Inspect.IntValue 1), note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue, callsBefore = Inspect.noCalls, callsAfter = Inspect.noCalls })
+                            (\_ ->
+                                MsgHistory.record
+                                    { time = Nothing
+                                    , isRoutine = False
+                                    , msg = Inspect.LargeDataValue (\() -> Inspect.IntValue 1)
+                                    , note = ""
+                                    , changes = \_ -> []
+                                    , updateMsg = Inspect.UnitValue
+                                    , before = Inspect.UnitValue
+                                    , after = Inspect.UnitValue
+                                    , callsBefore = Inspect.noCalls
+                                    , callsAfter = Inspect.noCalls
+                                    }
+                            )
                             history
                             (List.range 1 100)
 
@@ -141,16 +212,34 @@ suite =
 
                     firstIsKept : MsgHistory -> Bool
                     firstIsKept history =
-                        MsgHistory.find 1 history |> Maybe.map (\entry -> not (Inspect.isUnavailable entry.msg)) |> Maybe.withDefault False
+                        MsgHistory.find 1 history
+                            |> Maybe.map (\entry -> not (Inspect.isUnavailable entry.msg))
+                            |> Maybe.withDefault False
                 in
-                [ firstIsKept once, MsgHistory.keepsLargeData 1 once, firstIsKept (MsgHistory.snapshotSaved once), MsgHistory.keepsLargeData 1 (MsgHistory.snapshotSaved once), MsgHistory.keepsLargeData 200 (MsgHistory.snapshotSaved once) ]
+                [ firstIsKept once
+                , MsgHistory.keepsLargeData 1 once
+                , firstIsKept (MsgHistory.snapshotSaved once)
+                , MsgHistory.keepsLargeData 1 (MsgHistory.snapshotSaved once)
+                , MsgHistory.keepsLargeData 200 (MsgHistory.snapshotSaved once)
+                ]
                     |> Expect.equal [ True, True, False, False, True ]
             )
         , Test.test "nothing is kept while it doesn't record"
             (\_ ->
                 MsgHistory.empty
                     |> MsgHistory.setRecording False
-                    |> MsgHistory.record { time = Nothing, isRoutine = False, msg = Inspect.UnitValue, note = "", changes = \_ -> [], updateMsg = Inspect.UnitValue, before = Inspect.UnitValue, after = Inspect.UnitValue, callsBefore = Inspect.noCalls, callsAfter = Inspect.noCalls }
+                    |> MsgHistory.record
+                        { time = Nothing
+                        , isRoutine = False
+                        , msg = Inspect.UnitValue
+                        , note = ""
+                        , changes = \_ -> []
+                        , updateMsg = Inspect.UnitValue
+                        , before = Inspect.UnitValue
+                        , after = Inspect.UnitValue
+                        , callsBefore = Inspect.noCalls
+                        , callsAfter = Inspect.noCalls
+                        }
                     |> MsgHistory.entries
                     |> List.length
                     |> Expect.equal 0

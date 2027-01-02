@@ -41,7 +41,11 @@ toBytes text =
         unpadded
             |> List.map (\char -> Dict.get char values)
             |> combine
-            |> Maybe.map (\sextets -> Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 (fromSextets sextets))))
+            |> Maybe.map
+                (\sextets ->
+                    Bytes.Encode.encode
+                        (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 (fromSextets sextets)))
+                )
 
 
 combine : List (Maybe Int) -> Maybe (List Int)
@@ -58,7 +62,10 @@ fromSextets sextets =
                 n =
                     a * 262144 + b * 4096 + c * 64 + d
             in
-            Bitwise.shiftRightZfBy 16 n :: Bitwise.and (Bitwise.shiftRightZfBy 8 n) 255 :: Bitwise.and n 255 :: fromSextets rest
+            Bitwise.shiftRightZfBy 16 n
+                :: Bitwise.and (Bitwise.shiftRightZfBy 8 n) 255
+                :: Bitwise.and n 255
+                :: fromSextets rest
 
         [ a, b, c ] ->
             let

@@ -224,7 +224,9 @@ start options bytes =
                                 ( shell, out ) =
                                     Shell.init (shellOptions options) w data
                             in
-                            ( Model { shell = shell, events = [], pendingMs = 0, frames = 0, meltStarted = False }, out.audio )
+                            ( Model { shell = shell, events = [], pendingMs = 0, frames = 0, meltStarted = False }
+                            , out.audio
+                            )
                         )
             )
 

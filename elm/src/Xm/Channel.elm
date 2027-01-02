@@ -179,7 +179,12 @@ noteToPeriod linear finetune note =
         7680 - 64 * note - 4 * finetune
 
     else
-        round (toFloat (FlatArray.get (modBy 12 note) amigaPeriods |> Maybe.withDefault 1) * 32 * 2 ^ (-(toFloat (note // 12)) - toFloat finetune / 192))
+        round
+            (toFloat (FlatArray.get (modBy 12 note) amigaPeriods |> Maybe.withDefault 1)
+                * 32
+                * 2
+                ^ (-(toFloat (note // 12)) - toFloat finetune / 192)
+            )
 
 
 {-| The periods of an octave's notes. The Amiga's are whole numbers, so they are a bit out of tune, and
@@ -307,7 +312,12 @@ trigger linear cell instruments newNote channel =
 -}
 resetVolume : Channel -> Channel
 resetVolume channel =
-    { channel | volume = channel.sampleVolume, heardVolume = channel.sampleVolume, pan = channel.samplePan, quick = True }
+    { channel
+        | volume = channel.sampleVolume
+        , heardVolume = channel.sampleVolume
+        , pan = channel.samplePan
+        , quick = True
+    }
 
 
 {-| Starts the envelopes, the vibrato and so on again.
@@ -768,7 +778,11 @@ jumpEnvelope tick maybeEnvelope position =
                                     slope =
                                         256 * (toValue - fromValue) // max 1 (toTime - fromTime)
                                 in
-                                { tick = tick - 1, point = next, value = 256 * fromValue + slope * (tick - 1 - fromTime), slope = slope }
+                                { tick = tick - 1
+                                , point = next
+                                , value = 256 * fromValue + slope * (tick - 1 - fromTime)
+                                , slope = slope
+                                }
 
                             else
                                 go (next + 1)
@@ -1333,7 +1347,15 @@ finish context globalVolume channel =
             else
                 channel.heardPeriod
     in
-    ( if channel.keyOff || instrument.volumeEnvelope /= Nothing || instrument.panEnvelope /= Nothing || instrument.vibratoDepth > 0 then
+    ( if
+        channel.keyOff
+            || instrument.volumeEnvelope
+            /= Nothing
+            || instrument.panEnvelope
+            /= Nothing
+            || instrument.vibratoDepth
+            > 0
+      then
         { channel
             | fade = fade
             , volumeEnvelope = volumeEnvelope
@@ -1362,7 +1384,14 @@ finish context globalVolume channel =
             case instrument.panEnvelope of
                 Just _ ->
                     -- The nearer to a side it is, the less far the envelope moves it.
-                    clamp 0 255 (channel.pan + (clamp 0 16384 panEnvelope.value - 8192) * (128 - abs (channel.pan - 128)) // 8192)
+                    clamp
+                        0
+                        255
+                        (channel.pan
+                            + (clamp 0 16384 panEnvelope.value - 8192)
+                            * (128 - abs (channel.pan - 128))
+                            // 8192
+                        )
 
                 Nothing ->
                     channel.pan

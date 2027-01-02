@@ -97,7 +97,9 @@ migrateApp app =
 migrate_Main_Model : Evergreen.V49.Main.Model -> Evergreen.V50.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrateApp w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrateApp w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -197,8 +199,12 @@ migrate_Ui_LazyCache old =
 migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V46.Ui.Model old_id -> Evergreen.V46.Ui.Model new_id
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
-    , uiState = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList old.uiState))
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , uiState =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList old.uiState))
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -331,7 +337,10 @@ migrate_VectorEditor_Model old =
     , mouse = old.mouse
     , mouseDownAt = old.mouseDownAt
     , panning = old.panning
-    , placing = Maybe.map (\w3_r2 -> { index = migrate_VectorEditor_NodeId w3_r2.index, position = w3_r2.position }) old.placing
+    , placing =
+        Maybe.map
+            (\w3_r2 -> { index = migrate_VectorEditor_NodeId w3_r2.index, position = w3_r2.position })
+            old.placing
     , ctrl = old.ctrl
     , iconSize = 16
     }

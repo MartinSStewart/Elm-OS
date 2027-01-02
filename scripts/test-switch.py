@@ -216,7 +216,7 @@ def wait_for_after(start, text, timeout=180):
 
 boot()
 w, h = screen_size()
-open_app("Editor")
+open_app("Text editor")
 # The keyboard and the mouse are separate devices: keys sent after a click can reach Elm
 # before it, so wait for the click to have given the editor the focus.
 facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the editor to have the focus")

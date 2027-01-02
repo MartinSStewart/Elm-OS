@@ -92,7 +92,12 @@ global moduleName name before =
                                 known after
                                     (Interpreter.Types.Function
                                         (Interpreter.Types.Closure
-                                            { name = fullName, code = code, scope = { locals = Dict.empty, isOpened = False }, siblings = [], loop = loopOf fullName }
+                                            { name = fullName
+                                            , code = code
+                                            , scope = { locals = Dict.empty, isOpened = False }
+                                            , siblings = []
+                                            , loop = loopOf fullName
+                                            }
                                         )
                                         []
                                     )
@@ -103,10 +108,14 @@ global moduleName name before =
                                     known after (Interpreter.Types.Variant name [])
 
                                 Just (Interpreter.Syntax.VariantOf arity) ->
-                                    known after (Interpreter.Types.Function (Interpreter.Types.Constructor name arity) [])
+                                    known
+                                        after
+                                        (Interpreter.Types.Function (Interpreter.Types.Constructor name arity) [])
 
                                 Just (Interpreter.Syntax.RecordOf fields) ->
-                                    known after (Interpreter.Types.Function (Interpreter.Types.RecordConstructor fields) [])
+                                    known
+                                        after
+                                        (Interpreter.Types.Function (Interpreter.Types.RecordConstructor fields) [])
 
                                 Nothing ->
                                     Missing ("The debugger can't run " ++ fullName)
@@ -168,7 +177,8 @@ loadModule stepsLeft name before =
                                 Err ("The source code of the module " ++ name ++ " doesn't parse")
 
                             Err needed ->
-                                loadAll (stepsLeft - 1) needed before |> Result.andThen (loadModule (stepsLeft - 1) name)
+                                loadAll (stepsLeft - 1) needed before
+                                    |> Result.andThen (loadModule (stepsLeft - 1) name)
 
 
 loadAll : Int -> List String -> Program -> Result String Program

@@ -182,8 +182,19 @@ type ServerChange
     | Server_BackupGenerated LastBackup
     | Server_GotGuildMessageEmbed (Id GuildId) (Id ChannelId) ThreadRouteWithMessage ( Url, Result () EmbedData )
     | Server_GotDmMessageEmbed (Id UserId) ThreadRouteWithMessage ( Url, Result () EmbedData )
-    | Server_GotDiscordGuildMessageEmbed (Discord.Id Discord.GuildId) (Discord.Id Discord.ChannelId) ThreadRouteWithMessage ( Url, Result () EmbedData )
-    | Server_GotDiscordDmMessageEmbed (Discord.Id Discord.PrivateChannelId) (Id ChannelMessageId) ( Url, Result () EmbedData )
+    | Server_GotDiscordGuildMessageEmbed
+        (Discord.Id Discord.GuildId)
+        (Discord.Id Discord.ChannelId)
+        ThreadRouteWithMessage
+        ( Url
+        , Result () EmbedData
+        )
+    | Server_GotDiscordDmMessageEmbed
+        (Discord.Id Discord.PrivateChannelId)
+        (Id ChannelMessageId)
+        ( Url
+        , Result () EmbedData
+        )
     | Server_DiscordGuildJoinedOrCreated (Discord.Id Discord.UserId) (Discord.Id Discord.GuildId) DiscordFrontendGuild
     | Server_DiscordGuildLeftOrDeleted (Discord.Id Discord.UserId) (Discord.Id Discord.GuildId)
     | Server_DiscordUpdateChannel (Discord.Id Discord.GuildId) (Discord.Id Discord.ChannelId) (OptionalData (Maybe String)) (OptionalData (Maybe String)) (List Discord.Overwrite) Int (Maybe (Discord.Id Discord.ChannelId))
@@ -193,7 +204,14 @@ type ServerChange
     | Server_DiscordUpdateGuild (Discord.Id Discord.GuildId) GuildName (Maybe FileHash) (SeqDict (Discord.Id Discord.RoleId) DiscordRole)
     | Server_DiscordUpdateRole (Discord.Id Discord.GuildId) (Discord.Id Discord.RoleId) DiscordRole
     | Server_DiscordUpdateGuildCustomEmojis (Discord.Id Discord.GuildId) (SeqSet (Id CustomEmojiId))
-    | Server_UpdateDiscordMembers (Discord.Id Discord.GuildId) (MembersAndOwner (Discord.Id Discord.UserId) { joinedAt : Maybe Time.Posix, roles : SeqSet (Discord.Id Discord.RoleId) })
+    | Server_UpdateDiscordMembers
+        (Discord.Id Discord.GuildId)
+        (MembersAndOwner
+            (Discord.Id Discord.UserId)
+            { joinedAt : Maybe Time.Posix
+            , roles : SeqSet (Discord.Id Discord.RoleId)
+            }
+        )
     | Server_DiscordGuildMemberJoined Time.Posix (Discord.Id Discord.GuildId) (Discord.Id Discord.ChannelId) (Discord.Id Discord.UserId) PersonName UserColor
     | Server_LinkedDiscordUserStickersLoaded (SeqDict (Id StickerId) StickerData)
     | Server_LinkedDiscordUserCustomEmojisLoaded (SeqDict (Id CustomEmojiId) CustomEmojiData)
@@ -313,9 +331,23 @@ type LocalChange
     | Local_DeclineE2eeRequestAsInitiator Viewing_DmId
     | Local_DeclineE2eeRequest Viewing_DmId
     | Local_SetPublicKey X25519.PublicKey (ToBeFilledInByBackend (SeqDict Viewing_DmId ChannelDataToEncrypt))
-    | Local_EncryptOldMessages Viewing_DmId (List ( ThreadRouteWithMessage, SeqSet FileHash, EncryptedData (MessageContent (Id UserId) (Id ChannelId)) ))
+    | Local_EncryptOldMessages
+        Viewing_DmId
+        (List
+            ( ThreadRouteWithMessage
+            , SeqSet FileHash
+            , EncryptedData (MessageContent (Id UserId) (Id ChannelId))
+            )
+        )
     | Local_DisableE2ee Viewing_DmId (ToBeFilledInByBackend ChannelDataToDecrypt)
-    | Local_DecryptOldMessages Viewing_DmId Time.Posix (List ( ThreadRouteWithMessage, MessageContent (Id UserId) (Id ChannelId) ))
+    | Local_DecryptOldMessages
+        Viewing_DmId
+        Time.Posix
+        (List
+            ( ThreadRouteWithMessage
+            , MessageContent (Id UserId) (Id ChannelId)
+            )
+        )
     | Local_SetE2eeRisksAccepted Bool
     | Local_SetGuildOrder (List AnyGuildId)
     | Local_AcceptE2ee Viewing_DmId Time.Posix (ToBeFilledInByBackend (SeqDict Viewing_DmId ChannelDataToEncrypt))

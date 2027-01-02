@@ -208,9 +208,21 @@ add time new (AuditLog log) =
             let
                 entry : Entry
                 entry =
-                    { id = EntryId log.nextId, source = new.source, text = text, from = time, to = time, count = 1, bytes = new.bytes }
+                    { id = EntryId log.nextId
+                    , source = new.source
+                    , text = text
+                    , from = time
+                    , to = time
+                    , count = 1
+                    , bytes = new.bytes
+                    }
             in
-            AuditLog { log | recent = entry :: log.recent, recentSize = log.recentSize + sizeOf entry, nextId = log.nextId + 1 }
+            AuditLog
+                { log
+                    | recent = entry :: log.recent
+                    , recentSize = log.recentSize + sizeOf entry
+                    , nextId = log.nextId + 1
+                }
 
 
 {-| Among how many of the newest entries the same line is looked for.
@@ -239,7 +251,12 @@ addToSame left passed first time new entries =
 
             else if entry.source == new.source && entry.text == new.text then
                 if isRecent entry.from time then
-                    Just (List.foldl (::) ({ entry | to = time, count = entry.count + 1, bytes = entry.bytes + new.bytes } :: rest) passed)
+                    Just
+                        (List.foldl
+                            (::)
+                            ({ entry | to = time, count = entry.count + 1, bytes = entry.bytes + new.bytes } :: rest)
+                            passed
+                        )
 
                 else
                     Nothing
@@ -278,7 +295,10 @@ startPart (AuditLog log) =
                 part : Part
                 part =
                     { first = oldest.id
-                    , from = List.filterMap (\entry -> Maybe.map Time.posixToMillis entry.from) log.recent |> List.minimum |> Maybe.map Time.millisToPosix
+                    , from =
+                        List.filterMap (\entry -> Maybe.map Time.posixToMillis entry.from) log.recent
+                            |> List.minimum
+                            |> Maybe.map Time.millisToPosix
                     , size = log.recentSize
                     , entries = LargeData.set log.recent
                     }
@@ -498,6 +518,9 @@ asked effect =
                     "Let go of the mouse"
                 )
 
+        Effect.ArrangeDisplays _ ->
+            says "Arrange the displays"
+
         Effect.PeerMessagesDone _ ->
             Nothing
 
@@ -562,7 +585,9 @@ reader utcOffsetMinutes search before =
 
         dates : List Date
         dates =
-            List.filterMap (\word -> Date.fromIsoString word |> Result.toMaybe) (List.filter (\word -> String.length word == 10) words)
+            List.filterMap
+                (\word -> Date.fromIsoString word |> Result.toMaybe)
+                (List.filter (\word -> String.length word == 10) words)
     in
     { words = List.filter (\word -> not (List.member word (List.map Date.toIsoString dates))) words
     , upTo =
@@ -570,7 +595,9 @@ reader utcOffsetMinutes search before =
             |> Maybe.map
                 (\date ->
                     -- The first moment of the day after, there.
-                    ((Date.toRataDie date + 1 - Date.toRataDie (Date.fromPosix Time.utc (Time.millisToPosix 0))) * 86400000)
+                    ((Date.toRataDie date + 1 - Date.toRataDie (Date.fromPosix Time.utc (Time.millisToPosix 0)))
+                        * 86400000
+                    )
                         - (utcOffsetMinutes * 60000)
                         |> Time.millisToPosix
                 )

@@ -423,7 +423,9 @@ missileOdds : Env -> Mobj -> Mobj -> World -> ( Bool, World )
 missileOdds env actor target world =
     let
         near =
-            Int32.sub (MapUtil.aproxDistance (Int32.sub actor.x target.x) (Int32.sub actor.y target.y)) (64 * Fixed.fracunit)
+            Int32.sub
+                (MapUtil.aproxDistance (Int32.sub actor.x target.x) (Int32.sub actor.y target.y))
+                (64 * Fixed.fracunit)
 
         dist0 =
             if (infoOf env actor).meleestate == State.Null then
@@ -451,7 +453,14 @@ missileOdds env actor target world =
                     dist0
 
             dist2 =
-                if actor.type_ == MobjType.Cyborg || actor.type_ == MobjType.Spider || actor.type_ == MobjType.Skull then
+                if
+                    actor.type_
+                        == MobjType.Cyborg
+                        || actor.type_
+                        == MobjType.Spider
+                        || actor.type_
+                        == MobjType.Skull
+                then
                     Int32.shiftRight 1 dist1
 
                 else
@@ -807,7 +816,13 @@ lookLoop env id allaround c stop world =
                     actor.lastlook
 
                 next w cNext =
-                    lookLoop env id allaround cNext stop (World.updateMobj id (\m -> { m | lastlook = Bitwise.and (m.lastlook + 1) 3 }) w)
+                    lookLoop
+                        env
+                        id
+                        allaround
+                        cNext
+                        stop
+                        (World.updateMobj id (\m -> { m | lastlook = Bitwise.and (m.lastlook + 1) 3 }) w)
             in
             if not (Array.get n world.playeringame |> Maybe.withDefault False) then
                 next world c
@@ -1491,7 +1506,13 @@ bruisAttack : Env -> ThinkerId -> World -> World
 bruisAttack env id world =
     withTarget id world <|
         \_ _ ->
-            meleeOr env id (soundFrom id Sfx.Claw) (\r -> (modBy 8 r + 1) * 10) (launch env id MobjType.Bruisershot) world
+            meleeOr
+                env
+                id
+                (soundFrom id Sfx.Claw)
+                (\r -> (modBy 8 r + 1) * 10)
+                (launch env id MobjType.Bruisershot)
+                world
 
 
 {-| A\_SkelMissile: the revenant's homing rocket, launched from higher up and a step
@@ -1551,13 +1572,22 @@ tracer env id world =
                         PlayMobj.spawnPuff env actor.x actor.y actor.z world
 
                     ( th, w2 ) =
-                        PlayMobj.spawnMobj env (Int32.sub actor.x actor.momx) (Int32.sub actor.y actor.momy) actor.z MobjType.Smoke w1
+                        PlayMobj.spawnMobj
+                            env
+                            (Int32.sub actor.x actor.momx)
+                            (Int32.sub actor.y actor.momy)
+                            actor.z
+                            MobjType.Smoke
+                            w1
 
                     ( r, w3 ) =
                         World.pRandom w2
 
                     w4 =
-                        World.updateMobj th (\m -> { m | momz = Fixed.fracunit, tics = max 1 (m.tics - Bitwise.and r 3) }) w3
+                        World.updateMobj
+                            th
+                            (\m -> { m | momz = Fixed.fracunit, tics = max 1 (m.tics - Bitwise.and r 3) })
+                            w3
                 in
                 withMobj id w4 <|
                     \rocket ->
@@ -1873,8 +1903,14 @@ fire env id world =
                                     |> World.updateMobj id
                                         (\m ->
                                             { m
-                                                | x = Int32.add d.x (Fixed.mul (24 * Fixed.fracunit) (Angle.cosine d.angle))
-                                                , y = Int32.add d.y (Fixed.mul (24 * Fixed.fracunit) (Angle.sine d.angle))
+                                                | x =
+                                                    Int32.add
+                                                        d.x
+                                                        (Fixed.mul (24 * Fixed.fracunit) (Angle.cosine d.angle))
+                                                , y =
+                                                    Int32.add
+                                                        d.y
+                                                        (Fixed.mul (24 * Fixed.fracunit) (Angle.sine d.angle))
                                                 , z = d.z
                                             }
                                         )
@@ -1930,7 +1966,9 @@ vileAttack env id world =
                         w2
                             |> soundFrom id Sfx.Barexp
                             |> Inter.damageMobj env target.id (Just id) (Just id) 20
-                            |> World.updateMobj target.id (\m -> { m | momz = (1000 * Fixed.fracunit) // (infoOf env m).mass })
+                            |> World.updateMobj
+                                target.id
+                                (\m -> { m | momz = (1000 * Fixed.fracunit) // (infoOf env m).mass })
                 in
                 case ( World.mobj id w3, World.mobj target.id w3 ) of
                     ( Just actor, Just victim ) ->
@@ -1941,8 +1979,14 @@ vileAttack env id world =
                                     |> World.updateMobj fireId
                                         (\m ->
                                             { m
-                                                | x = Int32.sub victim.x (Fixed.mul (24 * Fixed.fracunit) (Angle.cosine actor.angle))
-                                                , y = Int32.sub victim.y (Fixed.mul (24 * Fixed.fracunit) (Angle.sine actor.angle))
+                                                | x =
+                                                    Int32.sub
+                                                        victim.x
+                                                        (Fixed.mul (24 * Fixed.fracunit) (Angle.cosine actor.angle))
+                                                , y =
+                                                    Int32.sub
+                                                        victim.y
+                                                        (Fixed.mul (24 * Fixed.fracunit) (Angle.sine actor.angle))
                                             }
                                         )
                                     |> Map.radiusAttack env fireId (Just id) 70
@@ -1992,7 +2036,11 @@ fatShot env id delta world =
                         speed =
                             (infoOf env m).speed
                     in
-                    { m | angle = angle, momx = Fixed.mul speed (Angle.cosine angle), momy = Fixed.mul speed (Angle.sine angle) }
+                    { m
+                        | angle = angle
+                        , momx = Fixed.mul speed (Angle.cosine angle)
+                        , momy = Fixed.mul speed (Angle.sine angle)
+                    }
                 )
                 w1
 
@@ -2059,7 +2107,11 @@ skullAttack env id world =
                 \flier dest ->
                     let
                         dist =
-                            max 1 (MapUtil.aproxDistance (Int32.sub dest.x flier.x) (Int32.sub dest.y flier.y) // skullSpeed)
+                            max
+                                1
+                                (MapUtil.aproxDistance (Int32.sub dest.x flier.x) (Int32.sub dest.y flier.y)
+                                    // skullSpeed
+                                )
                     in
                     World.setMobj
                         { flier
@@ -2087,7 +2139,10 @@ painShootSkull env id angle world =
             \actor ->
                 let
                     prestep =
-                        4 * Fixed.fracunit + (3 * ((infoOf env actor).radius + (Env.mobjInfo env MobjType.Skull).radius)) // 2
+                        4
+                            * Fixed.fracunit
+                            + (3 * ((infoOf env actor).radius + (Env.mobjInfo env MobjType.Skull).radius))
+                            // 2
 
                     x =
                         Int32.add actor.x (Fixed.mul prestep (Angle.cosine angle))

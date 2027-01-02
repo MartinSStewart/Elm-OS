@@ -32,12 +32,16 @@ suite =
     Test.describe "YouTube"
         [ Test.describe "addresses"
             (List.map
-                (\( address, expected ) -> Test.test address (\_ -> YouTube.Api.target address |> Expect.equal expected))
+                (\( address, expected ) ->
+                    Test.test address (\_ -> YouTube.Api.target address |> Expect.equal expected)
+                )
                 [ ( "https://www.youtube.com/watch?v=aqz-KE-bpKQ", Just youTubeVideo )
                 , ( "https://m.youtube.com/watch?list=abc&v=aqz-KE-bpKQ&t=30#here", Just youTubeVideo )
                 , ( "youtu.be/aqz-KE-bpKQ?si=abc", Just youTubeVideo )
                 , ( "https://www.youtube.com/shorts/aqz-KE-bpKQ", Just youTubeVideo )
-                , ( "https://www.youtube.com/channel/UCSMOQeBJ2RAnuFungnQOxLg/videos", Just (YouTube.Api.ChannelTarget (YouTube.Types.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg")) )
+                , ( "https://www.youtube.com/channel/UCSMOQeBJ2RAnuFungnQOxLg/videos"
+                  , Just (YouTube.Api.ChannelTarget (YouTube.Types.YouTubeChannel "UCSMOQeBJ2RAnuFungnQOxLg"))
+                  )
                 , ( "https://www.youtube.com/watch?v=short", Nothing )
                 , ( "https://www.youtube.com/feed/trending", Nothing )
                 , ( "https://example.com/watch?v=aqz-KE-bpKQ", Nothing )
@@ -49,9 +53,41 @@ suite =
                 , ( "https://vimeo.com/channels/staffpicks", vimeoChannel "channels/staffpicks" )
                 , ( "vimeo.com/someone", vimeoChannel "someone" )
                 , ( "https://vimeo.com/", Nothing )
-                , ( "https://www.bilibili.com/video/BV1GJ411x7h7/?spm_id_from=333", Just (YouTube.Api.VideoTarget (YouTube.Types.BilibiliVideo "BV1GJ411x7h7")) )
+                , ( "https://www.bilibili.com/video/BV1GJ411x7h7/?spm_id_from=333"
+                  , Just (YouTube.Api.VideoTarget (YouTube.Types.BilibiliVideo "BV1GJ411x7h7"))
+                  )
                 , ( "https://www.bilibili.com/", Nothing )
                 ]
+            )
+        , Test.test "the address that Copy link gives leads back to the video"
+            (\_ ->
+                let
+                    videos : List YouTube.Types.VideoId
+                    videos =
+                        [ YouTube.Types.YouTubeVideo "aqz-KE-bpKQ"
+                        , YouTube.Types.VimeoVideo "76979871"
+                        , YouTube.Types.VimeoVideo "76979871/8272103f6e"
+                        , YouTube.Types.BilibiliVideo "BV1GJ411x7h7"
+                        ]
+                in
+                List.map (\video -> YouTube.Api.target (YouTube.Api.videoAddress video)) videos
+                    |> Expect.equal (List.map (\video -> Just (YouTube.Api.VideoTarget video)) videos)
+            )
+        , Test.test "Copy link copies the address of the video shown, and says so until another page is"
+            (\_ ->
+                let
+                    watching : YouTube.Model
+                    watching =
+                        YouTube.init |> (\init -> { init | player = Just playing.player })
+
+                    ( copied, outMsg ) =
+                        YouTube.onClick TestEvent.event YouTube.Types.CopyLinkButton watching
+
+                    ( left, _ ) =
+                        YouTube.onClick TestEvent.event YouTube.Types.HistoryButton copied
+                in
+                ( outMsg, copied.hasCopiedLink, left.hasCopiedLink )
+                    |> Expect.equal ( YouTube.Copy "https://www.youtube.com/watch?v=aqz-KE-bpKQ", True, False )
             )
         , Test.test "search results are videos and channels, without what isn't known"
             (\_ ->
@@ -70,7 +106,12 @@ suite =
                                     , age = YouTube.Api.Ago "12 years ago"
                                     , isShort = False
                                     }
-                                , YouTube.Api.ChannelItem { id = uc1, name = "Bunnies", about = "5 subscribers", avatar = "https://yt3.ggpht.com/bunnies=s88-c-k-c0x00ffffff-no-rj-mo" }
+                                , YouTube.Api.ChannelItem
+                                    { id = uc1
+                                    , name = "Bunnies"
+                                    , about = "5 subscribers"
+                                    , avatar = "https://yt3.ggpht.com/bunnies=s88-c-k-c0x00ffffff-no-rj-mo"
+                                    }
                                 ]
                             , more = Just "next page"
                             }
@@ -116,7 +157,11 @@ suite =
                     model : YouTube.Model
                     model =
                         YouTube.init
-                            |> (\init -> { init | subscriptions = [ { id = uc1, name = "Blender", about = "", avatar = "" } ] })
+                            |> (\init ->
+                                    { init
+                                        | subscriptions = [ { id = uc1, name = "Blender", about = "", avatar = "" } ]
+                                    }
+                               )
 
                     ( opened, openedOutMsg ) =
                         YouTube.onAppOpen TestEvent.event model
@@ -150,7 +195,11 @@ suite =
                                 YouTube.gotHttpRequest
                                     Nothing
                                     requestId
-                                    (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string channelAnswer)) })
+                                    (Ok
+                                        { status = 200
+                                        , body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string channelAnswer))
+                                        }
+                                    )
                                     model2
                             )
                             ( opened, [] )
@@ -190,7 +239,10 @@ suite =
             )
         , Test.test "a feed says which videos are Shorts"
             (\_ ->
-                String.replace "<yt:videoId>" "<link rel=\"alternate\" href=\"https://www.youtube.com/shorts/aqz-KE-bpKQ\"/><yt:videoId>" feedAnswer
+                String.replace
+                    "<yt:videoId>"
+                    "<link rel=\"alternate\" href=\"https://www.youtube.com/shorts/aqz-KE-bpKQ\"/><yt:videoId>"
+                    feedAnswer
                     |> YouTube.Api.parseFeed
                     |> List.map .isShort
                     |> Expect.equal [ True ]
@@ -219,7 +271,9 @@ suite =
             )
         , Test.test "a video that can't be played says why"
             (\_ ->
-                Json.Decode.decodeString YouTube.Api.decodeInfo """{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm your age"}}"""
+                Json.Decode.decodeString
+                    YouTube.Api.decodeInfo
+                    """{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm your age"}}"""
                     |> Expect.equal (Ok (Err "YouTube says: Sign in to confirm your age"))
             )
         , Test.test "a video plays from its start to its end"
@@ -289,7 +343,9 @@ suite =
                         run 3 old playing
                 in
                 run 100 works refused
-                    |> (\{ positions, asked } -> ( List.maximum positions, List.length (List.filter ((==) "player") asked) ))
+                    |> (\{ positions, asked } ->
+                            ( List.maximum positions, List.length (List.filter ((==) "player") asked) )
+                       )
                     |> Expect.equal ( Just 1000, 2 )
             )
         , Test.test "it gives up when they never work, and tries again when it is told to"
@@ -327,10 +383,15 @@ suite =
             (\_ ->
                 (YouTube.Subtitles.request "aqz-KE-bpKQ").body
                     |> Maybe.andThen (\body -> Bytes.Decode.decode (Bytes.Decode.string (Bytes.width body)) body)
-                    |> Maybe.andThen (\body -> Json.Decode.decodeString (Json.Decode.field "params" Json.Decode.string) body |> Result.toMaybe)
+                    |> Maybe.andThen
+                        (\body ->
+                            Json.Decode.decodeString (Json.Decode.field "params" Json.Decode.string) body
+                                |> Result.toMaybe
+                        )
                     |> Expect.equal (Just "qgkPCgthcXotS0UtYnBLURgB")
             )
-        , Test.test "subtitles last until the next one, or as long as it takes to say them, and chapters' names aren't any"
+        , Test.test
+            "subtitles last until the next one, or as long as it takes to say them, and chapters' names aren't any"
             (\_ ->
                 Json.Decode.decodeString YouTube.Subtitles.decode subtitlesAnswer
                     |> Expect.equal
@@ -342,7 +403,19 @@ suite =
                         )
             )
         , Test.test "a video without subtitles has none"
-            (\_ -> Json.Decode.decodeString YouTube.Subtitles.decode """{"trackingParams":"a"}""" |> Expect.equal (Ok []))
+            (\_ ->
+                Json.Decode.decodeString YouTube.Subtitles.decode """{"trackingParams":"a"}""" |> Expect.equal (Ok [])
+            )
+        , Test.test "a video whose subtitles are turned off can still have chapters, which have none"
+            (\_ ->
+                Json.Decode.decodeString
+                    YouTube.Subtitles.decode
+                    """{"content":{"engagementPanelSectionListRenderer":{"content":{"sectionListRenderer":{"contents":[
+{"itemSectionRenderer":{"header":{"macroMarkersPanelItemViewModel":{"item":{"timelineChapterViewModel":{"title":"Chapter 1"}}}}}},
+{"itemSectionRenderer":{"header":{"macroMarkersPanelItemViewModel":{"item":{"timelineChapterViewModel":{"title":"Chapter 2"}}}}}}
+]}}}}}"""
+                    |> Expect.equal (Ok [])
+            )
         , Test.test "a long paragraph is shown in parts, one after another"
             (\_ ->
                 let
@@ -352,7 +425,9 @@ suite =
 
                     subtitles : List YouTube.Subtitles.Subtitle
                     subtitles =
-                        Json.Decode.decodeString YouTube.Subtitles.decode (String.replace "Hello there." text subtitlesAnswer)
+                        Json.Decode.decodeString
+                            YouTube.Subtitles.decode
+                            (String.replace "Hello there." text subtitlesAnswer)
                             |> Result.withDefault []
                             |> List.filter (\subtitle -> subtitle.from >= 239000 && subtitle.until <= 240500)
                 in
@@ -370,7 +445,14 @@ suite =
                         YouTube.init
                             |> (\init ->
                                     { init
-                                        | player = Just (YouTube.Player.start { id = YouTube.Types.YouTubeVideo "aqz-KE-bpKQ", quality = 720, position = 0 })
+                                        | player =
+                                            Just
+                                                (YouTube.Player.start
+                                                    { id = YouTube.Types.YouTubeVideo "aqz-KE-bpKQ"
+                                                    , quality = 720
+                                                    , position = 0
+                                                    }
+                                                )
                                         , fillsWindow = True
                                     }
                                )
@@ -400,7 +482,9 @@ suite =
                                         , feeds =
                                             SeqDict.singleton uc1
                                                 (YouTube.Api.parseFeed feedAnswer
-                                                    ++ List.map (\video -> { video | isShort = True }) (YouTube.Api.parseFeed feedAnswer)
+                                                    ++ List.map
+                                                        (\video -> { video | isShort = True })
+                                                        (YouTube.Api.parseFeed feedAnswer)
                                                     ++ YouTube.Api.parseFeed feedAnswer
                                                 )
                                     }
@@ -410,7 +494,12 @@ suite =
                     listed filter =
                         List.map
                             (\index ->
-                                YouTube.view (Coord.xy 1920 1080) Nothing (Duration.seconds 0) SoundVolume.init { model | filter = filter }
+                                YouTube.view
+                                    (Coord.xy 1920 1080)
+                                    Nothing
+                                    (Duration.seconds 0)
+                                    SoundVolume.init
+                                    { model | filter = filter }
                                     |> Ui.findInput Ui.init (UiId.YouTube (YouTube.Types.ItemButton index))
                                     |> (/=) Nothing
                             )
@@ -508,13 +597,18 @@ suite =
                     vimeo : Run
                     vimeo =
                         { playing
-                            | player = YouTube.Player.start { id = YouTube.Types.VimeoVideo "1", quality = 720, position = 0 }
+                            | player =
+                                YouTube.Player.start
+                                    { id = YouTube.Types.VimeoVideo "1", quality = 720, position = 0 }
                         }
                             |> run 4 vimeoServer
                 in
                 ( vimeo.asked |> List.take 2, YouTube.Player.qualities vimeo.player, YouTube.Player.error vimeo.player )
                     |> Expect.equal
-                        ( [ "player", "https://cdn.example/x/v2/playlist/av/playlist.json" ], [ { lines = 360, framesPerSecond = 30 } ], Nothing )
+                        ( [ "player", "https://cdn.example/x/v2/playlist/av/playlist.json" ]
+                        , [ { lines = 360, framesPerSecond = 30 } ]
+                        , Nothing
+                        )
             )
         , Test.test "a copy protected Vimeo video says so"
             (\_ ->
@@ -525,7 +619,11 @@ suite =
             (\_ ->
                 YouTube.Vimeo.decodeFeed "channels/staffpicks" vimeoFeed
                     |> Expect.equal
-                        ( { id = YouTube.Types.VimeoChannel "channels/staffpicks", name = "Vimeo Staff Picks", about = "", avatar = "" }
+                        ( { id = YouTube.Types.VimeoChannel "channels/staffpicks"
+                          , name = "Vimeo Staff Picks"
+                          , about = ""
+                          , avatar = ""
+                          }
                         , [ { id = YouTube.Types.VimeoVideo "1231490967/057e5e1679"
                             , title = "Round & Round"
                             , channel = "Christopher"
@@ -566,7 +664,8 @@ suite =
         , Test.test "a search for Chinese words asks with their UTF-8 bytes"
             (\_ ->
                 (YouTube.Bilibili.searchRequest "猫 a" 1).url
-                    |> Expect.equal "https://api.bilibili.com/x/web-interface/search/all/v2?keyword=%E7%8C%AB%20a&page=1"
+                    |> Expect.equal
+                        "https://api.bilibili.com/x/web-interface/search/all/v2?keyword=%E7%8C%AB%20a&page=1"
             )
         , Test.test "after the computer was off it goes on from where it was"
             (\_ ->
@@ -802,7 +901,9 @@ part from to bytes =
         bytes
 
     else
-        Bytes.Decode.decode (Bytes.Decode.map2 (\_ found -> found) (Bytes.Decode.bytes from) (Bytes.Decode.bytes (to - from + 1))) bytes
+        Bytes.Decode.decode
+            (Bytes.Decode.map2 (\_ found -> found) (Bytes.Decode.bytes from) (Bytes.Decode.bytes (to - from + 1)))
+            bytes
             |> Maybe.withDefault noBytes
 
 

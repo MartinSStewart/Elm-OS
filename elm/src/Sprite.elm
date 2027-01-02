@@ -452,7 +452,11 @@ clipTo area triangles =
 
 {-| The parts of a triangle inside `area`, in front of `acc`.
 -}
-clipTriangle : { left : Float, top : Float, right : Float, bottom : Float } -> Triangle units -> List (Triangle units) -> List (Triangle units)
+clipTriangle :
+    { left : Float, top : Float, right : Float, bottom : Float }
+    -> Triangle units
+    -> List (Triangle units)
+    -> List (Triangle units)
 clipTriangle area ((Triangle t) as whole) acc =
     let
         -- Not with lists of the corners: this runs for every triangle on screen, every frame.
@@ -855,7 +859,9 @@ triangleColorAt scale ( x, y ) (Triangle t) =
 
                     pixel =
                         Bytes.Decode.decode
-                            (Bytes.Decode.bytes ((v * size + u) * 4) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt32 Bytes.BE))
+                            (Bytes.Decode.bytes ((v * size + u) * 4)
+                                |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt32 Bytes.BE)
+                            )
                             chunk.pixels
                             |> Maybe.withDefault 0
 
@@ -983,7 +989,10 @@ video file time size =
     in
     sprite Color.white ( 0, 0 ) ( width, height ) ( 0, 0 ) ( 1, 1 )
         |> mapCorners turn
-        |> List.map (\(Triangle t) -> Triangle { t | uvSpace = InVideo { video = VideoFile.id file, time = time }, sampling = Linear })
+        |> List.map
+            (\(Triangle t) ->
+                Triangle { t | uvSpace = InVideo { video = VideoFile.id file, time = time }, sampling = Linear }
+            )
 
 
 {-| The video a triangle shows, if it has yet to be told which of the frame's videos that is (`asVideo`).
@@ -1453,7 +1462,9 @@ layoutLine fontSize font string =
                     case piece of
                         Emoji.Plain plain ->
                             String.foldl
-                                (\char ( at, acc ) -> ( at + Emoji.charLength char * advance, ( at, OneChar char ) :: acc ))
+                                (\char ( at, acc ) ->
+                                    ( at + Emoji.charLength char * advance, ( at, OneChar char ) :: acc )
+                                )
                                 state
                                 plain
 
@@ -1689,7 +1700,13 @@ text uiScale color fontSize font clip string position =
 {-| Runs of text, each in its own colour and font but all the same size, one after
 another from a position (the top left). '\\n' in any of them starts a new line.
 -}
-customText : Units.UiScale -> FontSize -> Bounds Units.UiPixels -> List Segment -> Coord Units.UiPixels -> List (Triangle Units.DevicePixels)
+customText :
+    Units.UiScale
+    -> FontSize
+    -> Bounds Units.UiPixels
+    -> List Segment
+    -> Coord Units.UiPixels
+    -> List (Triangle Units.DevicePixels)
 customText uiScale fontSize clip segments position =
     let
         s =
@@ -1958,7 +1975,13 @@ monoRun s fontSize deviceClip color ( left, top ) string =
                                 acc
 
                               else if asciiIndex char == Nothing && Fonts.has char then
-                                monoOther color deviceClip (sansSize fontSize * s) ( x, top + pixelBaseline * m ) (charW * m) char
+                                monoOther
+                                    color
+                                    deviceClip
+                                    (sansSize fontSize * s)
+                                    ( x, top + pixelBaseline * m )
+                                    (charW * m)
+                                    char
                                     :: acc
 
                               else
@@ -1990,7 +2013,9 @@ monoRun s fontSize deviceClip color ( left, top ) string =
                         number
                         (emojiSize fontSize * s)
                         ( (x + end - emojiSize fontSize * s) // 2
-                        , top + (pixelBaseline * monoScale fontSize - emojiMiddle fontSize - emojiSize fontSize // 2) * s
+                        , top
+                            + (pixelBaseline * monoScale fontSize - emojiMiddle fontSize - emojiSize fontSize // 2)
+                            * s
                         )
                         :: acc
                     )
@@ -2088,7 +2113,9 @@ emojiPicture color deviceClip number size ( left, top ) =
                             Triangle
                                 { t
                                     | uvSpace = InEmoji { emoji = number, size = size, chunk = chunk }
-                                    , tile = Just { left = 0, top = 0, width = chunkSize, height = chunkSize, edge = Clamp }
+                                    , tile =
+                                        Just
+                                            { left = 0, top = 0, width = chunkSize, height = chunkSize, edge = Clamp }
                                 }
                         )
             )
@@ -2120,7 +2147,10 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
         font =
             Fonts.sized (fontFile style) (sansSize fontSize * s)
 
-        step : Char -> ( Int, Int, List (List (Triangle Units.DevicePixels)) ) -> ( Int, Int, List (List (Triangle Units.DevicePixels)) )
+        step :
+            Char
+            -> ( Int, Int, List (List (Triangle Units.DevicePixels)) )
+            -> ( Int, Int, List (List (Triangle Units.DevicePixels)) )
         step char ( pen, previous, acc ) =
             let
                 code : Int
@@ -2179,7 +2209,8 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
                                 pictureLeft : Int
                                 pictureLeft =
                                     round
-                                        (toFloat (left64 + unitsTo64 font.size pen + unitsTo64 font.size emojiAdvance // 2)
+                                        (toFloat
+                                            (left64 + unitsTo64 font.size pen + unitsTo64 font.size emojiAdvance // 2)
                                             / 64
                                             - toFloat size
                                             / 2
@@ -2187,7 +2218,12 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
                             in
                             ( pen + emojiAdvance
                             , Char.toCode ' '
-                            , emojiPicture color deviceClip number size ( pictureLeft, baseline - emojiMiddle fontSize * s - size // 2 )
+                            , emojiPicture
+                                color
+                                deviceClip
+                                number
+                                size
+                                ( pictureLeft, baseline - emojiMiddle fontSize * s - size // 2 )
                                 :: acc
                             )
                 )
@@ -2375,7 +2411,12 @@ ellipsisHelper stepsLeft fontSize font maxWidth string =
             candidate
 
         else
-            ellipsisHelper (stepsLeft - 1) fontSize font maxWidth (String.left (Emoji.stepBack string (String.length string)) string)
+            ellipsisHelper
+                (stepsLeft - 1)
+                fontSize
+                font
+                maxWidth
+                (String.left (Emoji.stepBack string (String.length string)) string)
 
 
 {-| Breaks text into lines at most `maxWidth` wide, between words. A word wider than
@@ -3048,7 +3089,10 @@ wrapWords fontSize limit parts =
                             ( state.break, state.breakPen, ( state.start, state.break ) :: state.done )
 
                         else if state.break > state.start && state.break < state.index then
-                            ( state.index, state.pen, ( state.break, state.index ) :: ( state.start, state.break ) :: state.done )
+                            ( state.index
+                            , state.pen
+                            , ( state.break, state.index ) :: ( state.start, state.break ) :: state.done
+                            )
 
                         else if state.index > state.start then
                             ( state.index, state.pen, ( state.start, state.index ) :: state.done )
@@ -3068,7 +3112,11 @@ wrapWords fontSize limit parts =
         partStep part before =
             case part.shown of
                 Just shown ->
-                    step False (String.length part.text) (before.pen + Tuple.second (layoutLine fontSize part.font shown)) before
+                    step
+                        False
+                        (String.length part.text)
+                        (before.pen + Tuple.second (layoutLine fontSize part.font shown))
+                        before
 
                 Nothing ->
                     case part.font of
@@ -3084,13 +3132,21 @@ wrapWords fontSize limit parts =
                                         Emoji.Plain plain ->
                                             String.foldl
                                                 (\char next ->
-                                                    step (char == ' ') (Emoji.charLength char) (next.pen + Emoji.charLength char * advance) next
+                                                    step
+                                                        (char == ' ')
+                                                        (Emoji.charLength char)
+                                                        (next.pen + Emoji.charLength char * advance)
+                                                        next
                                                 )
                                                 state
                                                 plain
 
                                         Emoji.Emoji _ emoji ->
-                                            step False (String.length emoji) (state.pen + String.length emoji * advance) state
+                                            step
+                                                False
+                                                (String.length emoji)
+                                                (state.pen + String.length emoji * advance)
+                                                state
                                 )
                                 before
                                 (Emoji.pieces (hasGlyph Mono) part.text)
@@ -3137,7 +3193,11 @@ wrapWords fontSize limit parts =
                                                     in
                                                     ( units + emojiAdvance
                                                     , Char.toCode ' '
-                                                    , step False (String.length emoji) (before.pen + unitsTo64 size (units + emojiAdvance)) wrap2
+                                                    , step
+                                                        False
+                                                        (String.length emoji)
+                                                        (before.pen + unitsTo64 size (units + emojiAdvance))
+                                                        wrap2
                                                     )
                                         )
                                         ( 0, Char.toCode ' ', before )
@@ -3147,7 +3207,10 @@ wrapWords fontSize limit parts =
 
         wrapped : WordWrap
         wrapped =
-            List.foldl partStep { done = [], start = 0, startPen = 0, break = 0, breakPen = 0, index = 0, pen = 0 } parts
+            List.foldl
+                partStep
+                { done = [], start = 0, startPen = 0, break = 0, breakPen = 0, index = 0, pen = 0 }
+                parts
     in
     List.reverse (( wrapped.start, wrapped.index ) :: wrapped.done)
 
@@ -3366,7 +3429,12 @@ roundedRectangle color (Disc { radius, chunk }) rounded position size =
             if isRounded then
                 chunkTriangles 1 0 chunk
                     |> scaleAndMove 0.5 ( toFloat discLeft, toFloat discTop )
-                    |> clipTo { left = toFloat x, top = toFloat y, right = toFloat (x + radius), bottom = toFloat (y + radius) }
+                    |> clipTo
+                        { left = toFloat x
+                        , top = toFloat y
+                        , right = toFloat (x + radius)
+                        , bottom = toFloat (y + radius)
+                        }
                     |> List.map (\(Triangle t) -> Triangle { t | color = color, sampling = Linear })
 
             else

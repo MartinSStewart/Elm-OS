@@ -233,7 +233,8 @@ view have model =
             :: Ui.fixed2
                 (Ui.row
                     6
-                    [ Ui.textInput { id = UiId.MediaViewer MediaViewer.Types.AddressInput, style = textInputStyle, isValid = True }
+                    [ Ui.textInput
+                        { id = UiId.MediaViewer MediaViewer.Types.AddressInput, style = textInputStyle, isValid = True }
                     , button MediaViewer.Types.AddButton "Add"
                     ]
                 )
@@ -248,6 +249,9 @@ view have model =
                     []
 
                 else
-                    Ui.colorText2 Color.dimTextColor "Films by the Blender Foundation (CC BY), from the Internet Archive:" :: filmRows
+                    Ui.colorText2
+                        Color.dimTextColor
+                        "Films by the Blender Foundation (CC BY), from the Internet Archive:"
+                        :: filmRows
                )
         )

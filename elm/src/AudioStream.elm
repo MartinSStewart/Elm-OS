@@ -79,7 +79,10 @@ keepOnly blocks (Stream stream) =
     Stream
         { stream
             | blocks = Dict.filter (\block _ -> Set.member block blocks) stream.blocks
-            , decoders = Dict.filter (\block _ -> Set.member block blocks || Set.member (block - 1) blocks) stream.decoders
+            , decoders =
+                Dict.filter
+                    (\block _ -> Set.member block blocks || Set.member (block - 1) blocks)
+                    stream.decoders
         }
 
 

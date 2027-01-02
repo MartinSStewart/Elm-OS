@@ -43,6 +43,19 @@ pub struct ModeInfo {
     pub name: [u8; 32],
 }
 
+impl ModeInfo {
+    /// Refreshes a second: pixels a second (`clock` is in kHz) through the whole scan. 60 if
+    /// the mode doesn't say.
+    pub fn refresh_rate(&self) -> f32 {
+        let scan = self.htotal as f32 * self.vtotal as f32;
+        if self.clock > 0 && scan > 0.0 {
+            self.clock as f32 * 1000.0 / scan
+        } else {
+            60.0
+        }
+    }
+}
+
 pub const MODE_TYPE_PREFERRED: u32 = 1 << 3;
 /// Asked for on the kernel command line (video=CONNECTOR:WxH).
 pub const MODE_TYPE_USERDEF: u32 = 1 << 5;

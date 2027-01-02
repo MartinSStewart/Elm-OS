@@ -260,10 +260,17 @@ computerToMove model =
                     id =
                         "chess_" ++ String.fromInt model.jobCount
                 in
-                ( { model | jobCount = model.jobCount + 1, game = Just { game | thinking = Just { id = JobId id, since = Nothing, found = Nothing } } }
+                ( { model
+                    | jobCount = model.jobCount + 1
+                    , game = Just { game | thinking = Just { id = JobId id, since = Nothing, found = Nothing } }
+                  }
                 , [ Async.run ("async_" ++ id)
                         (Workers.WorkOutChessMove
-                            { level = levelInTime game, seed = game.seed, moves = List.reverse game.moves, wraps = game.position.wraps }
+                            { level = levelInTime game
+                            , seed = game.seed
+                            , moves = List.reverse game.moves
+                            , wraps = game.position.wraps
+                            }
                         )
                   ]
                 )
@@ -316,7 +323,9 @@ answered id move model =
     case Maybe.andThen .thinking model.game of
         Just thinking ->
             if thinking.id == id then
-                { model | game = Maybe.map (\game -> { game | thinking = Just { thinking | found = move } }) model.game }
+                { model
+                    | game = Maybe.map (\game -> { game | thinking = Just { thinking | found = move } }) model.game
+                }
 
             else
                 model
@@ -511,7 +520,9 @@ onBoard now toPress model =
             else
                 case toPress { selected = game.selected, position = game.position, side = game.side } of
                     Chess.Board.Hold selected ->
-                        ( { model | game = Just { game | selected = selected, promoting = Nothing, premove = Nothing } }, [] )
+                        ( { model | game = Just { game | selected = selected, promoting = Nothing, premove = Nothing } }
+                        , []
+                        )
 
                     Chess.Board.AskPromotion promoting ->
                         ( { model | game = Just { game | promoting = Just promoting } }, [] )
@@ -598,7 +609,12 @@ onClick now id model =
                                 (if game.confirmResign then
                                     ended now
                                         { winner = Just (Chess.Rules.other game.side), why = "by resignation" }
-                                        { game | confirmResign = False, selected = Nothing, promoting = Nothing, premove = Nothing }
+                                        { game
+                                            | confirmResign = False
+                                            , selected = Nothing
+                                            , promoting = Nothing
+                                            , premove = Nothing
+                                        }
 
                                  else
                                     { game | confirmResign = True }
@@ -805,7 +821,12 @@ setupView model =
         , numberBox Chess.Types.MinutesBox (minutes model /= Err ())
         , Chess.Board.paragraph Color.dimTextColor "Extra seconds for each move"
         , numberBox Chess.Types.IncrementBox (increment model /= Err ())
-        , Ui.checkbox { id = UiId.Chess (Chess.Types.Computer Chess.Types.ToggleWraps), pad = Ui.padXY 6 3, isChecked = model.wraps } (Ui.text "Wrap around the sides")
+        , Ui.checkbox
+            { id = UiId.Chess (Chess.Types.Computer Chess.Types.ToggleWraps)
+            , pad = Ui.padXY 6 3
+            , isChecked = model.wraps
+            }
+            (Ui.text "Wrap around the sides")
         , Ui.row 6
             [ button Chess.Types.StartGame "Start"
             , button Chess.Types.LeaveGame "Back"

@@ -20,7 +20,10 @@ tests =
             (\_ ->
                 let
                     segments =
-                        [ segment "plain " Nothing, segment "linked" (Just "https://a.example"), segment " after" Nothing ]
+                        [ segment "plain " Nothing
+                        , segment "linked" (Just "https://a.example")
+                        , segment " after" Nothing
+                        ]
                 in
                 ( Sprite.linkAt Sprite.Small segments (Coord.xy 2 5)
                 , Sprite.linkAt Sprite.Small segments (Coord.xy 60 5)
@@ -32,7 +35,9 @@ tests =
             (\_ ->
                 let
                     element =
-                        Ui.customText Sprite.Small [ segment "plain " Nothing, segment "linked" (Just "https://a.example") ]
+                        Ui.customText
+                            Sprite.Small
+                            [ segment "plain " Nothing, segment "linked" (Just "https://a.example") ]
                             |> Ui.links 7
                 in
                 ( Ui.hoverIdOnly Ui.init (Coord.xy 2 5) element |> List.map Tuple.first

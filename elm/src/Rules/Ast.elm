@@ -117,7 +117,10 @@ its definition has, for a top level value or a constructor: with its type variab
 what they are here.
 -}
 type alias Typed =
-    { tipe : () -> Compiler.IR.Canonical.Type String, origin : Origin, scheme : Maybe (Compiler.IR.Canonical.Type String) }
+    { tipe : () -> Compiler.IR.Canonical.Type String
+    , origin : Origin
+    , scheme : Maybe (Compiler.IR.Canonical.Type String)
+    }
 
 
 type Origin
@@ -367,7 +370,13 @@ type AnnotationNode region info
     | TypeVariable String
     | NamedType Layout Reference (List (Annotation region info))
     | RecordType Layout (List (TypeField region info)) (List Compiler.IR.Source.FComment)
-    | ExtensibleRecordType Layout { comments : Comments, name : String } (List (TypeField region info)) (List Compiler.IR.Source.FComment)
+    | ExtensibleRecordType
+        Layout
+        { comments : Comments
+        , name : String
+        }
+        (List (TypeField region info))
+        (List Compiler.IR.Source.FComment)
     | UnitType
     | TupleType Layout (Annotation region info) (Annotation region info) (List (Annotation region info))
 
@@ -409,7 +418,12 @@ operators layout first rest =
             first
 
         _ ->
-            new (Operators layout first (List.map (\( operator, right ) -> { region = (), operator = operator, right = right }) rest))
+            new
+                (Operators
+                    layout
+                    first
+                    (List.map (\( operator, right ) -> { region = (), operator = operator, right = right }) rest)
+                )
 
 
 new : ExprNode () () -> NewExpr
@@ -666,7 +680,9 @@ mapExprNode mapper info node =
         If first elseIfs else_ ->
             If { condition = expr first.condition, then_ = expr first.then_ }
                 (List.map
-                    (\elseIf -> { comments = elseIf.comments, condition = expr elseIf.condition, then_ = expr elseIf.then_ })
+                    (\elseIf ->
+                        { comments = elseIf.comments, condition = expr elseIf.condition, then_ = expr elseIf.then_ }
+                    )
                     elseIfs
                 )
                 (expr else_)
@@ -869,7 +885,10 @@ header module_ =
                         | docs =
                             case written.docs of
                                 Ok (Compiler.IR.Source.Comment (Compiler.Core.Snippet.Snippet { fptr, offset, length })) ->
-                                    Just { region = toRegion exportsRegion, text = String.slice offset (offset + length) fptr }
+                                    Just
+                                        { region = toRegion exportsRegion
+                                        , text = String.slice offset (offset + length) fptr
+                                        }
 
                                 Err _ ->
                                     Nothing
@@ -953,7 +972,9 @@ patternBinds pattern =
                                 [ { name = name, region = data.region, kind = VariableBind } ]
 
                             RecordPattern fields _ ->
-                                List.map (\field -> { name = field.name, region = field.region, kind = FieldBind }) fields
+                                List.map
+                                    (\field -> { name = field.name, region = field.region, kind = FieldBind })
+                                    fields
 
                             AsPattern _ field ->
                                 [ { name = field.name, region = field.region, kind = AsBind } ]
@@ -1011,7 +1032,10 @@ children (Expr data) =
             function :: arguments
 
         If first elseIfs else_ ->
-            first.condition :: first.then_ :: List.concatMap (\elseIf -> [ elseIf.condition, elseIf.then_ ]) elseIfs ++ [ else_ ]
+            first.condition
+                :: first.then_
+                :: List.concatMap (\elseIf -> [ elseIf.condition, elseIf.then_ ]) elseIfs
+                ++ [ else_ ]
 
         Let definitions body ->
             List.filterMap
@@ -1248,7 +1272,10 @@ declarationParts declaration after =
             definitionParts data.definition after
 
         CustomTypeDeclaration data ->
-            List.foldr (\constructor parts -> List.foldr annotationParts parts constructor.arguments) after data.constructors
+            List.foldr
+                (\constructor parts -> List.foldr annotationParts parts constructor.arguments)
+                after
+                data.constructors
 
         AliasDeclaration data ->
             annotationParts data.tipe after

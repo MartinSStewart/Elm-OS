@@ -293,16 +293,23 @@ isViewing guildOrDmId threadRoute viewing =
             guildOrDmId == GuildOrDmId (GuildOrDmId_Dm data.id)
 
         ( Viewing_DmThread data, ViewThread threadId ) ->
-            guildOrDmId == GuildOrDmId (GuildOrDmId_Dm { otherUserId = data.id.otherUserId }) && data.id.threadId == threadId
+            guildOrDmId
+                == GuildOrDmId (GuildOrDmId_Dm { otherUserId = data.id.otherUserId })
+                && data.id.threadId
+                == threadId
 
         ( Viewing_DiscordDm data, NoThread ) ->
-            guildOrDmId == DiscordGuildOrDmId (DiscordGuildOrDmId_Dm { currentUserId = data.id.currentUserId, channelId = data.id.channelId })
+            guildOrDmId
+                == DiscordGuildOrDmId
+                    (DiscordGuildOrDmId_Dm { currentUserId = data.id.currentUserId, channelId = data.id.channelId })
 
         ( Viewing_Channel data, NoThread ) ->
             guildOrDmId == GuildOrDmId (GuildOrDmId_Guild data.id)
 
         ( Viewing_ChannelThread data, ViewThread threadId ) ->
-            (guildOrDmId == GuildOrDmId (GuildOrDmId_Guild { guildId = data.id.guildId, channelId = data.id.channelId }))
+            (guildOrDmId
+                == GuildOrDmId (GuildOrDmId_Guild { guildId = data.id.guildId, channelId = data.id.channelId })
+            )
                 && (data.id.threadId == threadId)
 
         ( Viewing_DiscordChannel data, NoThread ) ->

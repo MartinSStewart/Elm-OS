@@ -277,7 +277,11 @@ entry to the next. Every entry is run, even after one has failed; if any fail,
 the result carries the errors of every failing entry, in key order.
 
 -}
-mapTraverseWithKey : (k -> comparable) -> (k -> a -> RResult i w x b) -> DataMap.Dict comparable k a -> RResult i w x (DataMap.Dict comparable k b)
+mapTraverseWithKey :
+    (k -> comparable)
+    -> (k -> a -> RResult i w x b)
+    -> DataMap.Dict comparable k a
+    -> RResult i w x (DataMap.Dict comparable k b)
 mapTraverseWithKey toComparable f dict =
     collectAll (\( k, a ) -> map (Tuple.pair k) (f k a)) (DataMap.toList dict)
         |> map (List.foldl (\( k, b ) acc -> DataMap.insert toComparable k b acc) DataMap.empty)
@@ -306,7 +310,13 @@ collectAll func xs =
     RResult (\i w -> collectAllHelp func xs i w (Ok []))
 
 
-collectAllHelp : (a -> RResult i w x b) -> List a -> i -> w -> Result (OneOrMore.OneOrMore x) (List b) -> RStep i w x (List b)
+collectAllHelp :
+    (a -> RResult i w x b)
+    -> List a
+    -> i
+    -> w
+    -> Result (OneOrMore.OneOrMore x) (List b)
+    -> RStep i w x (List b)
 collectAllHelp func xs i w acc =
     case xs of
         [] ->

@@ -193,7 +193,10 @@ backScreen (RenderData static _) screenWidth blocks =
             draw name xs ys b =
                 case patch name of
                     Just p ->
-                        List.foldl (\( x, y ) acc -> Video.drawPatch x y p acc) b (List.concatMap (\x -> List.map (\y -> ( x, y )) ys) xs)
+                        List.foldl
+                            (\( x, y ) acc -> Video.drawPatch x y p acc)
+                            b
+                            (List.concatMap (\x -> List.map (\y -> ( x, y )) ys) xs)
 
                     Nothing ->
                         b

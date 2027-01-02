@@ -114,7 +114,11 @@ toCall (Rules.Ast.Expr { node }) =
                                 case function.node of
                                     Rules.Ast.Name { qualifier, name } ->
                                         if qualifier == "Ui" then
-                                            Just { name = name, region = function.region, arguments = arguments ++ [ child ] }
+                                            Just
+                                                { name = name
+                                                , region = function.region
+                                                , arguments = arguments ++ [ child ]
+                                                }
 
                                         else
                                             Nothing
@@ -283,7 +287,10 @@ toPad ((Rules.Ast.Expr { node }) as expr) =
                 Nothing
 
         Rules.Ast.RecordLiteral _ _ _ ->
-            Maybe.map4 (\top bottom left right -> { top = toSide top, bottom = toSide bottom, left = toSide left, right = toSide right })
+            Maybe.map4
+                (\top bottom left right ->
+                    { top = toSide top, bottom = toSide bottom, left = toSide left, right = toSide right }
+                )
                 (fieldOf "top" expr)
                 (fieldOf "bottom" expr)
                 (fieldOf "left" expr)
@@ -384,7 +391,10 @@ fromSide side =
     case side of
         Number number ->
             if number < 0 then
-                Rules.Ast.new (Rules.Ast.Negate (Rules.Ast.new (Rules.Ast.IntLiteral (negate number) (String.fromInt (negate number)))))
+                Rules.Ast.new
+                    (Rules.Ast.Negate
+                        (Rules.Ast.new (Rules.Ast.IntLiteral (negate number) (String.fromInt (negate number))))
+                    )
 
             else
                 Rules.Ast.new (Rules.Ast.IntLiteral number (String.fromInt number))

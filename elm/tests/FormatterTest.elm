@@ -13,7 +13,8 @@ suite =
     Test.describe "Formatter and formatting in the editor"
         [ Test.test "formats a module as elm-format does"
             (\_ ->
-                Formatter.format "module A exposing (b,a)\nimport X\na = [1,2] -- note\nb x = case x of\n  Just y -> y\n  Nothing -> 0"
+                Formatter.format
+                    "module A exposing (b,a)\nimport X\na = [1,2] -- note\nb x = case x of\n  Just y -> y\n  Nothing -> 0"
                     |> Expect.equal
                         (Just
                             (String.join "\n"
@@ -47,7 +48,9 @@ suite =
                 let
                     text : String
                     text =
-                        "module A exposing (a)\n\n\na : String\na =\n    \"\"\"" ++ String.repeat 2000 "one 'two' \"three\" \"\"four\n" ++ "\"\"\"\n"
+                        "module A exposing (a)\n\n\na : String\na =\n    \"\"\""
+                            ++ String.repeat 2000 "one 'two' \"three\" \"\"four\n"
+                            ++ "\"\"\"\n"
                 in
                 Formatter.format text |> Expect.equal (Just text)
             )

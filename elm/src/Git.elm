@@ -61,6 +61,7 @@ import Git.CommitHash
 import Git.Diff
 import Git.Graph
 import Git.Types
+import GithubApiKey exposing (GithubApiKey)
 import Json.Decode
 import Json.Encode
 import Keyboard
@@ -355,13 +356,13 @@ select request sha model =
                 fetchDetail request.token sha { model | selected = Just sha }
 
 
-{-| What a refresh needs: branches besides the usual four, and a GitHub token ("" if
-none). Without one GitHub allows only 60 requests an hour per IP address, and each refresh
+{-| What a refresh needs: branches besides the usual four, and a GitHub token (if one is
+saved). Without one GitHub allows only 60 requests an hour per IP address, and each refresh
 makes one request per branch; with one, 5000.
 -}
 type alias Request =
     { branches : List String
-    , token : String
+    , token : Maybe GithubApiKey
 
     -- The commit the uncommitted changes are on top of, and the modules changed.
     , base : Git.CommitHash.CommitHash
@@ -388,7 +389,7 @@ refresh request model =
     refreshWith request.branches request.token model
 
 
-refreshWith : List String -> String -> Git.Types.Model -> ( Git.Types.Model, List Effect )
+refreshWith : List String -> Maybe GithubApiKey -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 refreshWith branches token model =
     let
         allBranches : List String
@@ -421,7 +422,7 @@ refreshWith branches token model =
 {-| Asks for the newest `count` commits of a branch, or the commit with that hash and those
 before it.
 -}
-commitsRequest : String -> String -> Int -> String -> Effect
+commitsRequest : Maybe GithubApiKey -> String -> Int -> String -> Effect
 commitsRequest token id count start =
     Effect.Http
         { id = id
@@ -472,7 +473,7 @@ missingParents commits =
 {-| Asks GitHub for the commits before the oldest known ones, for up to three of the lines
 that stop.
 -}
-loadOlder : String -> Git.Types.Model -> ( Git.Types.Model, List Effect )
+loadOlder : Maybe GithubApiKey -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 loadOlder token model =
     if List.isEmpty model.waiting then
         let
@@ -490,21 +491,24 @@ loadOlder token model =
             , waiting = List.indexedMap (\i _ -> ( i, olderCommits )) starts
             , error = Nothing
           }
-        , List.indexedMap (\i start -> commitsRequest token (requestId generation i) perOlderRequest (Git.CommitHash.toString start)) starts
+        , List.indexedMap
+            (\i start -> commitsRequest token (requestId generation i) perOlderRequest (Git.CommitHash.toString start))
+            starts
         )
 
     else
         ( model, [] )
 
 
-githubHeaders : String -> List ( String, String )
+githubHeaders : Maybe GithubApiKey -> List ( String, String )
 githubHeaders token =
     ( "Accept", "application/vnd.github+json" )
-        :: (if token == "" then
-                []
+        :: (case token of
+                Nothing ->
+                    []
 
-            else
-                [ ( "Authorization", "Bearer " ++ token ) ]
+                Just key ->
+                    [ ( "Authorization", "Bearer " ++ GithubApiKey.toString key ) ]
            )
 
 
@@ -515,7 +519,7 @@ detailRequestId sha =
     "gitdetail_" ++ Git.CommitHash.toString sha
 
 
-fetchDetail : String -> Git.CommitHash.CommitHash -> Git.Types.Model -> ( Git.Types.Model, List Effect )
+fetchDetail : Maybe GithubApiKey -> Git.CommitHash.CommitHash -> Git.Types.Model -> ( Git.Types.Model, List Effect )
 fetchDetail token sha model =
     ( { model | details = SeqDict.insert sha Git.Types.DetailLoading model.details }
     , [ Effect.Http
@@ -533,7 +537,11 @@ fetchDetail token sha model =
 
 {-| GitHub's answer for what commit `sha` changed.
 -}
-gotDetail : Git.CommitHash.CommitHash -> Result Effect.HttpError Effect.HttpResponse -> Git.Types.Model -> Git.Types.Model
+gotDetail :
+    Git.CommitHash.CommitHash
+    -> Result Effect.HttpError Effect.HttpResponse
+    -> Git.Types.Model
+    -> Git.Types.Model
 gotDetail sha result model =
     { model
         | details =
@@ -683,7 +691,12 @@ checkoutFileRequestId generation i =
 
 {-| Asks GitHub for the list of commit `sha`'s files, to fetch its modules.
 -}
-startCheckout : String -> Maybe Code.StashId.StashId -> Git.CommitHash.CommitHash -> Git.Types.Model -> ( Git.Types.Model, List Effect )
+startCheckout :
+    Maybe GithubApiKey
+    -> Maybe Code.StashId.StashId
+    -> Git.CommitHash.CommitHash
+    -> Git.Types.Model
+    -> ( Git.Types.Model, List Effect )
 startCheckout token forStash sha model =
     let
         generation : Int
@@ -693,12 +706,24 @@ startCheckout token forStash sha model =
     ( { model
         | checkout =
             Just
-                { sha = sha, generation = generation, todo = [], waiting = [], files = SeqDict.empty, error = Nothing, forStash = forStash }
+                { sha = sha
+                , generation = generation
+                , todo = []
+                , waiting = []
+                , files = SeqDict.empty
+                , error = Nothing
+                , forStash = forStash
+                }
       }
     , [ Effect.Http
             { id = checkoutTreeRequestId generation
             , method = "GET"
-            , url = "https://api.github.com/repos/" ++ repository ++ "/git/trees/" ++ Git.CommitHash.toString sha ++ "?recursive=1"
+            , url =
+                "https://api.github.com/repos/"
+                    ++ repository
+                    ++ "/git/trees/"
+                    ++ Git.CommitHash.toString sha
+                    ++ "?recursive=1"
             , headers = githubHeaders token
             , body = Effect.noBody
             , timeoutMs = Just (Duration.seconds 30)
@@ -710,7 +735,11 @@ startCheckout token forStash sha model =
 
 {-| GitHub's list of the commit's files: its modules are asked for, a few at a time.
 -}
-gotCheckoutTree : Int -> Result Effect.HttpError Effect.HttpResponse -> Git.Types.Model -> ( Git.Types.Model, List Effect )
+gotCheckoutTree :
+    Int
+    -> Result Effect.HttpError Effect.HttpResponse
+    -> Git.Types.Model
+    -> ( Git.Types.Model, List Effect )
 gotCheckoutTree generation result model =
     case model.checkout of
         Just checkout ->
@@ -722,7 +751,13 @@ gotCheckoutTree generation result model =
                     answerWith
                         (Json.Decode.field
                             "tree"
-                            (Json.Decode.list (Json.Decode.map2 Tuple.pair (Json.Decode.field "path" Json.Decode.string) (Json.Decode.field "type" Json.Decode.string)))
+                            (Json.Decode.list
+                                (Json.Decode.map2
+                                    Tuple.pair
+                                    (Json.Decode.field "path" Json.Decode.string)
+                                    (Json.Decode.field "type" Json.Decode.string)
+                                )
+                            )
                         )
                         result
                 of
@@ -785,7 +820,13 @@ askFiles checkout model =
             Effect.Http
                 { id = checkoutFileRequestId checkout.generation i
                 , method = "GET"
-                , url = "https://raw.githubusercontent.com/" ++ repository ++ "/" ++ Git.CommitHash.toString checkout.sha ++ "/elm/src/" ++ path
+                , url =
+                    "https://raw.githubusercontent.com/"
+                        ++ repository
+                        ++ "/"
+                        ++ Git.CommitHash.toString checkout.sha
+                        ++ "/elm/src/"
+                        ++ path
                 , headers = []
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)
@@ -798,7 +839,12 @@ askFiles checkout model =
 
 {-| The file server's answer for file `i` of the commit being fetched.
 -}
-gotCheckoutFile : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> Git.Types.Model -> ( Git.Types.Model, List Effect )
+gotCheckoutFile :
+    Int
+    -> Int
+    -> Result Effect.HttpError Effect.HttpResponse
+    -> Git.Types.Model
+    -> ( Git.Types.Model, List Effect )
 gotCheckoutFile generation i result model =
     case model.checkout of
         Just checkout ->
@@ -847,7 +893,9 @@ gotCheckoutFile generation i result model =
 {-| A commit's modules, once all have come: its hash, and each module's path under
 elm/src and its text.
 -}
-checkedOut : Git.Types.Model -> Maybe { sha : Git.CommitHash.CommitHash, files : SeqDict String String, forStash : Maybe Code.StashId.StashId }
+checkedOut :
+    Git.Types.Model
+    -> Maybe { sha : Git.CommitHash.CommitHash, files : SeqDict String String, forStash : Maybe Code.StashId.StashId }
 checkedOut model =
     case model.checkout of
         Just checkout ->
@@ -941,7 +989,7 @@ answerWith decoder result =
 
             else if response.status == 403 || response.status == 429 then
                 Err
-                    "GitHub's limit on requests was reached (60 an hour without a token, 5000 with one). Type a GitHub token in the Code app's commit view, or try again in up to an hour."
+                    "GitHub's limit on requests was reached (60 an hour without a token, 5000 with one). Save a GitHub token in the Code app's options, or try again in up to an hour."
 
             else
                 Err ("GitHub said " ++ String.fromInt response.status)
@@ -1069,7 +1117,10 @@ relativeTime now then_ =
 {-| The hashes of a commit and everything before it, among the commits known. A history that takes more
 than `maxSteps` to walk is cut short: its oldest commits are left out.
 -}
-ancestors : SeqDict Git.CommitHash.CommitHash Git.Types.Commit -> Git.CommitHash.CommitHash -> SeqSet Git.CommitHash.CommitHash
+ancestors :
+    SeqDict Git.CommitHash.CommitHash Git.Types.Commit
+    -> Git.CommitHash.CommitHash
+    -> SeqSet Git.CommitHash.CommitHash
 ancestors commits start =
     collect maxSteps commits [ start ] SeqSet.empty
 
@@ -1081,7 +1132,12 @@ maxSteps =
     100000
 
 
-collect : Int -> SeqDict Git.CommitHash.CommitHash Git.Types.Commit -> List Git.CommitHash.CommitHash -> SeqSet Git.CommitHash.CommitHash -> SeqSet Git.CommitHash.CommitHash
+collect :
+    Int
+    -> SeqDict Git.CommitHash.CommitHash Git.Types.Commit
+    -> List Git.CommitHash.CommitHash
+    -> SeqSet Git.CommitHash.CommitHash
+    -> SeqSet Git.CommitHash.CommitHash
 collect stepsLeft commits todo seen =
     case todo of
         [] ->
@@ -1107,7 +1163,11 @@ collect stepsLeft commits todo seen =
 known commits before some commit), is before that commit too: one of them has a parent that
 isn't known, and isn't older than `sha`.
 -}
-mayBeBefore : SeqDict Git.CommitHash.CommitHash Git.Types.Commit -> SeqSet Git.CommitHash.CommitHash -> Git.CommitHash.CommitHash -> Bool
+mayBeBefore :
+    SeqDict Git.CommitHash.CommitHash Git.Types.Commit
+    -> SeqSet Git.CommitHash.CommitHash
+    -> Git.CommitHash.CommitHash
+    -> Bool
 mayBeBefore commits found sha =
     let
         time : Int
@@ -1119,7 +1179,9 @@ mayBeBefore commits found sha =
             unsure
                 || (case SeqDict.get known commits of
                         Just commit ->
-                            commit.time >= time && List.any (\parent -> not (SeqDict.member parent commits)) commit.parents
+                            commit.time
+                                >= time
+                                && List.any (\parent -> not (SeqDict.member parent commits)) commit.parents
 
                         Nothing ->
                             False
@@ -1499,7 +1561,10 @@ graph context model target =
             ++ (if List.isEmpty model.waiting && not (List.isEmpty (missingParents model.commits)) then
                     [ \_ ->
                         Ui.el { pad = Ui.padXY 4 6, style = Ui.NoBorderOrFill }
-                            (Ui.button { id = UiId.Git Git.Types.OlderButton, pad = small } (Ui.text "Load older commits"))
+                            (Ui.button
+                                { id = UiId.Git Git.Types.OlderButton, pad = small }
+                                (Ui.text "Load older commits")
+                            )
                     ]
 
                 else
@@ -1682,7 +1747,11 @@ messageCell commit target =
 
             else
                 -- One line can't show more than the first few hundred characters.
-                Sprite.ellipsis Sprite.Small App.sans (Units.ui left) (String.left 300 commit.description |> String.words |> String.join " ")
+                Sprite.ellipsis
+                    Sprite.Small
+                    App.sans
+                    (Units.ui left)
+                    (String.left 300 commit.description |> String.words |> String.join " ")
     in
     Ui.customText
         Sprite.Small
@@ -1778,7 +1847,11 @@ testFact : Git.Types.Model -> Json.Encode.Value
 testFact model =
     Json.Encode.object
         [ ( "commits", Json.Encode.int (SeqDict.size model.commits) )
-        , ( "heads", Json.Encode.list (\head -> Json.Encode.string (head.name ++ " " ++ Git.CommitHash.toString head.sha)) model.heads )
+        , ( "heads"
+          , Json.Encode.list
+                (\head -> Json.Encode.string (head.name ++ " " ++ Git.CommitHash.toString head.sha))
+                model.heads
+          )
         , ( "loading", Json.Encode.bool (not (List.isEmpty model.waiting)) )
         , ( "error", Json.Encode.string (Maybe.withDefault "" model.error) )
         ]
@@ -1839,7 +1912,19 @@ detailView context bases commits details sha target =
                         (SeqDict.toList stash.saved)
                     ++ List.concatMap
                         (\name ->
-                            DiffView.file name "removed" (String.join "\n" (Git.Diff.diff (SeqDict.get name stash.base |> Maybe.map Code.Module.text |> Maybe.withDefault "") ""))
+                            DiffView.file
+                                name
+                                "removed"
+                                (String.join
+                                    "\n"
+                                    (Git.Diff.diff
+                                        (SeqDict.get name stash.base
+                                            |> Maybe.map Code.Module.text
+                                            |> Maybe.withDefault ""
+                                        )
+                                        ""
+                                    )
+                                )
                         )
                         stash.removed
 
@@ -1929,7 +2014,11 @@ detailRows context bases commits details sha =
 
 {-| A commit's whole message, who made it and when, and how much it changes.
 -}
-commitHeading : Maybe Time.Posix -> Git.Types.Commit -> List Git.Types.FileChange -> List (Ui.TargetSize -> Ui.Element UiId)
+commitHeading :
+    Maybe Time.Posix
+    -> Git.Types.Commit
+    -> List Git.Types.FileChange
+    -> List (Ui.TargetSize -> Ui.Element UiId)
 commitHeading now commit files =
     let
         ( added, removed ) =
@@ -1950,7 +2039,13 @@ commitHeading now commit files =
     in
     Ui.customText2
         Sprite.Small
-        [ { text = commit.subject, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+        [ { text = commit.subject
+          , color = Color.textColor
+          , font = Sprite.Sans Sprite.Bold
+          , decorations = []
+          , link = Nothing
+          }
+        ]
         :: Ui.customText2
             Sprite.Small
             (DiffView.plain Color.dimTextColor

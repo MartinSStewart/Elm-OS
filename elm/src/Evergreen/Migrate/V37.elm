@@ -38,7 +38,9 @@ model old =
 migrate_Main_Model : Evergreen.V36.Main.Model -> Evergreen.V37.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Main_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Main_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -103,7 +105,9 @@ migrate_Main_Model old =
     }
 
 
-migrate_DebugInfo_Types_RendererInfo : Evergreen.V29.DebugInfo.Types.RendererInfo -> Evergreen.V37.DebugInfo.Types.RendererInfo
+migrate_DebugInfo_Types_RendererInfo :
+    Evergreen.V29.DebugInfo.Types.RendererInfo
+    -> Evergreen.V37.DebugInfo.Types.RendererInfo
 migrate_DebugInfo_Types_RendererInfo old =
     { gpu = old.gpu
     , name = old.name
@@ -111,7 +115,9 @@ migrate_DebugInfo_Types_RendererInfo old =
     }
 
 
-migrate_DebugInfo_Types_SystemStats : Evergreen.V29.DebugInfo.Types.SystemStats -> Evergreen.V37.DebugInfo.Types.SystemStats
+migrate_DebugInfo_Types_SystemStats :
+    Evergreen.V29.DebugInfo.Types.SystemStats
+    -> Evergreen.V37.DebugInfo.Types.SystemStats
 migrate_DebugInfo_Types_SystemStats old =
     { cores = old.cores
     , cpu = old.cpu
@@ -238,8 +244,12 @@ migrate_Ui_LazyCache old =
 migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V32.Ui.Model old_id -> Evergreen.V32.Ui.Model new_id
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
-    , uiState = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList old.uiState))
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , uiState =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList old.uiState))
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 

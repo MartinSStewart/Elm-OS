@@ -9,7 +9,10 @@ import Test exposing (Test)
 suite : Test
 suite =
     Test.describe "Ipv4"
-        [ Test.fuzz fuzzIpv4Strings "Round trip" (\text -> Network.Ipv4.fromString text |> Result.map Network.Ipv4.toString |> Expect.equal (Ok text))
+        [ Test.fuzz
+            fuzzIpv4Strings
+            "Round trip"
+            (\text -> Network.Ipv4.fromString text |> Result.map Network.Ipv4.toString |> Expect.equal (Ok text))
         ]
 
 

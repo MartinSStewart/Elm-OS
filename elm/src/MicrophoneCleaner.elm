@@ -86,7 +86,10 @@ clean heard cleaner =
 
         atTheTime : FlatArray Float
         atTheTime =
-            playedFrom (microphone.time + leadMs) ((next.time - microphone.time) / toFloat EchoCanceller.pieceLength) withPlayed
+            playedFrom
+                (microphone.time + leadMs)
+                ((next.time - microphone.time) / toFloat EchoCanceller.pieceLength)
+                withPlayed
 
         at48kHz : FlatArray Float
         at48kHz =
@@ -94,7 +97,10 @@ clean heard cleaner =
 
         ( cleaned, canceller ) =
             EchoCanceller.clean
-                { heard = FlatArray.initialize EchoCanceller.pieceLength (\i -> FlatArray.get i at48kHz |> Maybe.withDefault 0)
+                { heard =
+                    FlatArray.initialize
+                        EchoCanceller.pieceLength
+                        (\i -> FlatArray.get i at48kHz |> Maybe.withDefault 0)
                 , played = atTheTime
                 }
                 (if microphone.updates == 1 then
@@ -105,7 +111,10 @@ clean heard cleaner =
                     cleaner.canceller
                 )
     in
-    ( FlatArray.foldr (\sample after -> Bytes.Encode.signedInt16 Bytes.LE (round (32767 * clamp -1 1 sample)) :: after) [] cleaned
+    ( FlatArray.foldr
+        (\sample after -> Bytes.Encode.signedInt16 Bytes.LE (round (32767 * clamp -1 1 sample)) :: after)
+        []
+        cleaned
         |> Bytes.Encode.sequence
         |> Bytes.Encode.encode
     , { canceller = canceller
@@ -271,6 +280,10 @@ playedFrom time stepMs cleaner =
 forget : Float -> MicrophoneCleaner -> FlatArray Float
 forget time cleaner =
     FlatArray.slice
-        (floor (placeAt time cleaner) - 100 |> max (FlatArray.length cleaner.played - cleaner.speakers.sampleRate) |> max 0)
+        (floor (placeAt time cleaner)
+            - 100
+            |> max (FlatArray.length cleaner.played - cleaner.speakers.sampleRate)
+            |> max 0
+        )
         (FlatArray.length cleaner.played)
         cleaner.played

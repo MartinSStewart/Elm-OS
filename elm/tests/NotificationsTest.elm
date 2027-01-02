@@ -19,7 +19,15 @@ run messages =
         (\message model -> Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) model |> Tuple.first)
         Main.persistConfig.init
         (HostMessage.Displays
-            [ { id = 0, name = "eDP-1", position = Coord.origin, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+            [ { id = 0
+              , name = "eDP-1"
+              , position = Coord.origin
+              , size = Coord.xy 1920 1080
+              , sizeMm = ( 0, 0 )
+              , refreshHz = 60
+              , chosenScale = Nothing
+              }
+            ]
             :: messages
         )
 
@@ -42,7 +50,15 @@ systemInfo build =
 displaysAgain : HostMessage.ToElm
 displaysAgain =
     HostMessage.Displays
-        [ { id = 0, name = "eDP-1", position = Coord.origin, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+        [ { id = 0
+          , name = "eDP-1"
+          , position = Coord.origin
+          , size = Coord.xy 1920 1080
+          , sizeMm = ( 0, 0 )
+          , refreshHz = 60
+          , chosenScale = Nothing
+          }
+        ]
 
 
 suite : Test
@@ -59,7 +75,11 @@ suite =
                 let
                     frames : List HostMessage.ToElm
                     frames =
-                        List.range 0 8 |> List.map (\second -> HostMessage.Frame (toFloat second * 1000) (Time.millisToPosix (second * 1000)))
+                        List.range 0 8
+                            |> List.map
+                                (\second ->
+                                    HostMessage.Frame (toFloat second * 1000) (Time.millisToPosix (second * 1000))
+                                )
 
                     switched : List HostMessage.ToElm
                     switched =

@@ -20,7 +20,11 @@ suite : Test
 suite =
     Test.describe "AudioFile"
         [ Test.test "an MP3 file's length leaves out the silence its encoder put around it"
-            (\_ -> tone () |> Result.map (\file -> Duration.inMilliseconds (AudioFile.duration file)) |> Expect.equal (Ok 1000))
+            (\_ ->
+                tone ()
+                    |> Result.map (\file -> Duration.inMilliseconds (AudioFile.duration file))
+                    |> Expect.equal (Ok 1000)
+            )
         , Test.test "it plays with the samples ffmpeg decodes it to"
             (\_ ->
                 Result.map (\file -> play 0 8000 file |> pick [ 0, 1, 10, 1000, 4001, 7990 ]) (tone ())
@@ -29,7 +33,8 @@ suite =
         , Test.test "started from the middle, it has the same samples as when it got there from the start"
             (\_ ->
                 Result.map (play 500 100) (tone ())
-                    |> Expect.equal (Result.map (\file -> play 0 8000 file |> List.drop 4000 |> List.take 100) (tone ()))
+                    |> Expect.equal
+                        (Result.map (\file -> play 0 8000 file |> List.drop 4000 |> List.take 100) (tone ()))
             )
         , Test.test "after its end it is silent"
             (\_ -> Result.map (play 1000 100) (tone ()) |> Expect.equal (Ok (List.repeat 100 0)))
@@ -41,7 +46,8 @@ suite =
             )
         , Test.test "text isn't an MP3 file"
             (\_ ->
-                AudioFile.fromBytes (LargeData.set (Bytes.Encode.encode (Bytes.Encode.string (String.repeat 500 "Not a song. "))))
+                AudioFile.fromBytes
+                    (LargeData.set (Bytes.Encode.encode (Bytes.Encode.string (String.repeat 500 "Not a song. "))))
                     |> Result.map AudioFile.duration
                     |> Expect.err
             )
@@ -60,7 +66,8 @@ suite =
         , Test.test "an Ogg file with two channels and blocks of both sizes does too"
             (\_ ->
                 AudioFile.fromBytes (LargeData.set SoundOgg.clicks)
-                    |> Result.map (\file -> playAt 44100 0 13230 file |> pick [ 0, 1, 100, 5513, 5530, 5600, 9000, 11050, 13000 ])
+                    |> Result.map
+                        (\file -> playAt 44100 0 13230 file |> pick [ 0, 1, 100, 5513, 5530, 5600, 9000, 11050, 13000 ])
                     |> expectNear [ 4930, -6856, -3970, 21277, 5714, 841, 6624, -2129, 8135 ]
             )
         , Test.test "an Ogg file started from the middle has the same samples as when it got there from the start"
@@ -71,7 +78,8 @@ suite =
                         AudioFile.fromBytes (LargeData.set SoundOgg.clicks)
                 in
                 Result.map (playAt 44100 200 100) clicks
-                    |> Expect.equal (Result.map (\file -> playAt 44100 0 13230 file |> List.drop 8820 |> List.take 100) clicks)
+                    |> Expect.equal
+                        (Result.map (\file -> playAt 44100 0 13230 file |> List.drop 8820 |> List.take 100) clicks)
             )
         , Test.test "an Ogg file cut short plays up to there"
             (\_ ->
@@ -143,7 +151,11 @@ expectNear : List Int -> Result String (List Int) -> Expect.Expectation
 expectNear expected result =
     case result of
         Ok samples ->
-            if List.length samples == List.length expected && List.all (\difference -> abs difference <= 1) (List.map2 (-) samples expected) then
+            if
+                List.length samples
+                    == List.length expected
+                    && List.all (\difference -> abs difference <= 1) (List.map2 (-) samples expected)
+            then
                 Expect.pass
 
             else

@@ -215,7 +215,10 @@ setupLevel wad data params bodyque old =
                                 |> List.foldl
                                     (\i ( w, q ) ->
                                         if inGame i w then
-                                            deathMatchSpawnPlayer env i ( q, World.updatePlayer i (\p -> { p | mo = Nothing }) w )
+                                            deathMatchSpawnPlayer
+                                                env
+                                                i
+                                                ( q, World.updatePlayer i (\p -> { p | mo = Nothing }) w )
                                                 |> swap
 
                                         else

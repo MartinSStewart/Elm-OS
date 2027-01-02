@@ -126,8 +126,19 @@ decodeTracks album =
     Json.Decode.field "files" (Json.Decode.list decodeFile)
         |> Json.Decode.map
             (\files ->
-                List.filter (\file -> List.any (\ending -> String.endsWith ending (String.toLower file.name)) [ ".mp3", ".ogg" ]) files
-                    |> List.foldl (\file songs -> Dict.update (songKey file.name) (\others -> Just (file :: Maybe.withDefault [] others)) songs) Dict.empty
+                List.filter
+                    (\file ->
+                        List.any (\ending -> String.endsWith ending (String.toLower file.name)) [ ".mp3", ".ogg" ]
+                    )
+                    files
+                    |> List.foldl
+                        (\file songs ->
+                            Dict.update
+                                (songKey file.name)
+                                (\others -> Just (file :: Maybe.withDefault [] others))
+                                songs
+                        )
+                        Dict.empty
                     |> Dict.values
                     |> List.filterMap
                         (\versions ->
@@ -245,7 +256,9 @@ encodePercent string =
                 Bytes.Decode.succeed (Bytes.Decode.Done encoded)
 
             else
-                Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, encoded ++ encodeByte byte )) Bytes.Decode.unsignedInt8
+                Bytes.Decode.map
+                    (\byte -> Bytes.Decode.Loop ( left - 1, encoded ++ encodeByte byte ))
+                    Bytes.Decode.unsignedInt8
     in
     Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, "" ) step) bytes
         |> Maybe.withDefault ""

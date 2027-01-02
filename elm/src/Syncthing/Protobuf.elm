@@ -47,7 +47,9 @@ decode bytes =
     Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, [] ) decodeField) bytes
 
 
-decodeField : ( Int, List ( Int, Value ) ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List ( Int, Value ) ) (List ( Int, Value )))
+decodeField :
+    ( Int, List ( Int, Value ) )
+    -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List ( Int, Value ) ) (List ( Int, Value )))
 decodeField ( left, fields ) =
     if left == 0 then
         Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse fields))
@@ -70,10 +72,16 @@ decodeField ( left, fields ) =
                     in
                     case modBy 8 tag of
                         0 ->
-                            Bytes.Decode.map (\( width, value ) -> Bytes.Decode.Loop ( left - tagWidth - width, ( field, Number value ) :: fields )) varint
+                            Bytes.Decode.map
+                                (\( width, value ) ->
+                                    Bytes.Decode.Loop ( left - tagWidth - width, ( field, Number value ) :: fields )
+                                )
+                                varint
 
                         1 ->
-                            Bytes.Decode.map (\_ -> Bytes.Decode.Loop ( left - tagWidth - 8, fields )) (Bytes.Decode.bytes 8)
+                            Bytes.Decode.map
+                                (\_ -> Bytes.Decode.Loop ( left - tagWidth - 8, fields ))
+                                (Bytes.Decode.bytes 8)
 
                         2 ->
                             varint
@@ -89,12 +97,19 @@ decodeField ( left, fields ) =
 
                                         else
                                             Bytes.Decode.map
-                                                (\data -> Bytes.Decode.Loop ( left - tagWidth - width - length, ( field, Data data ) :: fields ))
+                                                (\data ->
+                                                    Bytes.Decode.Loop
+                                                        ( left - tagWidth - width - length
+                                                        , ( field, Data data ) :: fields
+                                                        )
+                                                )
                                                 (Bytes.Decode.bytes length)
                                     )
 
                         5 ->
-                            Bytes.Decode.map (\_ -> Bytes.Decode.Loop ( left - tagWidth - 4, fields )) (Bytes.Decode.bytes 4)
+                            Bytes.Decode.map
+                                (\_ -> Bytes.Decode.Loop ( left - tagWidth - 4, fields ))
+                                (Bytes.Decode.bytes 4)
 
                         _ ->
                             Bytes.Decode.fail
@@ -230,7 +245,8 @@ varintBytes stepsLeft ( high, low ) =
 
     else
         -- The 7 lowest bits, and the rest moved down.
-        Bytes.Encode.unsignedInt8 (128 + modBy 128 low) :: varintBytes (stepsLeft - 1) ( high // 128, low // 128 + modBy 128 high * 2097152 )
+        Bytes.Encode.unsignedInt8 (128 + modBy 128 low)
+            :: varintBytes (stepsLeft - 1) ( high // 128, low // 128 + modBy 128 high * 2097152 )
 
 
 long : Int -> Long -> Bytes.Encode.Encoder
@@ -247,7 +263,8 @@ int field value =
 
 bytesField : Int -> Bytes -> Bytes.Encode.Encoder
 bytesField field data =
-    Bytes.Encode.sequence [ encodeVarint ( 0, field * 8 + 2 ), encodeVarint ( 0, Bytes.width data ), Bytes.Encode.bytes data ]
+    Bytes.Encode.sequence
+        [ encodeVarint ( 0, field * 8 + 2 ), encodeVarint ( 0, Bytes.width data ), Bytes.Encode.bytes data ]
 
 
 string : Int -> String -> Bytes.Encode.Encoder

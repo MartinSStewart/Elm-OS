@@ -55,6 +55,7 @@
 //! (ToElm::Storage) when that runs low, and when nothing is being written: Elm shows
 //! both at the top of the System info app.
 
+use common::disk::{disk_space, DiskSpace};
 use common::msglog::{self, MsgLog};
 use common::pieces::Pieces;
 use protocol::{SnapshotPiece, ToElm};
@@ -283,7 +284,7 @@ fn watch_storage() {
     let mut low = false;
     let mut sent: Option<(bool, u64, Option<String>)> = None;
     loop {
-        if let Some((free, total)) = free_space(Path::new(MOUNT_POINT)) {
+        if let Some(DiskSpace { free, total, .. }) = disk_space(Path::new(MOUNT_POINT)) {
             let was_low = low;
             low = storage_low(free, total, low);
             let free_mib = free >> 20;
@@ -308,17 +309,12 @@ fn storage_low(free: u64, total: u64, was_low: bool) -> bool {
     total > 0 && free < total / if was_low { 8 } else { 10 }
 }
 
-/// The bytes free (for a program that isn't root) and in all on the file system at `path`.
-fn free_space(path: &Path) -> Option<(u64, u64)> {
-    let c = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
-    // SAFETY: a zeroed statvfs is a valid out parameter, and `c` is a C string.
-    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: as above.
-    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+/// How full the data disk is, for the System info app; None without one.
+pub fn disk_usage() -> Option<protocol::Usage> {
+    if !is_mounted() {
         return None;
     }
-    let block = st.f_frsize as u64;
-    Some((st.f_bavail as u64 * block, st.f_blocks as u64 * block))
+    disk_space(Path::new(MOUNT_POINT)).map(DiskSpace::usage)
 }
 
 /// Logs a message for the Elm program (its bytes, ToElm::to_bytes) before it is sent,

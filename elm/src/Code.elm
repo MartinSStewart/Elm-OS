@@ -1,6 +1,7 @@
 module Code exposing
     ( Model
     , OutMsg(..)
+    , Suggestions
     , VersionHere(..)
     , actionsKey
     , afterEvent
@@ -24,7 +25,6 @@ module Code exposing
     , editRunning
     , filesOf
     , firstDifferentLine
-    , githubToken
     , goToLine
     , goToUsage
     , headDrawings
@@ -64,6 +64,7 @@ module Code exposing
     , syncDeclarations
     , syncSearch
     , testFact
+    , tokenText
     , typeCheckAnswer
     , typeCheckFrame
     , uncommittedChanges
@@ -137,6 +138,7 @@ import Formatter
 import Generated.PackageInterfaces
 import Git.CommitHash
 import Git.Diff
+import GithubApiKey exposing (GithubApiKey)
 import Json.Encode
 import Keyboard
 import LargeData exposing (LargeData)
@@ -186,9 +188,14 @@ type alias Model =
     -- The last build's errors show instead of the text.
     , showErrors : Bool
 
-    -- What a commit would hold, the token, the message and Push show instead of the text.
+    -- What a commit would hold, the message and Push show instead of the text.
     , committing : Bool
     , git : Code.Types.Git
+
+    -- What commits are pushed with and the Git app reads commits with, as saved in the
+    -- options, and whether the options show instead of the text.
+    , githubApiKey : Maybe GithubApiKey
+    , showOptions : Bool
 
     -- The box for a new app's name shows instead of the text, and why the last name typed
     -- couldn't be used, if it couldn't.
@@ -227,8 +234,8 @@ type alias Model =
     -- The Alt+Enter menu, by the cursor.
     , actions : Maybe Code.Types.Actions
 
-    -- Which of the autocomplete's suggestions Tab takes (from 0), moved by Ctrl+Up and Down.
-    , suggestion : Int
+    -- The autocomplete.
+    , suggesting : Suggestions
 
     -- What there is to undo in the modules that aren't open, by name, and the changes to
     -- several modules that are steps of those histories, by id. Going to other code forgets both.
@@ -237,6 +244,30 @@ type alias Model =
 
     -- Undoing this change would lose others, as the message by the cursor says: Ctrl+Z again does it.
     , confirmUndo : Maybe Int
+    }
+
+
+{-| The autocomplete only shows once a character is typed: a click or moving the cursor
+hides it.
+-}
+type Suggestions
+    = NoSuggestions
+    | -- A character is being typed: once it is in the text, what could follow it is worked
+      -- out.
+      TypingCharacter
+    | Listed SuggestionList
+
+
+{-| What could be typed at the cursor, for the module with this name, its text at this
+`revision` and the cursor at this place, and which of `items` Tab takes (from 0), moved by
+Ctrl+Up and Down.
+-}
+type alias SuggestionList =
+    { module_ : String
+    , revision : Int
+    , cursor : Int
+    , items : List Code.Suggest.Item
+    , picked : Int
     }
 
 
@@ -254,6 +285,8 @@ init =
     , showErrors = False
     , committing = False
     , git = Code.GitHub.init
+    , githubApiKey = Nothing
+    , showOptions = False
     , newApp = Nothing
     , finding = False
     , findOptions = { matchCase = False, wholeWord = False }
@@ -266,7 +299,7 @@ init =
     , lastKey = Nothing
     , usages = Nothing
     , actions = Nothing
-    , suggestion = 0
+    , suggesting = NoSuggestions
     , histories = SeqDict.empty
     , shared = SeqDict.empty
     , confirmUndo = Nothing
@@ -277,7 +310,7 @@ init =
 -}
 codeShown : Model -> Bool
 codeShown model =
-    not model.showErrors && not model.committing && model.newApp == Nothing
+    not model.showErrors && not model.committing && not model.showOptions && model.newApp == Nothing
 
 
 {-| A module's text: as saved here, or as the head commit has it.
@@ -702,12 +735,16 @@ uiModel event =
 -}
 onAppOpen : App.Event Code.Types.UiId -> Model -> ( Model, OutMsg )
 onAppOpen event model =
-    case model.module_ of
-        Just _ ->
-            ( model, Changed (Ui.setFocus (Just (UiId.Code Code.Types.Input)) (uiModel event)) [] )
+    if model.showOptions then
+        ( model, Changed (Ui.setFocus (Just (UiId.Code Code.Types.TokenInput)) (uiModel event)) [] )
 
-        Nothing ->
-            ( model, NoOutMsg )
+    else
+        case model.module_ of
+            Just _ ->
+                ( model, Changed (Ui.setFocus (Just (UiId.Code Code.Types.Input)) (uiModel event)) [] )
+
+            Nothing ->
+                ( model, NoOutMsg )
 
 
 onAppClose : App.Event Code.Types.UiId -> Model -> ( Model, OutMsg )
@@ -790,7 +827,7 @@ onKey typeCheck event press model =
                         (\() -> actionsKey boxStyle typeCheck press.key (uiModel event) model)
                 of
                     Just ( code, uiState ) ->
-                        ( code, Changed uiState [] )
+                        ( { code | suggesting = NoSuggestions }, Changed uiState [] )
 
                     Nothing ->
                         textBoxKey typeCheck boxStyle event press.key (closeActions model)
@@ -809,6 +846,12 @@ onKey typeCheck event press model =
 
     else if focused Code.Types.NewAppInput && press.key == Keyboard.Enter then
         handled (Just (createApp boxStyle (uiModel event) model))
+
+    else if model.showOptions && press.key == Keyboard.Escape then
+        handled (Just ( { model | showOptions = False }, Ui.setFocus Nothing (uiModel event) ))
+
+    else if focused Code.Types.TokenInput && press.key == Keyboard.Enter then
+        handled (Just ( saveToken (uiModel event) model, uiModel event ))
 
     else if findShown model && (focused Code.Types.FindInput || focused Code.Types.ReplaceInput) then
         handled (findKeyDown boxStyle (focused Code.Types.FindInput) event.shift press.key model (uiModel event))
@@ -1120,10 +1163,10 @@ hereAndIn open names =
 
 
 {-| A key for the code (with the Alt+Enter menu closed): Ctrl+Up and Down pick a
-suggestion while any show, Tab takes it, Ctrl+S saves, Ctrl+F finds, Alt+Enter shows the
-menu, F2 goes to the next problem the type check found (Shift+F2 to the one before),
-Alt+Shift+Left and Right go through the cursor's history, and Alt+Shift+Up and Down
-move the line. The rest go to the text box.
+suggestion while any show, Tab takes it, Escape hides them and Ctrl+Space asks for them,
+Ctrl+S saves, Ctrl+F finds, Alt+Enter shows the menu, F2 goes to the next problem the type
+check found (Shift+F2 to the one before), Alt+Shift+Left and Right go through the cursor's
+history, and Alt+Shift+Up and Down move the line. The rest go to the text box.
 -}
 textBoxKey :
     TypeCheck.TypeCheckCache
@@ -1137,10 +1180,10 @@ textBoxKey typeCheck boxStyle event key model =
         moved : Maybe Model
         moved =
             if event.ctrl && key == Keyboard.ArrowUp then
-                moveSuggestion -1 typeCheck (uiModel event) model
+                moveSuggestion -1 (uiModel event) model
 
             else if event.ctrl && key == Keyboard.ArrowDown then
-                moveSuggestion 1 typeCheck (uiModel event) model
+                moveSuggestion 1 (uiModel event) model
 
             else
                 Nothing
@@ -1149,21 +1192,35 @@ textBoxKey typeCheck boxStyle event key model =
         changed ( code, uiState ) =
             ( code, Changed uiState [] )
 
-        -- The suggestion picked goes back to the first after any other key.
+        -- Any other key the app uses hides the suggestions.
         reset : Model
         reset =
-            resetSuggestion model
+            { model | suggesting = NoSuggestions }
+
+        suggested : Maybe SuggestionList
+        suggested =
+            shownSuggestions True (Ui.getCodeEditor (UiId.Code Code.Types.Input) (uiModel event)) model
     in
     case moved of
         Just code ->
             ( code, KeyUsed )
 
         Nothing ->
-            if event.alt && key == Keyboard.Enter then
+            if key == Keyboard.Escape && suggested /= Nothing then
+                ( reset, KeyUsed )
+
+            else if event.ctrl && key == Keyboard.Spacebar then
+                ( suggestionsTyped typeCheck (uiModel event) { model | suggesting = TypingCharacter }, KeyUsed )
+
+            else if event.alt && key == Keyboard.Enter then
                 ( openActions (uiModel event) reset, KeyUsed )
 
             else if key == Keyboard.Tab && not event.ctrl && not event.alt && not event.shift then
-                case acceptSuggestion boxStyle typeCheck (uiModel event) model of
+                case
+                    Maybe.andThen
+                        (\shown -> acceptSuggestion boxStyle shown.picked (uiModel event) model)
+                        suggested
+                of
                     Just uiState ->
                         ( reset, Changed uiState [] )
 
@@ -1202,7 +1259,94 @@ textBoxKey typeCheck boxStyle event key model =
                     )
 
             else
-                ( reset, NoOutMsg )
+                ( { model | suggesting = suggestionsAfterKey event key model.suggesting }, NoOutMsg )
+
+
+{-| What becomes of the autocomplete after a key that goes to the code: typing a character
+asks for suggestions, deleting keeps them, and anything else (moving the cursor, say) hides
+them.
+-}
+suggestionsAfterKey : App.Event Code.Types.UiId -> Keyboard.Key -> Suggestions -> Suggestions
+suggestionsAfterKey event key suggesting =
+    case key of
+        Keyboard.Character _ ->
+            if event.ctrl || event.alt then
+                NoSuggestions
+
+            else
+                TypingCharacter
+
+        Keyboard.Backspace ->
+            suggesting
+
+        Keyboard.Delete ->
+            suggesting
+
+        Keyboard.Spacebar ->
+            NoSuggestions
+
+        Keyboard.Enter ->
+            NoSuggestions
+
+        Keyboard.Escape ->
+            NoSuggestions
+
+        Keyboard.Tab ->
+            NoSuggestions
+
+        Keyboard.ArrowLeft ->
+            NoSuggestions
+
+        Keyboard.ArrowRight ->
+            NoSuggestions
+
+        Keyboard.ArrowUp ->
+            NoSuggestions
+
+        Keyboard.ArrowDown ->
+            NoSuggestions
+
+        Keyboard.Home ->
+            NoSuggestions
+
+        Keyboard.End ->
+            NoSuggestions
+
+        Keyboard.PageUp ->
+            NoSuggestions
+
+        Keyboard.PageDown ->
+            NoSuggestions
+
+        Keyboard.F2 ->
+            NoSuggestions
+
+        Keyboard.ScrollLock ->
+            suggesting
+
+        Keyboard.PrintScreen ->
+            suggesting
+
+        Keyboard.BrightnessDown ->
+            suggesting
+
+        Keyboard.BrightnessUp ->
+            suggesting
+
+        Keyboard.VolumeMute ->
+            suggesting
+
+        Keyboard.VolumeDown ->
+            suggesting
+
+        Keyboard.VolumeUp ->
+            suggesting
+
+        Keyboard.Windows ->
+            suggesting
+
+        Keyboard.Other ->
+            suggesting
 
 
 {-| There are no sliders to move.
@@ -1212,12 +1356,22 @@ onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
-{-| The text in one of the app's boxes changed: the move's and the module search's lists
-follow it, and the find bar goes to the first match.
+{-| The text in one of the app's boxes changed: the autocomplete's, the move's and the
+module search's lists follow it, and the find bar goes to the first match. Takes the type
+check.
 -}
-onTextInput : App.Event Code.Types.UiId -> Code.Types.UiId -> String -> Model -> ( Model, OutMsg )
-onTextInput event id _ model =
+onTextInput :
+    TypeCheck.TypeCheckCache
+    -> App.Event Code.Types.UiId
+    -> Code.Types.UiId
+    -> String
+    -> Model
+    -> ( Model, OutMsg )
+onTextInput typeCheck event id _ model =
     case id of
+        Code.Types.Input ->
+            ( suggestionsTyped typeCheck (uiModel event) model, NoOutMsg )
+
         Code.Types.MoveTargetInput ->
             ( moveTargetTyped model, NoOutMsg )
 
@@ -1286,13 +1440,23 @@ click pictures id boxStyle typeCheck uiState model =
                 _ ->
                     False
 
+        -- A click anywhere but on a suggestion hides them.
+        suggestionsHidden : Model
+        suggestionsHidden =
+            case id of
+                Code.Types.SuggestionButton _ ->
+                    model
+
+                _ ->
+                    { model | suggesting = NoSuggestions }
+
         menuClosed : Model
         menuClosed =
             if inMenu then
-                model
+                suggestionsHidden
 
             else
-                { model | actions = Nothing }
+                { suggestionsHidden | actions = Nothing }
     in
     onClickHelp pictures
         id
@@ -1327,6 +1491,14 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
 
         Code.Types.Input ->
             ( model, uiState, [] )
+
+        Code.Types.SuggestionButton index ->
+            ( { model | suggesting = NoSuggestions }
+            , Ui.setFocus
+                (Just (UiId.Code Code.Types.Input))
+                (acceptSuggestion boxStyle index uiState model |> Maybe.withDefault uiState)
+            , []
+            )
 
         Code.Types.ModulesViewport ->
             ( model, uiState, [] )
@@ -1478,7 +1650,7 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             )
 
         Code.Types.ErrorsCloseButton ->
-            ( { model | showErrors = False }, uiState, [] )
+            ( { model | showErrors = False, showOptions = False }, uiState, [] )
 
         Code.Types.ErrorsViewport ->
             ( model, uiState, [] )
@@ -1496,19 +1668,8 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
                     else
                         saveShown boxStyle uiState model
             in
-            ( { saved | committing = True, showErrors = False, newApp = Nothing }
-            , Ui.setFocus
-                (Just
-                    (UiId.Code
-                        (if inputText Code.Types.TokenInput uiState == "" then
-                            Code.Types.TokenInput
-
-                         else
-                            Code.Types.MessageInput
-                        )
-                    )
-                )
-                savedUiState
+            ( { saved | committing = True, showErrors = False, showOptions = False, newApp = Nothing }
+            , Ui.setFocus (Just (UiId.Code Code.Types.MessageInput)) savedUiState
             , []
             )
 
@@ -1518,8 +1679,23 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
         Code.Types.CommitViewport ->
             ( model, uiState, [] )
 
+        Code.Types.SetTokenButton ->
+            openOptions uiState model
+
+        Code.Types.OptionsButton ->
+            openOptions uiState model
+
+        Code.Types.OptionsCloseButton ->
+            ( { model | showOptions = False }, Ui.setFocus Nothing uiState, [] )
+
+        Code.Types.OptionsViewport ->
+            ( model, uiState, [] )
+
         Code.Types.TokenInput ->
             ( model, Ui.setFocus (Just (UiId.Code Code.Types.TokenInput)) uiState, [] )
+
+        Code.Types.SaveTokenButton ->
+            ( saveToken uiState model, Ui.setFocus (Just (UiId.Code Code.Types.TokenInput)) uiState, [] )
 
         Code.Types.MessageInput ->
             ( model, Ui.setFocus (Just (UiId.Code Code.Types.MessageInput)) uiState, [] )
@@ -1620,7 +1796,12 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             ( next, nextUi, [] )
 
         Code.Types.NewAppButton ->
-            ( { model | newApp = Just { problem = Nothing }, committing = False, showErrors = False }
+            ( { model
+                | newApp = Just { problem = Nothing }
+                , committing = False
+                , showOptions = False
+                , showErrors = False
+              }
             , Ui.setFocus (Just (UiId.Code Code.Types.NewAppInput)) uiState
             , []
             )
@@ -2063,8 +2244,8 @@ replaceAll boxStyle options uiState =
         uiState
 
 
-{-| Starts committing and pushing the saved modules (`modulesToCommit`), with the token
-and message typed, and the files of the pictures in Assets.Drawings (`pictureFiles`).
+{-| Starts committing and pushing the saved modules (`modulesToCommit`), with the saved
+token, the message typed, and the files of the pictures in Assets.Drawings (`pictureFiles`).
 -}
 push : List Drawing.Saved -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
 push pictures uiState model =
@@ -2074,9 +2255,6 @@ push pictures uiState model =
 
         modules =
             modulesToCommit model
-
-        token =
-            String.trim (inputText Code.Types.TokenInput uiState)
 
         message =
             String.trim (inputText Code.Types.MessageInput uiState)
@@ -2099,30 +2277,33 @@ push pictures uiState model =
     else if List.any Code.Merge.hasConflictMarkers (SeqDict.values modules) then
         refuse conflictsLeft
 
-    else if token == "" then
-        refuse "Type a GitHub token first."
-
-    else if message == "" then
-        refuse "Type a commit message first."
-
     else
-        case
-            Code.GitHub.start
-                { token = token
-                , message = message
-                , base = model.head.commit
-                , branch = model.head.branch
-                , modules = modules
-                , removed = model.removed ++ removedPictures model
-                , files = pictureFiles pictures modules
-                }
-                model.git
-        of
-            Just ( git2, request ) ->
-                ( { model | git = git2 }, uiState, [ Effect.Http request ] )
-
+        case model.githubApiKey of
             Nothing ->
-                refuse noCommitToStartFrom
+                refuse "Save a GitHub token in the options first."
+
+            Just token ->
+                if message == "" then
+                    refuse "Type a commit message first."
+
+                else
+                    case
+                        Code.GitHub.start
+                            { token = token
+                            , message = message
+                            , base = model.head.commit
+                            , branch = model.head.branch
+                            , modules = modules
+                            , removed = model.removed ++ removedPictures model
+                            , files = pictureFiles pictures modules
+                            }
+                            model.git
+                    of
+                        Just ( git2, request ) ->
+                            ( { model | git = git2 }, uiState, [ Effect.Http request ] )
+
+                        Nothing ->
+                            refuse noCommitToStartFrom
 
 
 {-| The files for elm/assets/Drawings of the pictures in the Assets.Drawings a commit has (if it
@@ -2504,11 +2685,121 @@ gitWorking git =
             False
 
 
-{-| The GitHub token typed in the commit view, if any.
+{-| What is typed in the options' box for the GitHub token.
 -}
-githubToken : Ui.Model UiId -> String
-githubToken uiState =
-    String.trim (inputText Code.Types.TokenInput uiState)
+tokenText : Ui.Model UiId -> String
+tokenText uiState =
+    inputText Code.Types.TokenInput uiState
+
+
+{-| What is in the token's box, against the token saved.
+-}
+type TokenBox
+    = AsSaved
+    | NewToken GithubApiKey
+      -- Emptied, with a token saved.
+    | Emptied
+    | NotAToken
+
+
+tokenBox : String -> Maybe GithubApiKey -> TokenBox
+tokenBox typed saved =
+    if String.trim typed == "" then
+        if saved == Nothing then
+            AsSaved
+
+        else
+            Emptied
+
+    else
+        case GithubApiKey.fromString typed of
+            Just key ->
+                if Just key == saved then
+                    AsSaved
+
+                else
+                    NewToken key
+
+            Nothing ->
+                NotAToken
+
+
+{-| "Save change" in the options, or Enter in the token's box.
+-}
+saveToken : Ui.Model UiId -> Model -> Model
+saveToken uiState model =
+    let
+        withKey : Maybe GithubApiKey -> Model
+        withKey key =
+            let
+                git : Code.Types.Git
+                git =
+                    model.git
+            in
+            { model
+                | githubApiKey = key
+
+                -- A push that failed may have been for the old token.
+                , git =
+                    case git.status of
+                        Code.Types.GitFailed _ _ ->
+                            { git | status = Code.Types.GitIdle }
+
+                        Code.Types.GitIdle ->
+                            git
+
+                        Code.Types.GitWorking _ ->
+                            git
+
+                        Code.Types.GitPushed _ _ ->
+                            git
+            }
+    in
+    case tokenBox (tokenText uiState) model.githubApiKey of
+        NewToken key ->
+            withKey (Just key)
+
+        Emptied ->
+            withKey Nothing
+
+        AsSaved ->
+            model
+
+        NotAToken ->
+            model
+
+
+{-| Shows the options, with the saved token in its box, selected so that pasting another
+replaces it. With none saved, the box keeps what was typed in it.
+-}
+openOptions : Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
+openOptions uiState model =
+    ( { model | showOptions = True, committing = False, newApp = Nothing, showErrors = False }
+    , (case model.githubApiKey of
+        Just key ->
+            let
+                text : String
+                text =
+                    GithubApiKey.toString key
+            in
+            Ui.insertElement
+                (UiId.Code Code.Types.TokenInput)
+                (Ui.TextInputState
+                    (TextInput.withText text
+                        |> TextInput.replaceState
+                            (\state ->
+                                { state | cursorPosition = String.length text, cursorSize = -(String.length text) }
+                            )
+                    )
+                )
+                uiState
+
+        Nothing ->
+            uiState
+      )
+        |> Ui.setFocus (Just (UiId.Code Code.Types.TokenInput))
+    , []
+    )
 
 
 inputText : Code.Types.UiId -> Ui.Model UiId -> String
@@ -2556,6 +2847,15 @@ localTypes modules model =
                 (SeqDict.filter (\name _ -> not (isLocalCopy name)) model.saved)
                 modules
     }
+
+
+{-| Whether a module is a frozen copy of an old version, or a migration between two (under
+Evergreen), which are only there to be compiled: the Code app doesn't read or check them, or
+offer them. Not those of a migration made on this computer (`isLocalMigrationModule`).
+-}
+isFrozen : String -> Bool
+isFrozen name =
+    String.startsWith "Evergreen." name && not (isLocalMigrationModule name)
 
 
 isLocalCopy : String -> Bool
@@ -2884,7 +3184,7 @@ programStarted build uiState model =
 
 
 {-| Reads some of the modules that are still text into trees (Code.Module.read), as many as fit in a
-frame: after going to other code there can be a thousand.
+frame: after going to other code there can be hundreds. The frozen ones (`isFrozen`) stay text.
 -}
 readModules : Model -> Model
 readModules model =
@@ -2900,7 +3200,7 @@ readModules model =
 
 toRead : SeqDict String Code.Module.Module -> SeqDict String Code.Module.Module
 toRead modules =
-    SeqDict.filter (\_ module_ -> not (Code.Module.isRead module_)) modules
+    SeqDict.filter (\name module_ -> not (Code.Module.isRead module_ || isFrozen name)) modules
 
 
 readSome : SeqDict String Code.Module.Module -> SeqDict String Code.Module.Module
@@ -3557,7 +3857,7 @@ openModule :
     -> ( Model, Ui.Model UiId, List Effect )
 openModule boxStyle name editor uiState model =
     if model.module_ == Just name then
-        ( { model | showErrors = False, committing = False, newApp = Nothing, showModules = False }
+        ( { model | showErrors = False, committing = False, showOptions = False, newApp = Nothing, showModules = False }
         , Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState
         , []
         )
@@ -3578,7 +3878,13 @@ openModule boxStyle name editor uiState model =
                 load
                     name
                     uiState
-                    { saved | module_ = Just name, committing = False, newApp = Nothing, showModules = False }
+                    { saved
+                        | module_ = Just name
+                        , committing = False
+                        , showOptions = False
+                        , newApp = Nothing
+                        , showModules = False
+                    }
         in
         ( opened
         , openedUiState
@@ -4804,7 +5110,13 @@ goToLine windowSize name line uiState model =
                 -- no problems panel yet, and is taller.
                 (style
                     windowSize
-                    { model | module_ = Just name, showErrors = False, committing = False, newApp = Nothing }
+                    { model
+                        | module_ = Just name
+                        , showErrors = False
+                        , committing = False
+                        , showOptions = False
+                        , newApp = Nothing
+                    }
                 )
                 { module_ = name
                 , position = Array.get (line - 1) (lineStarts text) |> Maybe.withDefault (String.length text)
@@ -5136,12 +5448,13 @@ view :
     -> String
     -> String
     -> String
+    -> String
     -> Maybe String
     -> Bool
     -> TypeCheck.TypeCheckCache
     -> Model
     -> Ui.Element UiId
-view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo codeFocused typeCheck model =
+view lazyCache tabs windowSize input moveTarget searchTyped tokenTyped running switchingTo codeFocused typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -5171,6 +5484,9 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                 ( False, Nothing ) ->
                     if model.committing then
                         "Commit and push"
+
+                    else if model.showOptions then
+                        "Options"
 
                     else if model.newApp /= Nothing then
                         "New app"
@@ -5299,6 +5615,9 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                 ( False, Nothing ) ->
                     if model.committing then
                         [ button Code.Types.CommitCloseButton "Back to code" ]
+
+                    else if model.showOptions then
+                        [ button Code.Types.OptionsCloseButton "Back to code" ]
 
                     else if model.newApp /= Nothing then
                         [ button Code.Types.NewAppCloseButton "Back to code" ]
@@ -5449,6 +5768,11 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                         ]
                     )
 
+            else if model.showOptions then
+                Ui.viewport
+                    { id = UiId.Code Code.Types.OptionsViewport, viewportHeight = boxHeight }
+                    (optionsView boxStyle.width tokenTyped model.githubApiKey)
+
             else
                 case ( model.newApp, editing ) of
                     ( Just { problem }, _ ) ->
@@ -5468,7 +5792,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                                 ++ [ Ui.codeEditor
                                         { id = UiId.Code Code.Types.Input, style = boxStyle, underlines = underlines }
                                         |> withActionsMenu boxStyle input moveTarget model
-                                        |> withSuggestions boxStyle typeCheck input codeFocused model
+                                        |> withSuggestions boxStyle input codeFocused model
                                    ]
                                 ++ (case model.usages of
                                         Just usages ->
@@ -5496,7 +5820,8 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                                 ]
                             )
 
-        -- The list of modules (or the search's results), and the New app button under it.
+        -- The list of modules (or the search's results), and the New app and Options
+        -- buttons under it.
         modules : Quantity Int Units.UiPixels -> Ui.Element UiId
         modules height =
             Ui.column
@@ -5520,7 +5845,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
                         Ui.viewport
                             { id = UiId.Code Code.Types.ModulesViewport, viewportHeight = height }
                             (Ui.lazy2 lazyCache modulesList editing (filesOf model))
-                , newAppButton
+                , Ui.row 8 [ newAppButton, button Code.Types.OptionsButton "Options" ]
                 ]
 
         body : Ui.Element UiId
@@ -5581,7 +5906,7 @@ view lazyCache tabs windowSize input moveTarget searchTyped running switchingTo 
         newAppButton =
             button Code.Types.NewAppButton "New app"
 
-        -- What the list of modules (and its search) has, over the New app button.
+        -- What the list of modules (and its search) has, over the buttons.
         listHeight : Quantity Int Units.UiPixels
         listHeight =
             Quantity.max
@@ -6349,8 +6674,8 @@ shownModule name =
     name == localMigration || (not (String.startsWith "Evergreen." name) && name /= "BuildInfo")
 
 
-{-| The commit view: what a commit would hold and where it would go, the token and the
-message, and how the last commit went.
+{-| The commit view: what a commit would hold and where it would go, the message, and how
+the last commit went.
 -}
 commitView : Quantity Int Units.UiPixels -> Model -> Ui.Element UiId
 commitView width model =
@@ -6360,13 +6685,6 @@ commitView width model =
                 Sprite.Small
                 width
                 [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
-
-        input id masked =
-            Ui.textInput
-                { id = UiId.Code id
-                , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = width, masked = masked }
-                , isValid = True
-                }
 
         where_ =
             if model.head.commit == Git.CommitHash.none then
@@ -6431,10 +6749,23 @@ commitView width model =
             names ->
                 line Color.dimTextColor ("Left out, as code doesn't use them: " ++ String.join ", " names)
          , where_
-         , line Color.dimTextColor "GitHub token (a fine-grained one that can only write the contents of Elm-OS)"
-         , input Code.Types.TokenInput False
+         , case model.githubApiKey of
+            Nothing ->
+                Ui.column 8
+                    [ line Color.errorColor "There's no GitHub token to push with yet."
+                    , Ui.button
+                        { id = UiId.Code Code.Types.SetTokenButton, pad = Ui.padXY 6 3 }
+                        (Ui.text "Set one in the options")
+                    ]
+
+            Just _ ->
+                Ui.empty
          , line Color.dimTextColor "Commit message"
-         , input Code.Types.MessageInput False
+         , Ui.textInput
+            { id = UiId.Code Code.Types.MessageInput
+            , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = width, masked = False }
+            , isValid = True
+            }
          , if gitWorking model.git then
             Ui.empty
 
@@ -6444,6 +6775,67 @@ commitView width model =
                 (Ui.text "Push")
          ]
             ++ status
+        )
+
+
+{-| What shows instead of the code for the app's options: the GitHub token's box, with
+"Save change" while what is in it is a new token (or nothing, which removes the saved one).
+-}
+optionsView : Quantity Int Units.UiPixels -> String -> Maybe GithubApiKey -> Ui.Element UiId
+optionsView width typed saved =
+    let
+        inner : Quantity Int Units.UiPixels
+        inner =
+            width |> Quantity.minus (Units.ui 16)
+
+        line : Color -> String -> Ui.Element UiId
+        line color text =
+            Ui.customTextWrapped
+                Sprite.Small
+                inner
+                [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+
+        change : TokenBox
+        change =
+            tokenBox typed saved
+
+        saveButton : Ui.Element UiId
+        saveButton =
+            Ui.button { id = UiId.Code Code.Types.SaveTokenButton, pad = Ui.padXY 6 3 } (Ui.text "Save change")
+    in
+    Ui.left width
+        (Ui.el
+            { pad = Ui.padXY 8 8, style = Ui.NoBorderOrFill }
+            (Ui.column 8
+                [ line Color.dimTextColor "GitHub token (a fine-grained one that can only write the contents of Elm-OS)"
+                , Ui.textInput
+                    { id = UiId.Code Code.Types.TokenInput
+                    , style =
+                        { font = Sprite.Sans Sprite.Regular
+                        , fontSize = Sprite.Small
+                        , width = inner
+                        , masked = False
+                        }
+                    , isValid = change /= NotAToken
+                    }
+                , case change of
+                    AsSaved ->
+                        if saved == Nothing then
+                            line Color.dimTextColor "No token is saved."
+
+                        else
+                            line Color.successColor "Saved."
+
+                    NewToken _ ->
+                        saveButton
+
+                    Emptied ->
+                        Ui.column 8 [ line Color.textColor "Saving removes the saved token.", saveButton ]
+
+                    NotAToken ->
+                        line Color.errorColor "That isn't a GitHub token: they start with github_pat_ or ghp_."
+                ]
+            )
         )
 
 
@@ -7257,7 +7649,12 @@ moveTargets typed actions model =
 
         new : List String
         new =
-            if isModuleName wanted && wanted /= actions.module_ && not (List.member wanted names) then
+            if
+                isModuleName wanted
+                    && wanted
+                    /= actions.module_
+                    && not (isFrozen wanted || List.member wanted names)
+            then
                 [ wanted ]
 
             else
@@ -7694,125 +8091,182 @@ actionsMenu editor typed actions model =
         (Ui.column 4 content)
 
 
-{-| What could be typed where the cursor is (Code.Suggest), in the code only: not while the
-Alt+Enter menu shows, and not without the box's focus.
+{-| The text in the code changed: where that was a character being typed (or a deletion
+while suggestions showed), what could follow it is worked out. Takes the type check.
 -}
-suggestions : TypeCheck.TypeCheckCache -> Bool -> CodeEditor.Model -> Model -> List Code.Suggest.Item
-suggestions typeCheck codeFocused input model =
-    case model.module_ of
-        Just thisModule ->
-            if codeFocused && codeShown model && shownActions model == Nothing then
-                let
-                    -- The open module's as it is now, the others' as last checked.
-                    fieldNames : () -> List String
-                    fieldNames () =
-                        (List.map .name (Code.Locals.find syntax).fields
-                            ++ List.concatMap
-                                (\known ->
-                                    if known.module_ == thisModule then
-                                        []
-
-                                    else
-                                        known.fields
-                                )
-                                (TypeCheck.knownAliases typeCheck)
-                        )
-                            |> Set.fromList
-                            |> Set.toList
-
-                    ( line, column ) =
-                        CodeEditor.cursorLineAndColumn input
-
-                    syntax : List CodeEditor.Declarations.Declaration
-                    syntax =
-                        CodeEditor.declarations input
-                in
-                Code.Suggest.suggest
-                    { before = CodeEditor.textBeforeCursor input
-                    , fieldNames = fieldNames
-                    , localNames =
-                        List.map .name (Code.Locals.definitions syntax)
-                            ++ Code.Locals.scopeAt ( line + 1, column + 1 ) syntax
-                    , moduleNames = moduleNames model
-                    , textOf = \name -> moduleText name model
-                    , packageModules = Set.toList packageModules
-                    , packageNames = packageNames
+suggestionsTyped : TypeCheck.TypeCheckCache -> Ui.Model UiId -> Model -> Model
+suggestionsTyped typeCheck uiState model =
+    let
+        worked : Model
+        worked =
+            case model.module_ of
+                Just open ->
+                    let
+                        editor : CodeEditor.Model
+                        editor =
+                            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+                    in
+                    { model
+                        | suggesting =
+                            Listed
+                                { module_ = open
+                                , revision = editor.revision
+                                , cursor = editor.cursorPosition
+                                , items = completions typeCheck editor open model
+                                , picked = 0
+                                }
                     }
 
-            else
-                []
+                Nothing ->
+                    model
+    in
+    case model.suggesting of
+        NoSuggestions ->
+            model
 
-        Nothing ->
-            []
+        TypingCharacter ->
+            worked
+
+        Listed _ ->
+            worked
 
 
-{-| Tab in the code: puts the first suggestion in place of what is typed. Nothing when there
-is none (Tab goes on to indent).
+{-| What could be typed where the cursor is (Code.Suggest) in the module `open`.
 -}
-acceptSuggestion : CodeEditor.Style -> TypeCheck.TypeCheckCache -> Ui.Model UiId -> Model -> Maybe (Ui.Model UiId)
-acceptSuggestion boxStyle typeCheck uiState model =
+completions : TypeCheck.TypeCheckCache -> CodeEditor.Model -> String -> Model -> List Code.Suggest.Item
+completions typeCheck input open model =
+    let
+        -- The open module's as it is now, the others' as last checked. Not the one being typed:
+        -- it would count as already typed, leaving only the names that start with it.
+        fieldNames : () -> List String
+        fieldNames () =
+            (List.filterMap
+                (\field ->
+                    if Code.Locals.within ( line + 1, column + 1 ) field.region then
+                        Nothing
+
+                    else
+                        Just field.name
+                )
+                (Code.Locals.find syntax).fields
+                ++ List.concatMap
+                    (\known ->
+                        if known.module_ == open then
+                            []
+
+                        else
+                            known.fields
+                    )
+                    (TypeCheck.knownAliases typeCheck)
+            )
+                |> Set.fromList
+                |> Set.toList
+
+        ( line, column ) =
+            CodeEditor.cursorLineAndColumn input
+
+        syntax : List CodeEditor.Declarations.Declaration
+        syntax =
+            CodeEditor.declarations input
+    in
+    Code.Suggest.suggest
+        { before = CodeEditor.textBeforeCursor input
+        , state = CodeEditor.cursorLineState input
+        , fieldNames = fieldNames
+        , localNames =
+            List.map .name (Code.Locals.definitions syntax)
+                ++ Code.Locals.scopeAt ( line + 1, column + 1 ) syntax
+        , moduleNames = List.filter (\name -> not (isFrozen name)) (moduleNames model)
+        , textOf = \name -> moduleText name model
+        , packageModules = Set.toList packageModules
+        , packageNames = packageNames
+        }
+
+
+{-| The suggestions to list: none without the code box's focus, while the Alt+Enter menu
+shows, or once the text or the cursor changed without them being worked out again.
+-}
+shownSuggestions : Bool -> CodeEditor.Model -> Model -> Maybe SuggestionList
+shownSuggestions codeFocused input model =
+    case model.suggesting of
+        Listed suggested ->
+            if
+                codeFocused
+                    && codeShown model
+                    && (shownActions model == Nothing)
+                    && (model.module_ == Just suggested.module_)
+                    && (input.revision == suggested.revision)
+                    && (input.cursorPosition == suggested.cursor)
+                    && not (List.isEmpty suggested.items)
+            then
+                Just suggested
+
+            else
+                Nothing
+
+        NoSuggestions ->
+            Nothing
+
+        TypingCharacter ->
+            Nothing
+
+
+{-| Puts the suggestion at `index` in place of what is typed. Nothing when there is none
+(Tab then goes on to indent).
+-}
+acceptSuggestion : CodeEditor.Style -> Int -> Ui.Model UiId -> Model -> Maybe (Ui.Model UiId)
+acceptSuggestion boxStyle index uiState model =
     let
         editor : CodeEditor.Model
         editor =
             Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
     in
-    case List.drop model.suggestion (suggestions typeCheck True editor model) |> List.head of
-        Just first ->
-            Just
-                (Ui.insertElement (UiId.Code Code.Types.Input)
-                    (Ui.CodeEditorState (CodeEditor.completeBeforeCursor boxStyle first.replace first.text editor))
+    shownSuggestions True editor model
+        |> Maybe.andThen (\suggested -> List.head (List.drop index suggested.items))
+        |> Maybe.map
+            (\item ->
+                Ui.insertElement (UiId.Code Code.Types.Input)
+                    (Ui.CodeEditorState (CodeEditor.completeBeforeCursor boxStyle item.replace item.text editor))
                     uiState
-                )
-
-        Nothing ->
-            Nothing
+            )
 
 
 {-| Ctrl+Up or Down: the previous or next suggestion is the one Tab takes. Nothing when
 none show (the key goes on to the box).
 -}
-moveSuggestion : Int -> TypeCheck.TypeCheckCache -> Ui.Model UiId -> Model -> Maybe Model
-moveSuggestion by typeCheck uiState model =
-    let
-        count : Int
-        count =
-            List.length (suggestions typeCheck True (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) model)
-    in
-    if count == 0 then
-        Nothing
-
-    else
-        Just { model | suggestion = clamp 0 (count - 1) (model.suggestion + by) }
-
-
-{-| Any other key: Tab takes the first suggestion again.
--}
-resetSuggestion : Model -> Model
-resetSuggestion model =
-    { model | suggestion = 0 }
+moveSuggestion : Int -> Ui.Model UiId -> Model -> Maybe Model
+moveSuggestion by uiState model =
+    shownSuggestions True (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) model
+        |> Maybe.map
+            (\suggested ->
+                { model
+                    | suggesting =
+                        Listed
+                            { suggested | picked = clamp 0 (List.length suggested.items - 1) (suggested.picked + by) }
+                }
+            )
 
 
 {-| The code box with the suggestions under the cursor (above it when there isn't room),
-the one Tab picks first. The arrow keys don't touch them.
+the one Tab picks first. A click on one takes it. The arrow keys don't touch them.
 -}
 withSuggestions :
     CodeEditor.Style
-    -> TypeCheck.TypeCheckCache
     -> CodeEditor.Model
     -> Bool
     -> Model
     -> Ui.Element UiId
     -> Ui.Element UiId
-withSuggestions boxStyle typeCheck input codeFocused model box =
-    case suggestions typeCheck codeFocused input model of
-        [] ->
+withSuggestions boxStyle input codeFocused model box =
+    case shownSuggestions codeFocused input model of
+        Nothing ->
             box
 
-        items ->
+        Just suggested ->
             let
                 menu : Ui.Element UiId
                 menu =
-                    suggestionsMenu model.suggestion items
+                    suggestionsMenu suggested.picked suggested.items
 
                 ( menuW, menuH ) =
                     Coord.toTuple (Ui.size menu)
@@ -7838,7 +8292,7 @@ withSuggestions boxStyle typeCheck input codeFocused model box =
 
 
 suggestionsMenu : Int -> List Code.Suggest.Item -> Ui.Element UiId
-suggestionsMenu selected items =
+suggestionsMenu picked items =
     Ui.el
         { pad = Ui.padXY 4 4
         , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.highlightColor, fillColor = Color.fillColor }
@@ -7847,10 +8301,10 @@ suggestionsMenu selected items =
             2
             (List.indexedMap
                 (\n item ->
-                    Ui.el
-                        { pad = Ui.padXY 4 1
-                        , style =
-                            if n == selected then
+                    let
+                        look : Ui.Style
+                        look =
+                            if n == picked then
                                 Ui.BorderAndFill
                                     { borderWidth = 1
                                     , borderColor = Color.focusedUiColor
@@ -7859,6 +8313,13 @@ suggestionsMenu selected items =
 
                             else
                                 Ui.NoBorderOrFill
+                    in
+                    Ui.customButton
+                        { id = UiId.Code (Code.Types.SuggestionButton n)
+                        , pad = Ui.padXY 4 1
+                        , inFront = []
+                        , style = look
+                        , borderAndFillFocus = look
                         }
                         (Ui.customText
                             Sprite.Small

@@ -201,7 +201,10 @@ chunksOfHelper columns ls done =
             List.reverse done
 
         _ ->
-            chunksOfHelper columns (List.drop chunkSize ls) (makeChunk columns (Array.fromList (List.take chunkSize ls)) :: done)
+            chunksOfHelper
+                columns
+                (List.drop chunkSize ls)
+                (makeChunk columns (Array.fromList (List.take chunkSize ls)) :: done)
 
 
 makeChunk : Int -> Array Line -> Chunk
@@ -557,7 +560,10 @@ withColumns columns document =
     else
         { document
             | columns = columns
-            , chunks = Array.map (\chunk -> { chunk | rows = chunkRows columns chunk, rowsColumns = columns }) document.chunks
+            , chunks =
+                Array.map
+                    (\chunk -> { chunk | rows = chunkRows columns chunk, rowsColumns = columns })
+                    document.chunks
         }
 
 
@@ -1010,7 +1016,10 @@ replace from to text document =
 
         later : List Chunk
         later =
-            relexChunks document.columns state2 (Array.toList (Array.slice (ib + 1) (Array.length document.chunks) document.chunks))
+            relexChunks
+                document.columns
+                state2
+                (Array.toList (Array.slice (ib + 1) (Array.length document.chunks) document.chunks))
 
         changed : Document
         changed =

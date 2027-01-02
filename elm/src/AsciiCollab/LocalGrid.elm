@@ -190,7 +190,11 @@ updateGrid msg model =
                         | undoHistory = rest
                         , redoHistory = model.undoCurrent :: model.redoHistory
                         , undoCurrent = head
-                        , grid = AsciiCollab.Grid.moveUndoPoint model.user (Dict.map (\_ a -> -a) model.undoCurrent) model.grid
+                        , grid =
+                            AsciiCollab.Grid.moveUndoPoint
+                                model.user
+                                (Dict.map (\_ a -> -a) model.undoCurrent)
+                                model.grid
                     }
 
                 [] ->
@@ -247,7 +251,12 @@ updateGrid msg model =
             { model
                 | grid =
                     cells
-                        |> Dict.filter (\coord _ -> AsciiCollab.Grid.boundsContains (Coord.xy (Tuple.first coord) (Tuple.second coord)) bounds)
+                        |> Dict.filter
+                            (\coord _ ->
+                                AsciiCollab.Grid.boundsContains
+                                    (Coord.xy (Tuple.first coord) (Tuple.second coord))
+                                    bounds
+                            )
                         |> Dict.union (List.map (Tuple.mapFirst Coord.toTuple) newCells |> Dict.fromList)
                         |> AsciiCollab.Types.Grid
                 , viewBounds = bounds

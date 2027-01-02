@@ -618,12 +618,16 @@ posix put value =
 
 date : Tree Date root
 date put value =
-    TextNode (Date.toIsoString value) (\text -> Date.fromIsoString (String.trim text) |> Result.toMaybe |> Maybe.map (apply put))
+    TextNode
+        (Date.toIsoString value)
+        (\text -> Date.fromIsoString (String.trim text) |> Result.toMaybe |> Maybe.map (apply put))
 
 
 json : Tree Json.Encode.Value root
 json put value =
-    TextNode (Json.Encode.encode 0 value) (\text -> Json.Decode.decodeString Json.Decode.value text |> Result.toMaybe |> Maybe.map (apply put))
+    TextNode
+        (Json.Encode.encode 0 value)
+        (\text -> Json.Decode.decodeString Json.Decode.value text |> Result.toMaybe |> Maybe.map (apply put))
 
 
 quantity : Tree number root -> Tree (Quantity number units) root
@@ -829,7 +833,10 @@ seqDict keyTree valueTree put values =
                     case List.drop i run of
                         ( key, value ) :: _ ->
                             ( preview (keyTree (Put (\_ -> apply put values)) key)
-                            , \() -> valueTree (Put (\new -> apply put (SeqDict.updateIfExists key (\_ -> new) values))) value
+                            , \() ->
+                                valueTree
+                                    (Put (\new -> apply put (SeqDict.updateIfExists key (\_ -> new) values)))
+                                    value
                             )
 
                         [] ->
@@ -867,7 +874,12 @@ maybe : Tree a root -> Tree (Maybe a) root
 maybe tree put value =
     case value of
         Just a ->
-            VariantNode "Just" 1 (\_ -> tree (Put (\new -> apply put (Just new))) a) [ "Nothing" ] (\_ -> apply put Nothing)
+            VariantNode
+                "Just"
+                1
+                (\_ -> tree (Put (\new -> apply put (Just new))) a)
+                [ "Nothing" ]
+                (\_ -> apply put Nothing)
 
         Nothing ->
             VariantNode "Nothing" 0 noChild [ "Nothing" ] (\_ -> apply put Nothing)

@@ -376,7 +376,11 @@ merge props content =
     in
     Unify
         (\vars s0 ->
-            ( UF.unionS props.var1 props.var2 (IO.makeDescriptor content (min desc1Props.rank desc2Props.rank) Type.noMark Nothing) s0
+            ( UF.unionS
+                props.var1
+                props.var2
+                (IO.makeDescriptor content (min desc1Props.rank desc2Props.rank) Type.noMark Nothing)
+                s0
             , Ok (UnifyOk vars ())
             )
         )
@@ -431,7 +435,12 @@ so far, doing nothing when they are already one class.
 Unlike `unifyS`, the state comes first in the result, as in an `IO` action.
 
 -}
-guardedUnifyS : Vars.Variable -> Vars.Variable -> List Vars.Variable -> IO.State -> ( IO.State, Result UnifyErr (UnifyOk ()) )
+guardedUnifyS :
+    Vars.Variable
+    -> Vars.Variable
+    -> List Vars.Variable
+    -> IO.State
+    -> ( IO.State, Result UnifyErr (UnifyOk ()) )
 guardedUnifyS left right vars s0 =
     let
         ( equivalent, s1 ) =
@@ -823,7 +832,8 @@ unifyComparableRecursive var =
         (UF.get var
             |> IO.andThen
                 (\descProps ->
-                    UF.fresh (IO.makeDescriptor (Type.unnamedFlexSuper Vars.Comparable) descProps.rank Type.noMark Nothing)
+                    UF.fresh
+                        (IO.makeDescriptor (Type.unnamedFlexSuper Vars.Comparable) descProps.rank Type.noMark Nothing)
                 )
         )
         |> andThen (\compVar -> guardedUnify compVar var)
@@ -837,7 +847,14 @@ unifyComparableRecursive var =
 and expansion `realVar` with `otherContent`, following the alias rules in the
 module docstring.
 -}
-unifyAlias : Context -> ModuleName.Canonical -> Name.Name -> List ( Name.Name, Vars.Variable ) -> Vars.Variable -> Vars.Content -> Unify ()
+unifyAlias :
+    Context
+    -> ModuleName.Canonical
+    -> Name.Name
+    -> List ( Name.Name, Vars.Variable )
+    -> Vars.Variable
+    -> Vars.Content
+    -> Unify ()
 unifyAlias ctx home name args realVar otherContent =
     let
         second =
@@ -964,7 +981,9 @@ unifyStructure ctx flatType content otherContent =
                                     merge ctx otherContent
 
                                 Vars.SortedMixed ->
-                                    merge ctx (Vars.Structure (Vars.LambdaSet1 (Vars.LsMembers (IO.unionSortedAsc m1 m2))))
+                                    merge
+                                        ctx
+                                        (Vars.Structure (Vars.LambdaSet1 (Vars.LsMembers (IO.unionSortedAsc m1 m2))))
 
                         ( Vars.LsFrom m1 s1, Vars.LsFrom m2 s2 ) ->
                             merge ctx
@@ -1098,7 +1117,8 @@ unifyRecord context (RecordStructure fields1 ext1) (RecordStructure fields2 ext2
                                         (\sub2 ->
                                             subUnify ext1 sub2
                                                 |> andThen (\_ -> subUnify sub1 ext2)
-                                                |> andThen (\_ -> unifySharedFields context sharedFields otherFields ext)
+                                                |> andThen
+                                                    (\_ -> unifySharedFields context sharedFields otherFields ext)
                                         )
                             )
                 )
@@ -1108,7 +1128,12 @@ unifyRecord context (RecordStructure fields1 ext1) (RecordStructure fields2 ext2
 a mismatch, and then either mismatches or joins the context under a record of
 the shared fields and `otherFields` with extension `ext`.
 -}
-unifySharedFields : Context -> Dict Name.Name ( Vars.Variable, Vars.Variable ) -> Dict Name.Name Vars.Variable -> Vars.Variable -> Unify ()
+unifySharedFields :
+    Context
+    -> Dict Name.Name ( Vars.Variable, Vars.Variable )
+    -> Dict Name.Name Vars.Variable
+    -> Vars.Variable
+    -> Unify ()
 unifySharedFields context sharedFields otherFields ext =
     traverseAll (unifyField context) sharedFields
         |> andThen

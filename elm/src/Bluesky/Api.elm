@@ -153,10 +153,18 @@ feedUrl screen cursor =
             host ++ "app.bsky.feed.getFeed?feed=" ++ escape popularFeed ++ "&limit=" ++ pageSize ++ after
 
         ProfileScreen actor ->
-            host ++ "app.bsky.feed.getAuthorFeed?actor=" ++ escape actor ++ "&filter=posts_and_author_threads&limit=" ++ pageSize ++ after
+            host
+                ++ "app.bsky.feed.getAuthorFeed?actor="
+                ++ escape actor
+                ++ "&filter=posts_and_author_threads&limit="
+                ++ pageSize
+                ++ after
 
         ThreadScreen uri ->
-            host ++ "app.bsky.feed.getPostThread?uri=" ++ escape (Bluesky.PostUri.toString uri) ++ "&depth=6&parentHeight=20"
+            host
+                ++ "app.bsky.feed.getPostThread?uri="
+                ++ escape (Bluesky.PostUri.toString uri)
+                ++ "&depth=6&parentHeight=20"
 
 
 profileUrl : String -> String
@@ -238,7 +246,10 @@ screenFromTyped typed =
                 else
                     String.toLower trimmed
         in
-        if String.isEmpty handle || not (String.all (\char -> Char.isAlphaNum char || char == '.' || char == '-') handle) then
+        if
+            String.isEmpty handle
+                || not (String.all (\char -> Char.isAlphaNum char || char == '.' || char == '-') handle)
+        then
             Nothing
 
         else if String.contains "." handle then
@@ -268,7 +279,10 @@ facetSpans text facets =
                 |> List.head
                 |> Maybe.map .url
 
-        step : Char -> { byte : Int, link : Maybe String, chars : List Char, spans : List Span } -> { byte : Int, link : Maybe String, chars : List Char, spans : List Span }
+        step :
+            Char
+            -> { byte : Int, link : Maybe String, chars : List Char, spans : List Span }
+            -> { byte : Int, link : Maybe String, chars : List Char, spans : List Span }
         step char state =
             let
                 link : Maybe String
@@ -446,14 +460,17 @@ decodeRecord =
 -}
 decodeFacet : Json.Decode.Decoder (List { start : Int, end : Int, url : String })
 decodeFacet =
-    Json.Decode.map3 (\start end urls -> List.filterMap (Maybe.map (\url -> { start = start, end = end, url = url })) urls)
+    Json.Decode.map3
+        (\start end urls -> List.filterMap (Maybe.map (\url -> { start = start, end = end, url = url })) urls)
         (Json.Decode.at [ "index", "byteStart" ] Json.Decode.int)
         (Json.Decode.at [ "index", "byteEnd" ] Json.Decode.int)
         (Json.Decode.field "features"
             (Json.Decode.list
                 (Json.Decode.oneOf
                     [ Json.Decode.map Just (Json.Decode.field "uri" Json.Decode.string)
-                    , Json.Decode.map (\did -> Just ("https://bsky.app/profile/" ++ did)) (Json.Decode.field "did" Json.Decode.string)
+                    , Json.Decode.map
+                        (\did -> Just ("https://bsky.app/profile/" ++ did))
+                        (Json.Decode.field "did" Json.Decode.string)
                     , Json.Decode.succeed Nothing
                     ]
                 )
@@ -531,7 +548,10 @@ decodePicture urlField =
 
 decodeCard : Json.Decode.Decoder Card
 decodeCard =
-    Json.Decode.map4 (\url title description thumb -> { url = url, title = title, description = description, thumb = Maybe.map jpeg thumb })
+    Json.Decode.map4
+        (\url title description thumb ->
+            { url = url, title = title, description = description, thumb = Maybe.map jpeg thumb }
+        )
         (Json.Decode.field "uri" Json.Decode.string)
         (withDefault "title" Json.Decode.string "")
         (withDefault "description" Json.Decode.string "")
@@ -543,7 +563,13 @@ decodeQuote =
     Json.Decode.oneOf
         [ Json.Decode.map4
             (\uri author ( text, created ) embeds ->
-                Quoted { uri = uri, author = author, text = text, date = created, hasMore = not (List.isEmpty (Maybe.withDefault [] embeds)) }
+                Quoted
+                    { uri = uri
+                    , author = author
+                    , text = text
+                    , date = created
+                    , hasMore = not (List.isEmpty (Maybe.withDefault [] embeds))
+                    }
             )
             (Json.Decode.field "uri" (Json.Decode.map Bluesky.PostUri.fromString Json.Decode.string))
             (Json.Decode.field "author" decodeAuthor)
@@ -649,7 +675,12 @@ decodeThread =
                     Thread node ->
                         Json.Decode.succeed
                             (parentEntries node.parent []
-                                ++ { post = node.post, repostedBy = Nothing, replyingTo = Nothing, depth = 0, focused = True }
+                                ++ { post = node.post
+                                   , repostedBy = Nothing
+                                   , replyingTo = Nothing
+                                   , depth = 0
+                                   , focused = True
+                                   }
                                 :: replyEntries 1 node.replies
                             )
 
@@ -694,7 +725,10 @@ replyEntries depth replies =
 
 decodeProfile : Json.Decode.Decoder Profile
 decodeProfile =
-    Json.Decode.map5 (\author description followers follows posts -> { author = author, description = description, followers = followers, follows = follows, posts = posts })
+    Json.Decode.map5
+        (\author description followers follows posts ->
+            { author = author, description = description, followers = followers, follows = follows, posts = posts }
+        )
         decodeAuthor
         (withDefault "description" Json.Decode.string "")
         (count "followersCount")

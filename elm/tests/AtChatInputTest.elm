@@ -64,11 +64,39 @@ suite =
                 ]
             )
         , Test.fuzz
-            (Fuzz.listOfLengthBetween 0 12 (Fuzz.oneOfValues [ "*", "_", "__", "~~", "||", "`", "```", "\n", "> ", "# ", "* ", " ", "a", "word", "@Alice", "#general", "\\", "😀" ]))
+            (Fuzz.listOfLengthBetween
+                0
+                12
+                (Fuzz.oneOfValues
+                    [ "*"
+                    , "_"
+                    , "__"
+                    , "~~"
+                    , "||"
+                    , "`"
+                    , "```"
+                    , "\n"
+                    , "> "
+                    , "# "
+                    , "* "
+                    , " "
+                    , "a"
+                    , "word"
+                    , "@Alice"
+                    , "#general"
+                    , "\\"
+                    , "😀"
+                    ]
+                )
+            )
             "whatever is typed"
             (\parts -> sameText (String.concat parts))
         , Test.fuzz
-            (Fuzz.listOfLengthBetween 0 16 (Fuzz.oneOfValues [ "*", "_", "`", "```", "\n", "> ", "# ", "* ", " ", "word", "@Alice", "\\" ]))
+            (Fuzz.listOfLengthBetween
+                0
+                16
+                (Fuzz.oneOfValues [ "*", "_", "`", "```", "\n", "> ", "# ", "* ", " ", "word", "@Alice", "\\" ])
+            )
             "whatever is typed in the Text editor"
             (\parts ->
                 AtChat.documentSegments (String.concat parts)
@@ -84,28 +112,40 @@ suite =
                     line =
                         "a " ++ String.replace "\n" "" text
                 in
-                AtChat.documentSegments line |> List.filter (\segment -> segment.text /= "") |> Expect.equal (AtChat.inputSegments SeqDict.empty SeqDict.empty line)
+                AtChat.documentSegments line
+                    |> List.filter (\segment -> segment.text /= "")
+                    |> Expect.equal (AtChat.inputSegments SeqDict.empty SeqDict.empty line)
             )
         , Test.test "in the Text editor only a ``` block goes past the end of a line, and nobody is mentioned"
             (\_ ->
                 AtChat.documentSegments "*a\nb* @Alice\n```\n*c*\n\nd\n```\n*e*\n```"
-                    |> List.filter (\segment -> segment.background /= Nothing || segment.font == Sprite.Sans Sprite.Bold)
+                    |> List.filter
+                        (\segment -> segment.background /= Nothing || segment.font == Sprite.Sans Sprite.Bold)
                     |> List.map (\segment -> String.trim segment.text)
                     |> Expect.equal [ "*c*\n\nd", "e" ]
             )
         , Test.test "the Text editor's preview has no markup"
             (\_ ->
-                AtChat.documentPreview "# Title\n*a* and `b`\n\n* one\n* two @Alice\nhttps://elm-lang.org\n```\n*x*\n```\nend"
-                    |> List.map .text
-                    |> String.concat
+                AtChat.documentPreview
+                    "# Title\n*a* and `b`\n\n* one\n* two @Alice\nhttps://elm-lang.org\n```\n*x*\n```\nend"
+                    |> List.map (\block -> String.concat (List.map .text block.segments))
+                    |> String.join "\n"
                     |> Expect.equal "Title\na and b\n\n• one\n• two @Alice\nhttps://elm-lang.org\n\n*x*\n\nend"
+            )
+        , Test.test "in the Text editor's preview a # heading is very big and a ## heading big"
+            (\_ ->
+                AtChat.documentPreview "# a\nb\nc\n## d\n### e"
+                    |> List.map .fontSize
+                    |> Expect.equal [ Sprite.VeryBig, Sprite.Small, Sprite.Big, Sprite.Small ]
             )
         , Test.test "bold is bold, and its stars are dimmed"
             (\_ ->
                 ( look "hi" "say *hi*" |> Maybe.map .font, look "*" "say *hi*" |> Maybe.map .color )
                     |> Expect.equal ( Just (Sprite.Sans Sprite.Bold), Just Color.dimTextColor )
             )
-        , Test.test "code is in the pixel font" (\_ -> look "x" "a `x`" |> Maybe.map .font |> Expect.equal (Just Sprite.Mono))
+        , Test.test
+            "code is in the pixel font"
+            (\_ -> look "x" "a `x`" |> Maybe.map .font |> Expect.equal (Just Sprite.Mono))
         , Test.test "a mention has a background, an unknown name hasn't"
             (\_ ->
                 ( look "@Alice" "@Alice" |> Maybe.andThen .background, look "@Bob" "@Bob" |> Maybe.andThen .background )

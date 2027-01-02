@@ -489,7 +489,12 @@ hexToBytes : String -> Bytes.Encode.Encoder
 hexToBytes hex =
     List.range 0 (String.length hex // 2 - 1)
         |> List.map
-            (\i -> String.slice (i * 2) (i * 2 + 2) hex |> Hex.fromString |> Result.withDefault 0 |> Bytes.Encode.unsignedInt8)
+            (\i ->
+                String.slice (i * 2) (i * 2 + 2) hex
+                    |> Hex.fromString
+                    |> Result.withDefault 0
+                    |> Bytes.Encode.unsignedInt8
+            )
         |> Bytes.Encode.sequence
 
 
@@ -685,7 +690,11 @@ tick isOpen time model =
                 [] ->
                     if model2.now - model2.lastSent >= 30000 then
                         ( { model2 | lastSent = model2.now }
-                        , [ socketSend (Bytes.Encode.encode (Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 2, Bytes.Encode.unsignedInt8 1 ])) ]
+                        , [ socketSend
+                                (Bytes.Encode.encode
+                                    (Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 2, Bytes.Encode.unsignedInt8 1 ])
+                                )
+                          ]
                         )
 
                     else
@@ -852,7 +861,11 @@ updateViewBounds : Coord Units.UiPixels -> Model -> ( Model, List Effect )
 updateViewBounds window model =
     case model.state of
         Loaded local ->
-            if AsciiCollab.Grid.boundsContainsBounds (viewCells 1 window model) (AsciiCollab.LocalGrid.localGrid local).viewBounds then
+            if
+                AsciiCollab.Grid.boundsContainsBounds
+                    (viewCells 1 window model)
+                    (AsciiCollab.LocalGrid.localGrid local).viewBounds
+            then
                 ( model, [] )
 
             else
@@ -861,7 +874,14 @@ updateViewBounds window model =
                         requestedBounds window model
                 in
                 send (AsciiCollab.Types.ChangeViewBounds bounds)
-                    { model | state = Loaded (AsciiCollab.LocalGrid.update (AsciiCollab.Types.ClientChange (AsciiCollab.Types.ViewBoundsChange bounds [])) local) }
+                    { model
+                        | state =
+                            Loaded
+                                (AsciiCollab.LocalGrid.update
+                                    (AsciiCollab.Types.ClientChange (AsciiCollab.Types.ViewBoundsChange bounds []))
+                                    local
+                                )
+                    }
 
         NotLoaded ->
             ( model, [] )
@@ -994,7 +1014,12 @@ followLink window link model =
 
 {-| Offers to hide whoever wrote a character, and lights up everything they wrote.
 -}
-highlightUser : App.Event AsciiCollab.Types.UiId -> AsciiCollab.Types.UserId -> Coord AsciiCollab.Types.AsciiUnit -> Model -> Model
+highlightUser :
+    App.Event AsciiCollab.Types.UiId
+    -> AsciiCollab.Types.UserId
+    -> Coord AsciiCollab.Types.AsciiUnit
+    -> Model
+    -> Model
 highlightUser event userId at model =
     { model
         | contextMenu =
@@ -1679,7 +1704,11 @@ view lazyCache window focused time model =
                       , Ui.triangles
                             { size = canvas
                             , triangles =
-                                Sprite.rectangle Color.white { topLeft = Coord.origin, bottomRight = canvas } Coord.origin canvas
+                                Sprite.rectangle
+                                    Color.white
+                                    { topLeft = Coord.origin, bottomRight = canvas }
+                                    Coord.origin
+                                    canvas
                             }
                       )
                     , ( Coord.xy 8 8, Ui.colorText Color.black (loadingText model) )
@@ -1820,7 +1849,9 @@ toolbarView maxWidth grid model =
                     [ 1, 2, 3 ]
                 )
             , Ui.radioRow (Ui.padXY 7 7)
-                [ tool AsciiCollab.Types.DragTool (iconView (Sprite.wholeSprite Color.textColor Sprites.IconDrag Coord.origin))
+                [ tool
+                    AsciiCollab.Types.DragTool
+                    (iconView (Sprite.wholeSprite Color.textColor Sprites.IconDrag Coord.origin))
                 , tool AsciiCollab.Types.SelectTool selectIcon
                 , tool AsciiCollab.Types.HighlightTool highlightIcon
                 ]
@@ -1949,7 +1980,9 @@ usersView window grid model =
                             :: List.map
                                 (\userId ->
                                     Ui.selectableButton
-                                        { id = UiId.AsciiCollab (AsciiCollab.Types.UnhideButton userId), pad = Ui.padXY 6 3 }
+                                        { id = UiId.AsciiCollab (AsciiCollab.Types.UnhideButton userId)
+                                        , pad = Ui.padXY 6 3
+                                        }
                                         (active == Just userId)
                                         (Ui.row 6 [ colorSquare userId, Ui.text "Unhide" ])
                                 )
@@ -1990,7 +2023,10 @@ notifyMeView canvas model =
 
         paragraph : Color -> String -> Ui.Element UiId
         paragraph color text =
-            Ui.customTextWrapped App.bodySize width [ { text = text, color = color, font = App.sans, decorations = [], link = Nothing } ]
+            Ui.customTextWrapped
+                App.bodySize
+                width
+                [ { text = text, color = color, font = App.sans, decorations = [], link = Nothing } ]
 
         button : AsciiCollab.Types.UiId -> String -> Ui.Element UiId
         button id label =
@@ -2097,7 +2133,10 @@ notifyMeView canvas model =
                     []
 
                 WaitingOnConfirmation ->
-                    [ paragraph Color.textColor "A confirmation email has been sent. Click on the link in it to begin getting notifications. If you don't see it, check your spam folder." ]
+                    [ paragraph
+                        Color.textColor
+                        "A confirmation email has been sent. Click on the link in it to begin getting notifications. If you don't see it, check your spam folder."
+                    ]
             ]
                 |> List.concat
                 |> shown
@@ -2122,7 +2161,14 @@ formError form =
 -- THE GRID
 
 
-gridView : Ui.LazyCache UiId -> Coord Units.UiPixels -> Bool -> Maybe Time.Posix -> AsciiCollab.LocalGrid.LocalGrid -> Model -> Ui.Element UiId
+gridView :
+    Ui.LazyCache UiId
+    -> Coord Units.UiPixels
+    -> Bool
+    -> Maybe Time.Posix
+    -> AsciiCollab.LocalGrid.LocalGrid
+    -> Model
+    -> Ui.Element UiId
 gridView lazyCache window focused time grid model =
     let
         canvas : Coord Units.UiPixels
@@ -2150,7 +2196,10 @@ gridView lazyCache window focused time grid model =
             AsciiCollab.Grid.cellsIn (viewCells 0 window model) grid.grid
                 |> List.map
                     (\( ( x, y ), cell ) ->
-                        ( characterPosition window (Coord.xy (x * AsciiCollab.Grid.cellSize) (y * AsciiCollab.Grid.cellSize)) model
+                        ( characterPosition
+                            window
+                            (Coord.xy (x * AsciiCollab.Grid.cellSize) (y * AsciiCollab.Grid.cellSize))
+                            model
                         , cell
                         )
                     )
@@ -2218,7 +2267,8 @@ cellView style hidden cell =
             { size = cellPixels style.zoom
             , triangles =
                 Array.toIndexedList characters
-                    |> List.concatMap (\( index, ( _, ascii ) ) -> characterTriangles style.zoom Color.black index ascii)
+                    |> List.concatMap
+                        (\( index, ( _, ascii ) ) -> characterTriangles style.zoom Color.black index ascii)
             }
 
 
@@ -2240,13 +2290,21 @@ cellTriangles zoom highlight characters =
         size =
             cellPixels zoom
 
-        shown : List { index : Int, ascii : AsciiCollab.Types.Ascii, userId : AsciiCollab.Types.UserId, lighter : Float }
+        shown :
+            List
+                { index : Int
+                , ascii : AsciiCollab.Types.Ascii
+                , userId : AsciiCollab.Types.UserId
+                , lighter : Float
+                }
         shown =
             Array.toIndexedList characters
                 |> List.filterMap
                     (\( index, ( author, ascii ) ) ->
                         Maybe.map2
-                            (\userId { lighter } -> { index = index, ascii = ascii, userId = userId, lighter = lighter })
+                            (\userId { lighter } ->
+                                { index = index, ascii = ascii, userId = userId, lighter = lighter }
+                            )
                             author
                             (highlight author)
                     )
@@ -2258,7 +2316,11 @@ cellTriangles zoom highlight characters =
                 (\character acc ->
                     let
                         new =
-                            { index = character.index, length = 1, userId = character.userId, lighter = character.lighter }
+                            { index = character.index
+                            , length = 1
+                            , userId = character.userId
+                            , lighter = character.lighter
+                            }
                     in
                     case acc of
                         run :: rest ->
@@ -2329,7 +2391,12 @@ zoomedCharacter zoom color position char =
 {-| The selection's outline, with the character that typing goes to filled in while the app
 has the keyboard focus. Drawn under the text.
 -}
-cursorTriangles : Coord Units.UiPixels -> Bool -> AsciiCollab.Types.UserId -> Model -> List (Sprite.Triangle Units.UiPixels)
+cursorTriangles :
+    Coord Units.UiPixels
+    -> Bool
+    -> AsciiCollab.Types.UserId
+    -> Model
+    -> List (Sprite.Triangle Units.UiPixels)
 cursorTriangles window focused userId model =
     let
         (AsciiCollab.Types.Bounds bounds) =
@@ -2368,7 +2435,13 @@ cursorTriangles window focused userId model =
 
 {-| A link in blue, underlined, over how it is drawn otherwise.
 -}
-linkTriangles : Coord Units.UiPixels -> SeqSet AsciiCollab.Types.UserId -> AsciiCollab.LocalGrid.LocalGrid -> AsciiCollab.Hyperlink.Hyperlink -> Model -> List (Sprite.Triangle Units.UiPixels)
+linkTriangles :
+    Coord Units.UiPixels
+    -> SeqSet AsciiCollab.Types.UserId
+    -> AsciiCollab.LocalGrid.LocalGrid
+    -> AsciiCollab.Hyperlink.Hyperlink
+    -> Model
+    -> List (Sprite.Triangle Units.UiPixels)
 linkTriangles window hidden grid link model =
     let
         position : Coord Units.UiPixels
@@ -2376,7 +2449,9 @@ linkTriangles window hidden grid link model =
             characterPosition window link.position model
     in
     (AsciiCollab.Grid.textIn
-        (AsciiCollab.Types.Bounds { min = link.position, max = Coord.plus (Coord.xy (link.length - 1) 0) link.position })
+        (AsciiCollab.Types.Bounds
+            { min = link.position, max = Coord.plus (Coord.xy (link.length - 1) 0) link.position }
+        )
         hidden
         grid.grid
         |> String.toList
@@ -2568,7 +2643,10 @@ parseEmailAddress text =
                             && not (List.isEmpty tld)
                             && List.all isTld tld
                     then
-                        Just (AsciiCollab.Types.EmailAddress { localPart = localPart, tags = tags, domain = domain, tld = tld })
+                        Just
+                            (AsciiCollab.Types.EmailAddress
+                                { localPart = localPart, tags = tags, domain = domain, tld = tld }
+                            )
 
                     else
                         Nothing

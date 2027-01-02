@@ -70,7 +70,11 @@ unpack { download, file, patches } =
             LargeData.get download
     in
     (if Bytes.Decode.decode (Bytes.Decode.string 2) bytes == Just "PK" then
-        case Zip.entries bytes |> Maybe.withDefault [] |> List.filter (\entry -> String.endsWith file (String.toLower entry.name)) of
+        case
+            Zip.entries bytes
+                |> Maybe.withDefault []
+                |> List.filter (\entry -> String.endsWith file (String.toLower entry.name))
+        of
             entry :: _ ->
                 Zip.contents entry bytes |> Result.fromMaybe "the zip file is broken."
 
@@ -84,7 +88,10 @@ unpack { download, file, patches } =
             (\found ->
                 case patches of
                     Just whole ->
-                        Result.map2 (\patch wad -> ElmDoom.Wad.toBytes (ElmDoom.Wad.patch patch wad)) (ElmDoom.Wad.fromBytes found) (ElmDoom.Wad.fromBytes (LargeData.get whole))
+                        Result.map2
+                            (\patch wad -> ElmDoom.Wad.toBytes (ElmDoom.Wad.patch patch wad))
+                            (ElmDoom.Wad.fromBytes found)
+                            (ElmDoom.Wad.fromBytes (LargeData.get whole))
                             |> Result.mapError (\problem -> problem ++ ".")
 
                     Nothing ->

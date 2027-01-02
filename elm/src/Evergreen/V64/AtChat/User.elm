@@ -51,8 +51,24 @@ type alias BackendUser =
     , discordNotifyOnAllMessages : SeqSet (Discord.Id Discord.GuildId)
     , slackNotifyOnAllMessages : SeqSet (Slack.Id Slack.TeamId)
     , directMentions : SeqDict (Id GuildId) (NonemptyDict ( Id ChannelId, ThreadRoute ) OneOrGreater)
-    , discordDirectMentions : SeqDict (Discord.Id Discord.GuildId) (NonemptyDict ( Discord.Id Discord.ChannelId, ThreadRoute ) OneOrGreater)
-    , slackDirectMentions : SeqDict (Slack.Id Slack.TeamId) (NonemptyDict ( Slack.Id Slack.ChannelId, ThreadRoute ) OneOrGreater)
+    , discordDirectMentions :
+        SeqDict
+            (Discord.Id Discord.GuildId)
+            (NonemptyDict
+                ( Discord.Id Discord.ChannelId
+                , ThreadRoute
+                )
+                OneOrGreater
+            )
+    , slackDirectMentions :
+        SeqDict
+            (Slack.Id Slack.TeamId)
+            (NonemptyDict
+                ( Slack.Id Slack.ChannelId
+                , ThreadRoute
+                )
+                OneOrGreater
+            )
     , lastPushNotification : Maybe Time.Posix
     , linkDiscordAcknowledgementIsChecked : Bool
     , linkSlackAcknowledgementIsChecked : Bool
@@ -107,8 +123,24 @@ type alias FrontendCurrentUser =
     , discordNotifyOnAllMessages : SeqSet (Discord.Id Discord.GuildId)
     , slackNotifyOnAllMessages : SeqSet (Slack.Id Slack.TeamId)
     , directMentions : SeqDict (Id GuildId) (NonemptyDict ( Id ChannelId, ThreadRoute ) OneOrGreater)
-    , discordDirectMentions : SeqDict (Discord.Id Discord.GuildId) (NonemptyDict ( Discord.Id Discord.ChannelId, ThreadRoute ) OneOrGreater)
-    , slackDirectMentions : SeqDict (Slack.Id Slack.TeamId) (NonemptyDict ( Slack.Id Slack.ChannelId, ThreadRoute ) OneOrGreater)
+    , discordDirectMentions :
+        SeqDict
+            (Discord.Id Discord.GuildId)
+            (NonemptyDict
+                ( Discord.Id Discord.ChannelId
+                , ThreadRoute
+                )
+                OneOrGreater
+            )
+    , slackDirectMentions :
+        SeqDict
+            (Slack.Id Slack.TeamId)
+            (NonemptyDict
+                ( Slack.Id Slack.ChannelId
+                , ThreadRoute
+                )
+                OneOrGreater
+            )
     , lastPushNotification : Maybe Time.Posix
     , linkDiscordAcknowledgementIsChecked : Bool
     , linkSlackAcknowledgementIsChecked : Bool

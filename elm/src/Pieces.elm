@@ -650,7 +650,11 @@ absorb segment state =
 
                         Changed start count replaced ->
                             if isSmall state.small old && not (isOneForOne count replaced) then
-                                { state | done = Changed start (at + (Tuple.second old).count - start) (replaced ++ [ old ]) :: before }
+                                { state
+                                    | done =
+                                        Changed start (at + (Tuple.second old).count - start) (replaced ++ [ old ])
+                                            :: before
+                                }
 
                             else
                                 { state | done = segment :: state.done }
@@ -763,7 +767,10 @@ joinSmall most drafts =
                 _ ->
                     ( state.count, Fresh (join (List.reverse state.fresh)) ) :: state.done
 
-        keep : ( Int, Draft ) -> { count : Int, width : Int, fresh : List Bytes, done : List ( Int, Draft ) } -> { count : Int, width : Int, fresh : List Bytes, done : List ( Int, Draft ) }
+        keep :
+            ( Int, Draft )
+            -> { count : Int, width : Int, fresh : List Bytes, done : List ( Int, Draft ) }
+            -> { count : Int, width : Int, fresh : List Bytes, done : List ( Int, Draft ) }
         keep draft state =
             { count = 0, width = 0, fresh = [], done = draft :: flush state }
     in
@@ -868,7 +875,12 @@ save next draft =
         ( part, numbered ) =
             number draft { next = next, pieces = [], refs = [] }
     in
-    { pieces = List.reverse numbered.pieces, width = partWidth part, part = part, next = numbered.next, refs = numbered.refs }
+    { pieces = List.reverse numbered.pieces
+    , width = partWidth part
+    , part = part
+    , next = numbered.next
+    , refs = numbered.refs
+    }
 
 
 type alias Numbered =

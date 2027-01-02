@@ -160,7 +160,9 @@ mediumQuery query =
             , ( "variables"
               , Json.Encode.object
                     [ ( "query", Json.Encode.string query )
-                    , ( "paging", Json.Encode.object [ ( "limit", Json.Encode.int 10 ), ( "page", Json.Encode.int 0 ) ] )
+                    , ( "paging"
+                      , Json.Encode.object [ ( "limit", Json.Encode.int 10 ), ( "page", Json.Encode.int 0 ) ]
+                      )
                     ]
               )
             ]

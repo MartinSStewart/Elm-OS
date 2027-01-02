@@ -86,13 +86,18 @@ suite =
             (\_ ->
                 Expect.equal
                     (List.repeat 6 (Just True))
-                    (List.map (\formula -> Maybe.map isSyntaxError (b1 [] formula)) [ "=", "=1+", "=(1", "=1 2", "=SUM(1", "=1$" ])
+                    (List.map
+                        (\formula -> Maybe.map isSyntaxError (b1 [] formula))
+                        [ "=", "=1+", "=(1", "=1 2", "=SUM(1", "=1$" ]
+                    )
             )
         , Test.test "a long doubling chain is quick"
             (\_ ->
                 Expect.equal (number (2 ^ 39))
                     (Dict.get (Spreadsheet.Formula.indexOf 0 39)
-                        (Spreadsheet.Formula.evaluate (Dict.fromList (( 0, "1" ) :: List.map doubles (List.range 1 39))))
+                        (Spreadsheet.Formula.evaluate
+                            (Dict.fromList (( 0, "1" ) :: List.map doubles (List.range 1 39)))
+                        )
                     )
             )
         ]

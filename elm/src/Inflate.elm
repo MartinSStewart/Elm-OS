@@ -42,7 +42,16 @@ zlib longestRow rows acc bytes =
         flg =
             ByteWords.byteAt 1 words
     in
-    if Bytes.width bytes >= 2 && Bitwise.and cmf 0x0F == 8 && modBy 31 (cmf * 256 + flg) == 0 && Bitwise.and flg 0x20 == 0 then
+    if
+        Bytes.width bytes
+            >= 2
+            && Bitwise.and cmf 0x0F
+            == 8
+            && modBy 31 (cmf * 256 + flg)
+            == 0
+            && Bitwise.and flg 0x20
+            == 0
+    then
         inflate longestRow rows acc { words = words, from = 2, width = Bytes.width bytes }
 
     else
@@ -76,7 +85,9 @@ inflate longestRow rows acc { words, from, width } =
         Just acc
 
     else
-        blocks { words = words, bits = width * 8, rows = rows, slots = slots } { pos = 8 * from, cur = [], curLen = 0, out = out }
+        blocks
+            { words = words, bits = width * 8, rows = rows, slots = slots }
+            { pos = 8 * from, cur = [], curLen = 0, out = out }
 
 
 type alias Context acc =
@@ -241,7 +252,15 @@ ringSliceHelp slots ring start page end done =
                     start
                     (page - 1)
                     end
-                    (FlatArray.foldl (::) done (FlatArray.slice (last - (min end (first + pageSize) - 1 - first)) (last - (max start first - first) + 1) reversed))
+                    (FlatArray.foldl
+                        (::)
+                        done
+                        (FlatArray.slice
+                            (last - (min end (first + pageSize) - 1 - first))
+                            (last - (max start first - first) + 1)
+                            reversed
+                        )
+                    )
 
             Nothing ->
                 done
@@ -640,7 +659,37 @@ readLengths words table pos n reversed =
 
 lengthBases : FlatArray Int
 lengthBases =
-    FlatArray.fromList [ 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 ]
+    FlatArray.fromList
+        [ 3
+        , 4
+        , 5
+        , 6
+        , 7
+        , 8
+        , 9
+        , 10
+        , 11
+        , 13
+        , 15
+        , 17
+        , 19
+        , 23
+        , 27
+        , 31
+        , 35
+        , 43
+        , 51
+        , 59
+        , 67
+        , 83
+        , 99
+        , 115
+        , 131
+        , 163
+        , 195
+        , 227
+        , 258
+        ]
 
 
 lengthExtras : FlatArray Int
@@ -650,12 +699,44 @@ lengthExtras =
 
 distanceBases : FlatArray Int
 distanceBases =
-    FlatArray.fromList [ 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 ]
+    FlatArray.fromList
+        [ 1
+        , 2
+        , 3
+        , 4
+        , 5
+        , 7
+        , 9
+        , 13
+        , 17
+        , 25
+        , 33
+        , 49
+        , 65
+        , 97
+        , 129
+        , 193
+        , 257
+        , 385
+        , 513
+        , 769
+        , 1025
+        , 1537
+        , 2049
+        , 3073
+        , 4097
+        , 6145
+        , 8193
+        , 12289
+        , 16385
+        , 24577
+        ]
 
 
 distanceExtras : FlatArray Int
 distanceExtras =
-    FlatArray.fromList [ 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 ]
+    FlatArray.fromList
+        [ 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 ]
 
 
 {-| A block's codes, up to its end code.
@@ -727,7 +808,14 @@ codes context lengths distances pos cur curLen out =
             else
                 case copy context back length cur curLen out of
                     Going copied ->
-                        codes context lengths distances (max nextPos (pos3 + distanceExtra)) copied.cur copied.curLen copied.out
+                        codes
+                            context
+                            lengths
+                            distances
+                            (max nextPos (pos3 + distanceExtra))
+                            copied.cur
+                            copied.curLen
+                            copied.out
 
                     done ->
                         done

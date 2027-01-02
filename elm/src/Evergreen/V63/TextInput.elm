@@ -41,11 +41,19 @@ type alias State =
 
 init : Model
 init =
-    { current = { cursorPosition = 0, cursorSize = 0, text = "" }, undoHistory = [], redoHistory = [], lastClick = Nothing }
+    { current = { cursorPosition = 0, cursorSize = 0, text = "" }
+    , undoHistory = []
+    , redoHistory = []
+    , lastClick = Nothing
+    }
 
 
 {-| How a text input looks: its font and size, its width, and whether it shows a dot for each
 character instead of the text (for passwords).
 -}
 type alias Style =
-    { font : Evergreen.V63.Sprite.Font, fontSize : Evergreen.V63.Sprite.FontSize, width : Quantity Int Evergreen.V54.Units.UiPixels, masked : Bool }
+    { font : Evergreen.V63.Sprite.Font
+    , fontSize : Evergreen.V63.Sprite.FontSize
+    , width : Quantity Int Evergreen.V54.Units.UiPixels
+    , masked : Bool
+    }

@@ -32,7 +32,15 @@ session : List HostIn
 session =
     [ Ok
         (HostMessage.Displays
-            [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+            [ { id = 33
+              , name = "eDP-1"
+              , position = Coord.xy 0 0
+              , size = Coord.xy 1920 1080
+              , sizeMm = ( 0, 0 )
+              , refreshHz = 60
+              , chosenScale = Nothing
+              }
+            ]
         )
     , Ok (HostMessage.Renderer { gpu = False, name = "rasteriser in /init", hardwareCursor = False })
     , Ok (HostMessage.Frame 1000.5 (Time.millisToPosix 0))
@@ -52,7 +60,13 @@ session =
     , Ok (HostMessage.Wheel -1)
     , Err "a message that couldn't be read"
     ]
-        ++ List.concatMap (\n -> [ Ok (HostMessage.Key n True False), Ok (HostMessage.Frame (toFloat (2000 + n)) (Time.millisToPosix 0)) ]) (List.range 16 25)
+        ++ List.concatMap
+            (\n ->
+                [ Ok (HostMessage.Key n True False)
+                , Ok (HostMessage.Frame (toFloat (2000 + n)) (Time.millisToPosix 0))
+                ]
+            )
+            (List.range 16 25)
 
 
 {-| A message from the host as the program gets it, or why it couldn't be read.
@@ -179,7 +193,8 @@ hostEffect upto effect ( answers, host ) =
                 | snapshot =
                     -- Nothing if a piece isn't one the host has.
                     List.foldr (\( _, data ) rest -> Maybe.map2 (::) data rest) (Just []) stored
-                        |> Maybe.map (\all -> Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.bytes all)))
+                        |> Maybe.map
+                            (\all -> Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.bytes all)))
                 , pieces = List.filterMap (\( id, data ) -> Maybe.map (Tuple.pair id) data) stored |> Dict.fromList
                 , log = List.filter (\( n, _ ) -> n > seq) host.log
               }
@@ -204,12 +219,18 @@ bootWith httpInFlight early later host =
             host.last
 
         ( earlyMsgs, logged ) =
-            List.foldl (\message ( msgs, h ) -> logMessage message h |> Tuple.mapFirst (\m -> msgs ++ [ m ])) ( [], host ) early
+            List.foldl
+                (\message ( msgs, h ) -> logMessage message h |> Tuple.mapFirst (\m -> msgs ++ [ m ]))
+                ( [], host )
+                early
 
         started =
             run upto (Persist.DataDisk (Just "/data") httpInFlight [] :: earlyMsgs) ( Tuple.first Persist.init, logged )
     in
-    List.foldl (\message ( state, h ) -> logMessage message h |> (\( m, h2 ) -> run upto [ m ] ( state, h2 ))) started later
+    List.foldl
+        (\message ( state, h ) -> logMessage message h |> (\( m, h2 ) -> run upto [ m ] ( state, h2 )))
+        started
+        later
         |> Tuple.mapFirst appModel
 
 
@@ -219,7 +240,9 @@ pictures and letters are in the textures, which the frames drawn note (Main.draw
 -}
 appModel : Persist.Model Main.Model Main.Msg -> Maybe Main.Model
 appModel state =
-    Persist.appModel state |> Maybe.map (\model -> { model | lastSnapshot = Nothing, msgHistory = MsgHistory.empty, imageCache = ImageCache.empty })
+    Persist.appModel state
+        |> Maybe.map
+            (\model -> { model | lastSnapshot = Nothing, msgHistory = MsgHistory.empty, imageCache = ImageCache.empty })
 
 
 boot : Host -> List HostIn -> ( Maybe Main.Model, Host )
@@ -263,7 +286,11 @@ afterRestart messages =
 -}
 restartedAt15 : Main.Model
 restartedAt15 =
-    directMsgs (List.map hostMsg (List.take 15 session) ++ [ Main.persistConfig.httpInterrupted "geo" ] ++ List.map hostMsg (List.drop 15 session))
+    directMsgs
+        (List.map hostMsg (List.take 15 session)
+            ++ [ Main.persistConfig.httpInterrupted "geo" ]
+            ++ List.map hostMsg (List.drop 15 session)
+        )
 
 
 text : String -> Bytes
@@ -335,7 +362,9 @@ suite =
 
                     -- Nothing is reset on a restart: the last boot's wifi is there until
                     -- the host says otherwise.
-                    , \_ -> Maybe.map (\m -> m.network.wifiStatus.ssid) second |> Expect.equal (Just (Network.Types.stringToSsid "Home"))
+                    , \_ ->
+                        Maybe.map (\m -> m.network.wifiStatus.ssid) second
+                            |> Expect.equal (Just (Network.Types.stringToSsid "Home"))
                     ]
                     ()
             )
@@ -367,17 +396,26 @@ suite =
                             host.log
                 in
                 -- The log replayed, then its last five messages again.
-                run host.last (Persist.DataDisk (Just "/data") [] [] :: again) ( Tuple.first Persist.init, { host | snapshot = Nothing } )
+                run
+                    host.last
+                    (Persist.DataDisk (Just "/data") [] [] :: again)
+                    ( Tuple.first Persist.init, { host | snapshot = Nothing } )
                     |> Tuple.first
                     |> appModel
                     |> Expect.equal (Just (afterRestart (List.take 15 session)))
             )
-        , Test.test "the Code app's modules have their texts again before the log is replayed, which would print them for each message"
+        , Test.test
+            "the Code app's modules have their texts again before the log is replayed, which would print them for each message"
             (\_ ->
                 let
                     modules : SeqDict String Code.Module.Module
                     modules =
-                        SeqDict.fromList [ ( "A", Code.Module.read (Code.Module.fromText "module A exposing (x)\n\nimport B\n\n\nx =\n    1\n") ) ]
+                        SeqDict.fromList
+                            [ ( "A"
+                              , Code.Module.read
+                                    (Code.Module.fromText "module A exposing (x)\n\nimport B\n\n\nx =\n    1\n")
+                              )
+                            ]
 
                     init : Main.Model
                     init =
@@ -396,7 +434,11 @@ suite =
                         [ Persist.DataDisk (Just "/data") [] [] ]
 
                     ( _, host ) =
-                        runWith { config | init = { init | code = { code | saved = modules } } } 0 start ( Tuple.first Persist.init, emptyHost )
+                        runWith
+                            { config | init = { init | code = { code | saved = modules } } }
+                            0
+                            start
+                            ( Tuple.first Persist.init, emptyHost )
                 in
                 run 0 start ( Tuple.first Persist.init, host )
                     |> Tuple.first
@@ -407,7 +449,13 @@ suite =
         , Test.test "the Model notes how big the snapshot it just wrote was"
             (\_ ->
                 run 0 [ Persist.DataDisk (Just "/data") [] [] ] ( Tuple.first Persist.init, emptyHost )
-                    |> (\( state, host ) -> ( Persist.appModel state |> Maybe.andThen .lastSnapshot |> Maybe.map (\snapshot -> snapshot.bytes > 0), host.snapshot /= Nothing ))
+                    |> (\( state, host ) ->
+                            ( Persist.appModel state
+                                |> Maybe.andThen .lastSnapshot
+                                |> Maybe.map (\snapshot -> snapshot.bytes > 0)
+                            , host.snapshot /= Nothing
+                            )
+                       )
                     |> Expect.equal ( Just True, True )
             )
         , Test.test "a snapshot whose log wasn't trimmed skips the messages it has"

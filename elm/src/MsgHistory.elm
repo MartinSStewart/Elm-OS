@@ -62,7 +62,17 @@ type alias Entry =
 -}
 empty : MsgHistory
 empty =
-    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, recentSince = Nothing, older = [], halfFull = 5000, afterSnapshot = 1, afterOlderSnapshot = 1 }
+    MsgHistory
+        { recording = True
+        , nextNumber = 1
+        , recent = []
+        , recentCount = 0
+        , recentSince = Nothing
+        , older = []
+        , halfFull = 5000
+        , afterSnapshot = 1
+        , afterOlderSnapshot = 1
+        }
 
 
 {-| Whether msgs that began at `since` are a minute old: no msg is kept for longer than about two.
@@ -74,16 +84,47 @@ isOld since now =
         |> Maybe.withDefault False
 
 
-record : { time : Maybe Time.Posix, isRoutine : Bool, msg : Inspect.Value, note : String, changes : () -> List Inspect.Change, updateMsg : Inspect.Value, before : Inspect.Value, after : Inspect.Value, callsBefore : Inspect.Calls, callsAfter : Inspect.Calls } -> MsgHistory -> MsgHistory
+record :
+    { time : Maybe Time.Posix
+    , isRoutine : Bool
+    , msg : Inspect.Value
+    , note : String
+    , changes : () -> List Inspect.Change
+    , updateMsg : Inspect.Value
+    , before : Inspect.Value
+    , after : Inspect.Value
+    , callsBefore : Inspect.Calls
+    , callsAfter : Inspect.Calls
+    }
+    -> MsgHistory
+    -> MsgHistory
 record new ((MsgHistory history) as unchanged) =
     if history.recording then
         let
             entry : Entry
             entry =
-                { number = history.nextNumber, time = new.time, isRoutine = new.isRoutine, msg = new.msg, note = new.note, changes = new.changes, updateMsg = new.updateMsg, before = new.before, after = new.after, callsBefore = new.callsBefore, callsAfter = new.callsAfter }
+                { number = history.nextNumber
+                , time = new.time
+                , isRoutine = new.isRoutine
+                , msg = new.msg
+                , note = new.note
+                , changes = new.changes
+                , updateMsg = new.updateMsg
+                , before = new.before
+                , after = new.after
+                , callsBefore = new.callsBefore
+                , callsAfter = new.callsAfter
+                }
         in
         if history.recentCount >= history.halfFull || isOld history.recentSince new.time then
-            MsgHistory { history | nextNumber = history.nextNumber + 1, recent = [ entry ], recentCount = 1, recentSince = new.time, older = history.recent }
+            MsgHistory
+                { history
+                    | nextNumber = history.nextNumber + 1
+                    , recent = [ entry ]
+                    , recentCount = 1
+                    , recentSince = new.time
+                    , older = history.recent
+                }
 
         else
             MsgHistory
@@ -186,7 +227,13 @@ readable history entry =
             , changes =
                 \() ->
                     entry.changes ()
-                        |> List.map (\change -> { change | before = Inspect.withoutLargeData change.before, after = Inspect.withoutLargeData change.after })
+                        |> List.map
+                            (\change ->
+                                { change
+                                    | before = Inspect.withoutLargeData change.before
+                                    , after = Inspect.withoutLargeData change.after
+                                }
+                            )
         }
 
 

@@ -200,7 +200,11 @@ type alias LoggedInData =
 
 
 type alias CallPeers =
-    SeqDict ( Evergreen.V65.AtChat.Id.Id Evergreen.V65.AtChat.Id.UserId, Evergreen.V59.AtChat.Effect.Lamdera.ClientId ) Evergreen.V65.AtChat.Call.RemoteCallData
+    SeqDict
+        ( Evergreen.V65.AtChat.Id.Id Evergreen.V65.AtChat.Id.UserId
+        , Evergreen.V59.AtChat.Effect.Lamdera.ClientId
+        )
+        Evergreen.V65.AtChat.Call.RemoteCallData
 
 
 {-| A file picked to go with a message. In an encrypted direct message it is sent encrypted with

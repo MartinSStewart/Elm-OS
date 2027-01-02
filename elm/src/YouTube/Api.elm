@@ -27,6 +27,7 @@ module YouTube.Api exposing
     , searchRequest
     , startRequest
     , target
+    , videoAddress
     , videoFrom
     , videoRequest
     , viewsText
@@ -199,7 +200,11 @@ ask client endpoint fields =
                 [ ( "client"
                   , Json.Encode.object
                         (List.map (Tuple.mapSecond Json.Encode.string)
-                            (( "clientName", client.name ) :: ( "clientVersion", client.version ) :: ( "hl", "en" ) :: client.details)
+                            (( "clientName", client.name )
+                                :: ( "clientVersion", client.version )
+                                :: ( "hl", "en" )
+                                :: client.details
+                            )
                         )
                   )
                 ]
@@ -344,6 +349,21 @@ errorText error =
 type Target
     = VideoTarget YouTube.Types.VideoId
     | ChannelTarget YouTube.Types.ChannelId
+
+
+{-| The address of a video's page on its site, which `target` reads back.
+-}
+videoAddress : YouTube.Types.VideoId -> String
+videoAddress videoId =
+    case videoId of
+        YouTube.Types.YouTubeVideo id ->
+            "https://www.youtube.com/watch?v=" ++ id
+
+        YouTube.Types.VimeoVideo id ->
+            "https://vimeo.com/" ++ id
+
+        YouTube.Types.BilibiliVideo id ->
+            "https://www.bilibili.com/video/" ++ id
 
 
 {-| What an address on YouTube, Vimeo or bilibili leads to; Nothing for any other.
@@ -603,7 +623,11 @@ decodeRelated =
     Json.Decode.map2 Tuple.pair
         (optional
             (Json.Decode.at [ "contents", "twoColumnWatchNextResults", "results", "results", "contents" ]
-                (Json.Decode.list (Json.Decode.maybe (Json.Decode.at [ "videoSecondaryInfoRenderer", "owner", "videoOwnerRenderer" ] decodeOwner)))
+                (Json.Decode.list
+                    (Json.Decode.maybe
+                        (Json.Decode.at [ "videoSecondaryInfoRenderer", "owner", "videoOwnerRenderer" ] decodeOwner)
+                    )
+                )
                 |> Json.Decode.map (\owners -> List.filterMap identity owners |> List.head)
             )
             Nothing
@@ -616,7 +640,9 @@ decodeRelated =
 decodeOwner : Json.Decode.Decoder Channel
 decodeOwner =
     Json.Decode.map4 Channel
-        (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] Json.Decode.string |> Json.Decode.map YouTube.Types.YouTubeChannel)
+        (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] Json.Decode.string
+            |> Json.Decode.map YouTube.Types.YouTubeChannel
+        )
         (Json.Decode.field "title" decodeText)
         (optional (Json.Decode.field "subscriberCountText" decodeText) "")
         (optional (Json.Decode.field "thumbnail" decodeAvatar) "")
@@ -654,7 +680,10 @@ parts =
 
                          else if name == "continuationItemRenderer" then
                             Json.Decode.map (\more -> [ MorePart more ])
-                                (Json.Decode.at [ "continuationEndpoint", "continuationCommand", "token" ] Json.Decode.string)
+                                (Json.Decode.at
+                                    [ "continuationEndpoint", "continuationCommand", "token" ]
+                                    Json.Decode.string
+                                )
 
                          else if List.member name boxes then
                             parts
@@ -714,11 +743,19 @@ decodeVideo =
         (Json.Decode.maybe
             (Json.Decode.oneOf
                 [ Json.Decode.at [ "ownerText", "runs" ]
-                    (Json.Decode.index 0 (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] Json.Decode.string))
+                    (Json.Decode.index
+                        0
+                        (Json.Decode.at [ "navigationEndpoint", "browseEndpoint", "browseId" ] Json.Decode.string)
+                    )
 
                 -- A video that channels made together has only its first channel here.
                 , Json.Decode.at
-                    [ "channelThumbnailSupportedRenderers", "channelThumbnailWithLinkRenderer", "navigationEndpoint", "browseEndpoint", "browseId" ]
+                    [ "channelThumbnailSupportedRenderers"
+                    , "channelThumbnailWithLinkRenderer"
+                    , "navigationEndpoint"
+                    , "browseEndpoint"
+                    , "browseId"
+                    ]
                     Json.Decode.string
                 ]
             )
@@ -892,7 +929,15 @@ decodeLockup =
                         (optional lockupLength "")
                         (Json.Decode.maybe
                             (metadata
-                                [ "image", "decoratedAvatarViewModel", "rendererContext", "commandContext", "onTap", "innertubeCommand", "browseEndpoint", "browseId" ]
+                                [ "image"
+                                , "decoratedAvatarViewModel"
+                                , "rendererContext"
+                                , "commandContext"
+                                , "onTap"
+                                , "innertubeCommand"
+                                , "browseEndpoint"
+                                , "browseId"
+                                ]
                                 Json.Decode.string
                             )
                         )
@@ -910,12 +955,15 @@ lockupLength =
         (Json.Decode.list
             (optional
                 (Json.Decode.at [ "thumbnailBottomOverlayViewModel", "badges" ]
-                    (Json.Decode.list (optional (Json.Decode.at [ "thumbnailBadgeViewModel", "text" ] Json.Decode.string) ""))
+                    (Json.Decode.list
+                        (optional (Json.Decode.at [ "thumbnailBadgeViewModel", "text" ] Json.Decode.string) "")
+                    )
                 )
                 []
             )
         )
-        |> Json.Decode.map (\texts -> List.concat texts |> List.filter (\text -> text /= "") |> List.head |> Maybe.withDefault "")
+        |> Json.Decode.map
+            (\texts -> List.concat texts |> List.filter (\text -> text /= "") |> List.head |> Maybe.withDefault "")
 
 
 decodeFoundChannel : Json.Decode.Decoder Channel
@@ -935,7 +983,8 @@ decodeText =
     Json.Decode.oneOf
         [ Json.Decode.field "simpleText" Json.Decode.string
         , Json.Decode.field "content" Json.Decode.string
-        , Json.Decode.field "runs" (Json.Decode.list (Json.Decode.field "text" Json.Decode.string)) |> Json.Decode.map String.concat
+        , Json.Decode.field "runs" (Json.Decode.list (Json.Decode.field "text" Json.Decode.string))
+            |> Json.Decode.map String.concat
         ]
 
 
@@ -1000,7 +1049,15 @@ decodeInfo =
                         )
                         (Json.Decode.field "videoDetails" decodeDetails)
                         (optional (Json.Decode.at [ "videoDetails", "isLive" ] Json.Decode.bool) False)
-                        (optional (Json.Decode.at [ "streamingData", "adaptiveFormats" ] (Json.Decode.list (Json.Decode.maybe decodeFormat) |> Json.Decode.map (List.filterMap identity))) [])
+                        (optional
+                            (Json.Decode.at
+                                [ "streamingData", "adaptiveFormats" ]
+                                (Json.Decode.list (Json.Decode.maybe decodeFormat)
+                                    |> Json.Decode.map (List.filterMap identity)
+                                )
+                            )
+                            []
+                        )
 
                 else if String.isEmpty reason then
                     Json.Decode.succeed (Err ("YouTube says " ++ status ++ "."))

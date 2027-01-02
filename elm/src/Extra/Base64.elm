@@ -44,7 +44,13 @@ encodeStep ( left, acc ) =
                 in
                 BD.Loop
                     ( left - 3
-                    , String.fromList [ digit (Bitwise.shiftRightZfBy 18 n), digit (Bitwise.shiftRightZfBy 12 n), digit (Bitwise.shiftRightZfBy 6 n), digit n ] :: acc
+                    , String.fromList
+                        [ digit (Bitwise.shiftRightZfBy 18 n)
+                        , digit (Bitwise.shiftRightZfBy 12 n)
+                        , digit (Bitwise.shiftRightZfBy 6 n)
+                        , digit n
+                        ]
+                        :: acc
                     )
             )
             BD.unsignedInt8
@@ -59,7 +65,19 @@ encodeStep ( left, acc ) =
                     n =
                         Bitwise.or (Bitwise.shiftLeftBy 16 a) (Bitwise.shiftLeftBy 8 b)
                 in
-                BD.Done (String.concat (List.reverse (String.fromList [ digit (Bitwise.shiftRightZfBy 18 n), digit (Bitwise.shiftRightZfBy 12 n), digit (Bitwise.shiftRightZfBy 6 n), '=' ] :: acc)))
+                BD.Done
+                    (String.concat
+                        (List.reverse
+                            (String.fromList
+                                [ digit (Bitwise.shiftRightZfBy 18 n)
+                                , digit (Bitwise.shiftRightZfBy 12 n)
+                                , digit (Bitwise.shiftRightZfBy 6 n)
+                                , '='
+                                ]
+                                :: acc
+                            )
+                        )
+                    )
             )
             BD.unsignedInt8
             BD.unsignedInt8
@@ -72,7 +90,15 @@ encodeStep ( left, acc ) =
                     n =
                         Bitwise.shiftLeftBy 16 a
                 in
-                BD.Done (String.concat (List.reverse (String.fromList [ digit (Bitwise.shiftRightZfBy 18 n), digit (Bitwise.shiftRightZfBy 12 n), '=', '=' ] :: acc)))
+                BD.Done
+                    (String.concat
+                        (List.reverse
+                            (String.fromList
+                                [ digit (Bitwise.shiftRightZfBy 18 n), digit (Bitwise.shiftRightZfBy 12 n), '=', '=' ]
+                                :: acc
+                            )
+                        )
+                    )
             )
             BD.unsignedInt8
 

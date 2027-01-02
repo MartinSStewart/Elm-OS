@@ -128,7 +128,16 @@ search followCaptures depth alpha beta position =
             evaluate position
 
     else
-        case tryMoves followCaptures (depth - 1) alpha beta position (ordered position (Chess.Rules.candidates position)) Nothing of
+        case
+            tryMoves
+                followCaptures
+                (depth - 1)
+                alpha
+                beta
+                position
+                (ordered position (Chess.Rules.candidates position))
+                Nothing
+        of
             Just score ->
                 score
 

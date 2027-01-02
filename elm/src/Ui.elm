@@ -127,6 +127,7 @@ module Ui exposing
     , text
     , text2
     , textCursorAt
+    , textCursorTo
     , textInput
     , textUnder
     , topRight
@@ -255,7 +256,12 @@ type ElementCompact
     | CompactSingle { pad : Padding, style : Style, cachedSize : Coord Units.UiPixels, hasId : Bool } NodeId
     | CompactInFront { cachedSize : Coord Units.UiPixels } (List ( Coord Units.UiPixels, NodeId ))
     | CompactQuads { size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) }
-    | CompactPicture { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling }
+    | CompactPicture
+        { size : Coord Units.UiPixels
+        , scale : { across : Float, down : Float }
+        , image : Image
+        , sampling : Sprite.Sampling
+        }
     | CompactEmpty
     | CompactViewport { state : ViewportModel, viewportHeight : Quantity Int Units.UiPixels } NodeId
 
@@ -311,7 +317,8 @@ stopRecording time recording =
 -}
 recordingLength : ScreenRecording -> Int
 recordingLength recording =
-    Time.posixToMillis (NonemptyArray.last recording.frames).time - Time.posixToMillis (NonemptyArray.head recording.frames).time
+    Time.posixToMillis (NonemptyArray.last recording.frames).time
+        - Time.posixToMillis (NonemptyArray.head recording.frames).time
 
 
 {-| The frame shown this many milliseconds into a recording, as a screenshot: the last one taken
@@ -476,16 +483,24 @@ compact : Model id -> Element id -> Interned.Interner ElementCompact -> ( NodeId
 compact model element nodes =
     case element of
         TextInput data ->
-            intern (CompactTextInput { state = getTextInput data.id model, style = data.style, isValid = data.isValid }) nodes
+            intern
+                (CompactTextInput { state = getTextInput data.id model, style = data.style, isValid = data.isValid })
+                nodes
 
         TextInputMultiline data ->
             intern (CompactTextInputMultiline { state = getTextInputMultiline data.id model, style = data.style }) nodes
 
         CodeEditor data ->
-            intern (CompactCodeEditor { state = getCodeEditor data.id model, style = data.style, underlines = data.underlines }) nodes
+            intern
+                (CompactCodeEditor
+                    { state = getCodeEditor data.id model, style = data.style, underlines = data.underlines }
+                )
+                nodes
 
         Text data ->
-            intern (CompactText { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize }) nodes
+            intern
+                (CompactText { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize })
+                nodes
 
         Button data child ->
             let
@@ -529,7 +544,10 @@ compact model element nodes =
                     compact model child nodes
             in
             intern
-                (CompactSingle { pad = data.pad, style = data.style, cachedSize = data.cachedSize, hasId = data.id /= Nothing } childId)
+                (CompactSingle
+                    { pad = data.pad, style = data.style, cachedSize = data.cachedSize, hasId = data.id /= Nothing }
+                    childId
+                )
                 nodes2
 
         InFront data children ->
@@ -572,7 +590,9 @@ compact model element nodes =
                 ( childId, nodes2 ) =
                     compact model child nodes
             in
-            intern (CompactViewport { state = getViewport data.id model, viewportHeight = data.viewportHeight } childId) nodes2
+            intern
+                (CompactViewport { state = getViewport data.id model, viewportHeight = data.viewportHeight } childId)
+                nodes2
 
         Lazy _ _ child ->
             compact model child nodes
@@ -584,7 +604,11 @@ compact model element nodes =
             compact model child nodes
 
 
-compactList : Model id -> List (Element id) -> Interned.Interner ElementCompact -> ( List NodeId, Interned.Interner ElementCompact )
+compactList :
+    Model id
+    -> List (Element id)
+    -> Interned.Interner ElementCompact
+    -> ( List NodeId, Interned.Interner ElementCompact )
 compactList model elements nodes =
     List.foldl
         (\element ( done, nodesSoFar ) ->
@@ -657,7 +681,15 @@ expand stepsLeft nodes nodeId acc =
                     |> Tuple.mapSecond (\id -> CodeEditor { id = id, style = data.style, underlines = data.underlines })
 
             Just (CompactText data) ->
-                ( acc, Text { fontSize = data.fontSize, segments = data.segments, unwrapped = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
+                ( acc
+                , Text
+                    { fontSize = data.fontSize
+                    , segments = data.segments
+                    , unwrapped = data.segments
+                    , cachedSize = data.cachedSize
+                    , linkId = Nothing
+                    }
+                )
 
             Just (CompactButton data child) ->
                 let
@@ -701,7 +733,9 @@ expand stepsLeft nodes nodeId acc =
                     ( acc3, child2 ) =
                         expand (stepsLeft - 1) nodes child acc2
                 in
-                ( acc3, Single { pad = data.pad, style = data.style, cachedSize = data.cachedSize, id = maybeId } child2 )
+                ( acc3
+                , Single { pad = data.pad, style = data.style, cachedSize = data.cachedSize, id = maybeId } child2
+                )
 
             Just (CompactInFront data children) ->
                 List.foldl
@@ -739,7 +773,12 @@ expand stepsLeft nodes nodeId acc =
                 ( acc, Empty )
 
 
-expandList : Int -> Interned.Interner ElementCompact -> List NodeId -> ScreenshotIds -> ( ScreenshotIds, List (Element Int) )
+expandList :
+    Int
+    -> Interned.Interner ElementCompact
+    -> List NodeId
+    -> ScreenshotIds
+    -> ( ScreenshotIds, List (Element Int) )
 expandList stepsLeft nodes ids acc =
     List.foldl
         (\id ( acc2, done ) ->
@@ -1319,7 +1358,11 @@ display the viewport is on.
 dragScrollbar :
     id
     -> Coord Units.UiPixels
-    -> { position : Coord Units.UiPixels, viewportHeight : Quantity Int Units.UiPixels, contentSize : Coord Units.UiPixels }
+    ->
+        { position : Coord Units.UiPixels
+        , viewportHeight : Quantity Int Units.UiPixels
+        , contentSize : Coord Units.UiPixels
+        }
     -> Model id
     -> Model id
 dragScrollbar id mouse { position, viewportHeight, contentSize } model =
@@ -1549,7 +1592,11 @@ scroll scrollBy size2 data model =
 {-| Keep an offset between the top of the content and its bottom. Content no taller than
 the viewport doesn't scroll at all.
 -}
-clampScroll : Quantity Int Units.UiPixels -> Coord Units.UiPixels -> Quantity Float Units.UiPixels -> Quantity Float Units.UiPixels
+clampScroll :
+    Quantity Int Units.UiPixels
+    -> Coord Units.UiPixels
+    -> Quantity Float Units.UiPixels
+    -> Quantity Float Units.UiPixels
 clampScroll viewportHeight contentSize offset =
     Quantity.clamp (Quantity.negate (maxScroll viewportHeight contentSize)) Quantity.zero offset
 
@@ -2553,19 +2600,28 @@ the chunks in sight are drawn, however big the image is.
 -}
 image : { size : Coord Units.UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling } -> Element id
 image data =
-    stretchedImage { size = data.size, scale = { across = data.scale, down = data.scale }, image = data.image, sampling = data.sampling }
+    stretchedImage
+        { size = data.size
+        , scale = { across = data.scale, down = data.scale }
+        , image = data.image
+        , sampling = data.sampling
+        }
 
 
 {-| `image`, for pixels that aren't square: `across` UI pixels wide and `down` high.
 -}
-stretchedImage : { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling } -> Element id
+stretchedImage :
+    { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling }
+    -> Element id
 stretchedImage data =
     Quads { size = data.size, triangles = imageTriangles data }
 
 
 {-| An image's triangles, two for each of its chunks, in UI pixels from its top left corner.
 -}
-imageTriangles : { a | scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling } -> List (Sprite.Triangle Units.UiPixels)
+imageTriangles :
+    { a | scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling }
+    -> List (Sprite.Triangle Units.UiPixels)
 imageTriangles data =
     Sprite.image data.image
         |> Sprite.stretchAndMove data.scale ( 0, 0 )
@@ -2606,7 +2662,14 @@ shrunkPicture ( width, height ) stored =
 -}
 fitted :
     { size : Coord Units.UiPixels, picture : LargeData WebViewer.Picture.Picture }
-    -> ( Coord Units.UiPixels, { size : Coord Units.UiPixels, scale : { across : Float, down : Float }, image : Image, sampling : Sprite.Sampling } )
+    ->
+        ( Coord Units.UiPixels
+        , { size : Coord Units.UiPixels
+          , scale : { across : Float, down : Float }
+          , image : Image
+          , sampling : Sprite.Sampling
+          }
+        )
 fitted data =
     let
         read : WebViewer.Picture.Picture
@@ -2621,7 +2684,9 @@ fitted data =
             min (toFloat (Coord.xRaw data.size) / width) (toFloat (Coord.yRaw data.size) / height)
 
         ( shownWidth, shownHeight ) =
-            ( min (Coord.xRaw data.size) (ceiling (width * scale)), min (Coord.yRaw data.size) (ceiling (height * scale)) )
+            ( min (Coord.xRaw data.size) (ceiling (width * scale))
+            , min (Coord.yRaw data.size) (ceiling (height * scale))
+            )
     in
     ( Coord.xy ((Coord.xRaw data.size - shownWidth) // 2) ((Coord.yRaw data.size - shownHeight) // 2)
     , { size = Coord.xy shownWidth shownHeight
@@ -2969,7 +3034,10 @@ childPositions sizeOf isRow gap position children =
 -- WIDTH HELPERS
 
 
-elWithSize : { size : Coord Units.UiPixels, pad : Padding, style : Style } -> (Coord Units.UiPixels -> Element id) -> Element id
+elWithSize :
+    { size : Coord Units.UiPixels, pad : Padding, style : Style }
+    -> (Coord Units.UiPixels -> Element id)
+    -> Element id
 elWithSize data child =
     let
         pad =
@@ -3447,7 +3515,10 @@ sourcesAtHelper model point clip position element found =
         firstOf children =
             findFirst (\( at, child ) -> inElement at child) children
 
-        inElement : Coord Units.UiPixels -> Element id -> Maybe (List { source : Source, bounds : Bounds Units.UiPixels })
+        inElement :
+            Coord Units.UiPixels
+            -> Element id
+            -> Maybe (List { source : Source, bounds : Bounds Units.UiPixels })
         inElement at child =
             sourcesAtHelper model point clip at child found
 
@@ -3581,8 +3652,14 @@ sourcesAtHelper model point clip position element found =
             Lazy _ _ child ->
                 sourcesAtHelper model point clip position child found
 
-            OnHover _ child ->
-                sourcesAtHelper model point clip position child found
+            OnHover data child ->
+                -- The mouse is over it, so what only shows then is in front of it.
+                case inElement (Coord.plus data.position position) data.shown of
+                    Just inShown ->
+                        Just inShown
+
+                    Nothing ->
+                        inElement position child
 
     else
         Nothing
@@ -3613,7 +3690,13 @@ type alias Clickable =
     { label : String, textBox : Bool, focused : Bool, bounds : Bounds Units.UiPixels }
 
 
-buttonsHelper : Model id -> Bounds Units.UiPixels -> Coord Units.UiPixels -> Element id -> List Clickable -> List Clickable
+buttonsHelper :
+    Model id
+    -> Bounds Units.UiPixels
+    -> Coord Units.UiPixels
+    -> Element id
+    -> List Clickable
+    -> List Clickable
 buttonsHelper model clip position element found =
     let
         add : id -> Bool -> String -> List Clickable
@@ -3883,7 +3966,12 @@ cursorAt uiState point element =
 
 {-| Triangles placed at `position`, in device pixels, and only what is inside the bounds.
 -}
-viewTriangles : Units.UiScale -> Bounds Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.UiPixels) -> List (Sprite.Triangle Units.DevicePixels)
+viewTriangles :
+    Units.UiScale
+    -> Bounds Units.UiPixels
+    -> Coord Units.UiPixels
+    -> List (Sprite.Triangle Units.UiPixels)
+    -> List (Sprite.Triangle Units.DevicePixels)
 viewTriangles scale clipBounds position list =
     let
         area : { left : Float, top : Float, right : Float, bottom : Float }
@@ -4013,7 +4101,12 @@ hoverHelper model hovers point position element =
             OnHover data child ->
                 let
                     inChild =
-                        hoverHelper model (( Just data.id, { relativePositionToUi = position, ui = element } ) :: hovers) point position child
+                        hoverHelper
+                            model
+                            (( Just data.id, { relativePositionToUi = position, ui = element } ) :: hovers)
+                            point
+                            position
+                            child
                 in
                 hoverHelper model inChild point (Coord.plus data.position position) data.shown
 
@@ -4026,7 +4119,11 @@ type InputType id
     | TextInputType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
     | TextInputMultilineType { position : Coord Units.UiPixels, style : TextInputMultiline.Style }
     | SliderType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
-    | ViewportType { position : Coord Units.UiPixels, viewportHeight : Quantity Int Units.UiPixels, contentSize : Coord Units.UiPixels }
+    | ViewportType
+        { position : Coord Units.UiPixels
+        , viewportHeight : Quantity Int Units.UiPixels
+        , contentSize : Coord Units.UiPixels
+        }
 
 
 findInput : Model id -> id -> Element id -> Maybe (InputType id)
@@ -4275,7 +4372,14 @@ typeKey keys key element model =
             Nothing
 
 
-typed : id -> Keyboard.Key -> ElementState -> Maybe String -> Maybe String -> Model id -> { model : Model id, changedText : Maybe String, copied : Maybe String }
+typed :
+    id
+    -> Keyboard.Key
+    -> ElementState
+    -> Maybe String
+    -> Maybe String
+    -> Model id
+    -> { model : Model id, changedText : Maybe String, copied : Maybe String }
 typed id key state changedText copied model =
     if key == Keyboard.Escape then
         { model = setFocus Nothing model, changedText = Nothing, copied = Nothing }
@@ -4470,10 +4574,58 @@ textCursorAt model point element =
             Nothing
 
 
+{-| `cursor` moved to the text under a point, selecting what is between. If that text isn't in its
+scope, the scope becomes one that has both: the viewport that text is in, or else the app. Nothing
+if there is no text there, or it is in another app.
+-}
+textCursorTo : Model id -> Coord Units.UiPixels -> TextCursor.Cursor id -> Element id -> Maybe (TextCursor.Cursor id)
+textCursorTo model point cursor element =
+    let
+        texts : Array (TextCursor.Placed id)
+        texts =
+            placedTexts model cursor element
+
+        selectIn : Array (TextCursor.Placed id) -> TextCursor.Cursor id -> Maybe (TextCursor.Cursor id)
+        selectIn scopeTexts from =
+            lastUnder model point element scopeTexts
+                |> Maybe.map (\( index, placed ) -> TextCursor.selectTo point index placed scopeTexts from)
+
+        widen : Maybe id -> Maybe (TextCursor.Cursor id)
+        widen scope =
+            let
+                wider : Array (TextCursor.Placed id)
+                wider =
+                    findTexts model (InScope scope) element
+            in
+            TextCursor.inScope scope wider texts cursor |> Maybe.andThen (selectIn wider)
+    in
+    case selectIn texts cursor of
+        Just selected ->
+            Just selected
+
+        Nothing ->
+            case textUnder model point element of
+                Just under ->
+                    case under.viewport |> Maybe.andThen (\inside -> widen (Just inside.id)) of
+                        Just selected ->
+                            Just selected
+
+                        Nothing ->
+                            widen under.outermost
+
+                Nothing ->
+                    Nothing
+
+
 {-| The last of the texts (the one drawn over the others) that shows at the point, if it is what the
 mouse is on there, itself or as part of a button.
 -}
-lastUnder : Model id -> Coord Units.UiPixels -> Element id -> Array (TextCursor.Placed id) -> Maybe ( Int, TextCursor.Placed id )
+lastUnder :
+    Model id
+    -> Coord Units.UiPixels
+    -> Element id
+    -> Array (TextCursor.Placed id)
+    -> Maybe ( Int, TextCursor.Placed id )
 lastUnder model point element texts =
     let
         inBounds : Bounds Units.UiPixels -> Maybe ( Int, TextCursor.Placed id )
@@ -4623,7 +4775,9 @@ walkTexts model within position element walk =
 
                     ( inFront2, walk3 ) =
                         List.foldl
-                            (\inFrontOf ( done, walked ) -> walkTexts model inButton position inFrontOf walked |> addWalked done)
+                            (\inFrontOf ( done, walked ) ->
+                                walkTexts model inButton position inFrontOf walked |> addWalked done
+                            )
                             ( [], walk2 )
                             data.inFront
                             |> Tuple.mapFirst List.reverse
@@ -5049,7 +5203,10 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                                         ++ (Scrollbar.view
                                                 inside
                                                 -- The scroll bar's strip, over the right of the content.
-                                                (Coord.plus (Coord.xy (Coord.xRaw childSize - Scrollbar.width) 0) position)
+                                                (Coord.plus
+                                                    (Coord.xy (Coord.xRaw childSize - Scrollbar.width) 0)
+                                                    position
+                                                )
                                                 (viewportGeometry data.viewportHeight childSize)
                                                 (scrolled viewportModel.offset)
                                                 viewportModel
@@ -5081,7 +5238,15 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                     in
                     viewList model time scale showUiBorder maybeHover viewport3 position child
                         ++ (if isShown then
-                                viewList model time scale showUiBorder maybeHover viewport3 (Coord.plus data.position position) data.shown
+                                viewList
+                                    model
+                                    time
+                                    scale
+                                    showUiBorder
+                                    maybeHover
+                                    viewport3
+                                    (Coord.plus data.position position)
+                                    data.shown
 
                             else
                                 []

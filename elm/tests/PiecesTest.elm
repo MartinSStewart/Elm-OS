@@ -68,7 +68,13 @@ saveAll limits splitter values =
                                 Ok (byteList bytes)
 
                             else
-                                Err ("width " ++ String.fromInt saved.width ++ ", but " ++ String.fromInt (Bytes.width bytes) ++ " bytes")
+                                Err
+                                    ("width "
+                                        ++ String.fromInt saved.width
+                                        ++ ", but "
+                                        ++ String.fromInt (Bytes.width bytes)
+                                        ++ " bytes"
+                                    )
 
                         Nothing ->
                             Err "a piece the host doesn't have"
@@ -186,7 +192,10 @@ editedLists =
                 (Fuzz.intRange 0 3)
     in
     Fuzz.map2
-        (\start edits -> List.foldl (\change lists -> change (Maybe.withDefault [] (List.head lists)) :: lists) [ start ] edits |> List.reverse)
+        (\start edits ->
+            List.foldl (\change lists -> change (Maybe.withDefault [] (List.head lists)) :: lists) [ start ] edits
+                |> List.reverse
+        )
         (Fuzz.listOfLengthBetween 0 60 (Fuzz.intRange 0 3))
         (Fuzz.listOfLengthBetween 1 8 edit)
 
@@ -209,27 +218,73 @@ suite =
             "lists of lists, with big items"
             (\lists ->
                 expectEncoded (Pieces.list Wire.encodeSnapshotInt ints)
-                    (List.indexedMap (\i list -> [ list, List.repeat 20 1, List.reverse list ] ++ List.repeat (modBy 3 i) list) lists)
+                    (List.indexedMap
+                        (\i list -> [ list, List.repeat 20 1, List.reverse list ] ++ List.repeat (modBy 3 i) list)
+                        lists
+                    )
             )
         , Test.fuzz editedLists
             "the other collections"
             (\lists ->
                 Expect.all
                     [ \_ -> expectEncoded (Pieces.array Wire.encodeSnapshotInt int) (List.map Array.fromList lists)
-                    , \_ -> expectEncoded (Pieces.dict Wire.encodeSnapshotInt int string) (List.map (\list -> Dict.fromList (List.indexedMap (\i n -> ( i + n, String.repeat n "ab" )) list)) lists)
-                    , \_ -> expectEncoded (Pieces.seqDict Wire.encodeSnapshotInt string ints) (List.map (\list -> SeqDict.fromList (List.indexedMap (\i n -> ( String.fromInt (i + n), List.range 0 n )) list)) lists)
-                    , \_ -> expectEncoded (Pieces.set Wire.encodeSnapshotInt int) (List.map (\list -> Set.fromList (List.indexedMap (\i n -> i * 4 + n) list)) lists)
-                    , \_ -> expectEncoded (Pieces.seqSet Wire.encodeSnapshotInt string) (List.map (\list -> SeqSet.fromList (List.indexedMap (\i n -> String.fromInt (i * 4 + n)) list)) lists)
-                    , \_ -> expectEncoded (Pieces.kv Wire.encodeSnapshotInt string int) (List.map (\list -> List.indexedMap (\i n -> ( String.fromInt (i + n), n )) list |> List.foldl (\( k, v ) all -> Kv.insert k v all) Kv.empty) lists)
-                    , \_ -> expectEncoded (Pieces.maybe ints) (Nothing :: List.concatMap (\list -> [ Just list, Nothing, Just (0 :: list) ]) lists)
-                    , \_ -> expectEncoded (Pieces.tuple3 ints string ints) (List.map (\list -> ( list, "a longer string", List.reverse list )) lists)
+                    , \_ ->
+                        expectEncoded
+                            (Pieces.dict Wire.encodeSnapshotInt int string)
+                            (List.map
+                                (\list ->
+                                    Dict.fromList (List.indexedMap (\i n -> ( i + n, String.repeat n "ab" )) list)
+                                )
+                                lists
+                            )
+                    , \_ ->
+                        expectEncoded
+                            (Pieces.seqDict Wire.encodeSnapshotInt string ints)
+                            (List.map
+                                (\list ->
+                                    SeqDict.fromList
+                                        (List.indexedMap (\i n -> ( String.fromInt (i + n), List.range 0 n )) list)
+                                )
+                                lists
+                            )
+                    , \_ ->
+                        expectEncoded
+                            (Pieces.set Wire.encodeSnapshotInt int)
+                            (List.map (\list -> Set.fromList (List.indexedMap (\i n -> i * 4 + n) list)) lists)
+                    , \_ ->
+                        expectEncoded
+                            (Pieces.seqSet Wire.encodeSnapshotInt string)
+                            (List.map
+                                (\list -> SeqSet.fromList (List.indexedMap (\i n -> String.fromInt (i * 4 + n)) list))
+                                lists
+                            )
+                    , \_ ->
+                        expectEncoded
+                            (Pieces.kv Wire.encodeSnapshotInt string int)
+                            (List.map
+                                (\list ->
+                                    List.indexedMap (\i n -> ( String.fromInt (i + n), n )) list
+                                        |> List.foldl (\( k, v ) all -> Kv.insert k v all) Kv.empty
+                                )
+                                lists
+                            )
+                    , \_ ->
+                        expectEncoded
+                            (Pieces.maybe ints)
+                            (Nothing :: List.concatMap (\list -> [ Just list, Nothing, Just (0 :: list) ]) lists)
+                    , \_ ->
+                        expectEncoded
+                            (Pieces.tuple3 ints string ints)
+                            (List.map (\list -> ( list, "a longer string", List.reverse list )) lists)
                     ]
                     ()
             )
         , Test.fuzz editedLists
             "items that can't be compared"
             (\lists ->
-                expectEncoded (Pieces.list Wire.encodeSnapshotInt (Pieces.leaf Pieces.DontCompare Wire.encodeSnapshotInt)) lists
+                expectEncoded
+                    (Pieces.list Wire.encodeSnapshotInt (Pieces.leaf Pieces.DontCompare Wire.encodeSnapshotInt))
+                    lists
             )
         , Test.fuzzWith { runs = 15, distribution = Test.noDistribution }
             (Fuzz.listOfLength 3 thisBuild)
@@ -238,11 +293,16 @@ suite =
                 let
                     models : List Main.Model
                     models =
-                        List.filterMap (\encoder -> Bytes.Decode.decode ElmOs.codecs.modelDecoder (Bytes.Encode.encode encoder)) encoders
+                        List.filterMap
+                            (\encoder -> Bytes.Decode.decode ElmOs.codecs.modelDecoder (Bytes.Encode.encode encoder))
+                            encoders
                 in
                 if List.length models == 3 then
                     -- Also each with a part of the one before.
-                    List.map2 (\a b -> { a | paint = b.paint, hackerNews = b.hackerNews, uiState = b.uiState }) models (List.drop 1 models)
+                    List.map2
+                        (\a b -> { a | paint = b.paint, hackerNews = b.hackerNews, uiState = b.uiState })
+                        models
+                        (List.drop 1 models)
                         ++ models
                         |> expectEncoded model
 
@@ -282,7 +342,11 @@ suite =
             (\_ ->
                 let
                     lists =
-                        List.foldl (\n done -> (n :: Maybe.withDefault [] (List.head done)) :: done) [ big 100000 ] (List.range 1 100) |> List.reverse
+                        List.foldl
+                            (\n done -> (n :: Maybe.withDefault [] (List.head done)) :: done)
+                            [ big 100000 ]
+                            (List.range 1 100)
+                            |> List.reverse
 
                     count list =
                         List.length list
@@ -293,7 +357,10 @@ suite =
                             saved =
                                 ints.split { limits = Pieces.limits, old = state.old } value |> Pieces.save state.next
                         in
-                        { old = Just ( value, saved.part ), next = saved.next, most = max state.most (count saved.pieces) }
+                        { old = Just ( value, saved.part )
+                        , next = saved.next
+                        , most = max state.most (count saved.pieces)
+                        }
                     )
                     { old = Nothing, next = 0, most = 0 }
                     lists
@@ -315,11 +382,17 @@ suite =
                     snapshot value state =
                         let
                             saved =
-                                splitter.split { limits = Pieces.limits, old = state.old } value |> Pieces.save state.next
+                                splitter.split { limits = Pieces.limits, old = state.old } value
+                                    |> Pieces.save state.next
                         in
                         { old = Just ( value, saved.part )
                         , next = saved.next
-                        , log = ( count saved.pieces, Bytes.width (Wire.afterSnapshot (Wire.toBytes (Wire.encodeInt saved.width)) saved.refs) // 65 ) :: state.log
+                        , log =
+                            ( count saved.pieces
+                            , Bytes.width (Wire.afterSnapshot (Wire.toBytes (Wire.encodeInt saved.width)) saved.refs)
+                                // 65
+                            )
+                                :: state.log
                         }
 
                     count pieces =

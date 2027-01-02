@@ -106,7 +106,12 @@ type alias HeaderProps =
 
 {-| Builds a `Header` from its parts.
 -}
-makeHeader : SourceTag -> Src.C2 (List Name) -> Maybe (Src.C2 SourceSettings) -> Maybe (Src.C2 (Listing DetailedListing)) -> Header
+makeHeader :
+    SourceTag
+    -> Src.C2 (List Name)
+    -> Maybe (Src.C2 SourceSettings)
+    -> Maybe (Src.C2 (Listing DetailedListing))
+    -> Header
 makeHeader srcTag name moduleSettings exports =
     Header { srcTag = srcTag, name = name, moduleSettings = moduleSettings, exports = exports }
 
@@ -359,7 +364,11 @@ formatBinary multiline left ops =
             else
                 formatBinary
                     multiline
-                    (ElmStructure.forceableSpaceSepOrIndented multiline left [ formatCommentedApostrophe comments (ElmStructure.spaceSepOrPrefix op next) ])
+                    (ElmStructure.forceableSpaceSepOrIndented
+                        multiline
+                        left
+                        [ formatCommentedApostrophe comments (ElmStructure.spaceSepOrPrefix op next) ]
+                    )
                     rest
 
 
@@ -495,7 +504,11 @@ Names are matched as written on the `@docs` line, so `Type(..)` there does not
 match an exposed `Type`.
 
 -}
-sortVars : Bool -> EverySet String (Src.C2 Value) -> List (List String) -> ( List ( Src.C2 Value, List (Src.C2 Value) ), Src.FComments )
+sortVars :
+    Bool
+    -> EverySet String (Src.C2 Value)
+    -> List (List String)
+    -> ( List ( Src.C2 Value, List (Src.C2 Value) ), Src.FComments )
 sortVars forceMultiline fromExposing fromDocs =
     let
         varOrder : Src.C2 Value -> ( Int, String )
@@ -695,9 +708,16 @@ formatModuleHeader addDefaultHeader modu =
                                     name
                     in
                     List.foldl EverySet.union EverySet.empty <|
-                        [ Map.toList values |> List.map (\( name, ( c, () ) ) -> ( c, Value name )) |> EverySet.fromList toComparable
-                        , Map.toList operators |> List.map (\( name, ( c, () ) ) -> ( c, OpValue name )) |> EverySet.fromList toComparable
-                        , Map.toList types |> List.map (\( name, ( c, ( preListing, listing ) ) ) -> ( c, Union ( preListing, name ) listing )) |> EverySet.fromList toComparable
+                        [ Map.toList values
+                            |> List.map (\( name, ( c, () ) ) -> ( c, Value name ))
+                            |> EverySet.fromList toComparable
+                        , Map.toList operators
+                            |> List.map (\( name, ( c, () ) ) -> ( c, OpValue name ))
+                            |> EverySet.fromList toComparable
+                        , Map.toList types
+                            |> List.map
+                                (\( name, ( c, ( preListing, listing ) ) ) -> ( c, Union ( preListing, name ) listing ))
+                            |> EverySet.fromList toComparable
                         ]
 
         detailedListingIsMultiline : Listing a -> Bool
@@ -872,10 +892,26 @@ formatModuleLine ( varsToExpose, extraComments ) srcTag name moduleSettings preE
                     Box.keyword "(..)" |> Box.line
 
                 [ ( v, vs ) ] ->
-                    ElmStructure.group_ False "(" "," (Maybe.toList (formatComments extraComments)) ")" False (formatExport v) (List.map formatExport vs)
+                    ElmStructure.group_
+                        False
+                        "("
+                        ","
+                        (Maybe.toList (formatComments extraComments))
+                        ")"
+                        False
+                        (formatExport v)
+                        (List.map formatExport vs)
 
                 g :: gs ->
-                    ElmStructure.group_ False "(" "," (Maybe.toList (formatComments extraComments)) ")" True (formatExportGroup g) (List.map formatExportGroup gs)
+                    ElmStructure.group_
+                        False
+                        "("
+                        ","
+                        (Maybe.toList (formatComments extraComments))
+                        ")"
+                        True
+                        (formatExportGroup g)
+                        (List.map formatExportGroup gs)
 
         formatExport : Src.C2 Value -> Box
         formatExport =
@@ -884,7 +920,17 @@ formatModuleLine ( varsToExpose, extraComments ) srcTag name moduleSettings preE
         formatExportGroup : ( Src.C2 Value, List (Src.C2 Value) ) -> Box
         formatExportGroup ( v, vs ) =
             Src.sequenceAC2 (v :: vs)
-                |> Src.c2map (\_ -> ElmStructure.group False "" "," "" False (formatVarValue (Tuple.second v)) (List.map (formatVarValue << Tuple.second) vs))
+                |> Src.c2map
+                    (\_ ->
+                        ElmStructure.group
+                            False
+                            ""
+                            ","
+                            ""
+                            False
+                            (formatVarValue (Tuple.second v))
+                            (List.map (formatVarValue << Tuple.second) vs)
+                    )
                 |> formatCommented
 
         formatSetting : ( Src.C2 String, Src.C2 String ) -> Box
@@ -990,16 +1036,50 @@ formatModu modu =
                                                     (\( entryComments, entry ) acc ->
                                                         case entry of
                                                             Src.Lower (A.At _ name) ->
-                                                                { acc | values = Map.insert identity name ( entryComments, () ) acc.values }
+                                                                { acc
+                                                                    | values =
+                                                                        Map.insert
+                                                                            identity
+                                                                            name
+                                                                            ( entryComments, () )
+                                                                            acc.values
+                                                                }
 
                                                             Src.Upper (A.At _ name) ( privacyComments, Src.Public _ ) ->
-                                                                { acc | types = Map.insert identity name ( entryComments, ( privacyComments, Just ( ( [], [] ), () ) ) ) acc.types }
+                                                                { acc
+                                                                    | types =
+                                                                        Map.insert
+                                                                            identity
+                                                                            name
+                                                                            ( entryComments
+                                                                            , ( privacyComments
+                                                                              , Just ( ( [], [] ), () )
+                                                                              )
+                                                                            )
+                                                                            acc.types
+                                                                }
 
                                                             Src.Upper (A.At _ name) ( privacyComments, Src.Private ) ->
-                                                                { acc | types = Map.insert identity name ( entryComments, ( privacyComments, Nothing ) ) acc.types }
+                                                                { acc
+                                                                    | types =
+                                                                        Map.insert
+                                                                            identity
+                                                                            name
+                                                                            ( entryComments
+                                                                            , ( privacyComments, Nothing )
+                                                                            )
+                                                                            acc.types
+                                                                }
 
                                                             Src.Operator _ name ->
-                                                                { acc | operators = Map.insert identity name ( entryComments, () ) acc.operators }
+                                                                { acc
+                                                                    | operators =
+                                                                        Map.insert
+                                                                            identity
+                                                                            name
+                                                                            ( entryComments, () )
+                                                                            acc.operators
+                                                                }
                                                     )
                                                     { values = Map.empty
                                                     , operators = Map.empty
@@ -1013,7 +1093,11 @@ formatModu modu =
                     in
                     ( comments
                     , ( importComments ++ importCommentsAcc
-                      , Map.insert identity (String.split "." importName) ( importNameComments, ImportMethod maybeAlias exposedVars ) importsAcc
+                      , Map.insert
+                            identity
+                            (String.split "." importName)
+                            ( importNameComments, ImportMethod maybeAlias exposedVars )
+                            importsAcc
                       )
                     )
                 )
@@ -1025,7 +1109,8 @@ formatModu modu =
             List.map BodyComment moduleHeaderComments
                 ++ List.concatMap
                     (\( commments, A.At _ (Src.Infix data) ) ->
-                        Entry (Fixity data.associativity data.precedence data.op data.name) :: List.map BodyComment commments
+                        Entry (Fixity data.associativity data.precedence data.op data.name)
+                            :: List.map BodyComment commments
                     )
                     (List.reverse modu.infixes)
                 ++ declarations
@@ -1050,12 +1135,16 @@ formatModu modu =
                                     ( ( [], postWhereComments )
                                     , case manager of
                                         Src.Cmd ( ( preCmdComments, postCmdComments ), ( ( preEqualComments, postEqualComments ), A.At _ cmdType ) ) ->
-                                            ( ( ( ( preCmdComments, preEqualComments ), "command" ), ( ( postEqualComments, postCmdComments ), cmdType ) )
+                                            ( ( ( ( preCmdComments, preEqualComments ), "command" )
+                                              , ( ( postEqualComments, postCmdComments ), cmdType )
+                                              )
                                             , []
                                             )
 
                                         Src.Sub ( ( preSubComments, postSubComments ), ( ( preEqualComments, postEqualComments ), A.At _ subType ) ) ->
-                                            ( ( ( ( preSubComments, preEqualComments ), "subscription" ), ( ( postEqualComments, postSubComments ), subType ) )
+                                            ( ( ( ( preSubComments, preEqualComments ), "subscription" )
+                                              , ( ( postEqualComments, postSubComments ), subType )
+                                              )
                                             , []
                                             )
 
@@ -1108,16 +1197,46 @@ formatModu modu =
                                                 (\( entryComments, entry ) acc ->
                                                     case entry of
                                                         Src.Lower (A.At _ name) ->
-                                                            { acc | values = Map.insert identity name ( entryComments, () ) acc.values }
+                                                            { acc
+                                                                | values =
+                                                                    Map.insert
+                                                                        identity
+                                                                        name
+                                                                        ( entryComments, () )
+                                                                        acc.values
+                                                            }
 
                                                         Src.Upper (A.At _ name) ( privacyComments, Src.Public _ ) ->
-                                                            { acc | types = Map.insert identity name ( entryComments, ( privacyComments, Just ( ( [], [] ), () ) ) ) acc.types }
+                                                            { acc
+                                                                | types =
+                                                                    Map.insert
+                                                                        identity
+                                                                        name
+                                                                        ( entryComments
+                                                                        , ( privacyComments, Just ( ( [], [] ), () ) )
+                                                                        )
+                                                                        acc.types
+                                                            }
 
                                                         Src.Upper (A.At _ name) ( privacyComments, Src.Private ) ->
-                                                            { acc | types = Map.insert identity name ( entryComments, ( privacyComments, Nothing ) ) acc.types }
+                                                            { acc
+                                                                | types =
+                                                                    Map.insert
+                                                                        identity
+                                                                        name
+                                                                        ( entryComments, ( privacyComments, Nothing ) )
+                                                                        acc.types
+                                                            }
 
                                                         Src.Operator _ name ->
-                                                            { acc | operators = Map.insert identity name ( entryComments, () ) acc.operators }
+                                                            { acc
+                                                                | operators =
+                                                                    Map.insert
+                                                                        identity
+                                                                        name
+                                                                        ( entryComments, () )
+                                                                        acc.operators
+                                                            }
                                                 )
                                                 { values = Map.empty
                                                 , operators = Map.empty
@@ -1129,7 +1248,11 @@ formatModu modu =
                             )
                             header.exports
                 in
-                makeHeader sourceTag (Src.c2map (String.split "." << A.toValue) header.name) sourceSettings (Just exportsListing)
+                makeHeader
+                    sourceTag
+                    (Src.c2map (String.split "." << A.toValue) header.name)
+                    sourceSettings
+                    (Just exportsListing)
             )
             modu.header
     , docs =
@@ -1189,7 +1312,14 @@ declToDeclarations ( ( preDeclComments, postDeclComments ), decl ) =
                                     )
                                 |> Maybe.withDefault []
                            )
-                        ++ [ Entry (ValueDefinition (A.At nameRegion name) srcArgs (postNameComments ++ valueBodyComments) valueBody) ]
+                        ++ [ Entry
+                                (ValueDefinition
+                                    (A.At nameRegion name)
+                                    srcArgs
+                                    (postNameComments ++ valueBodyComments)
+                                    valueBody
+                                )
+                           ]
 
                 Decl.Union maybeDocs (A.At _ (Src.Union ( nameComments, A.At _ name ) args firstConstructor moreConstructors)) ->
                     let
@@ -1222,7 +1352,8 @@ declToDeclarations ( ( preDeclComments, postDeclComments ), decl ) =
                             )
                         |> Maybe.withDefault []
                     )
-                        ++ Entry (Datatype ( nameComments, NameWithArgs name (List.map (Src.c1map A.toValue) args) ) tags)
+                        ++ Entry
+                            (Datatype ( nameComments, NameWithArgs name (List.map (Src.c1map A.toValue) args) ) tags)
                         :: List.map BodyComment postTagsComments
 
                 Decl.Alias maybeDocs (A.At _ (Src.Alias aliasData)) ->
@@ -1338,7 +1469,8 @@ formatModuleBody linesBetween importInfo body =
                 Fixity _ _ _ _ ->
                     BodyFixity
     in
-    List.map (topLevelStructureMap (\b -> ( entryType b, formatDeclaration importInfo b ))) body |> formatTopLevelBody linesBetween importInfo
+    List.map (topLevelStructureMap (\b -> ( entryType b, formatDeclaration importInfo b ))) body
+        |> formatTopLevelBody linesBetween importInfo
 
 
 {-| What kind of declaration a top-level entry is, for spacing.
@@ -1376,7 +1508,11 @@ formatTopLevelBody linesBetween importInfo body =
 
         spacer : TopLevelStructure ( BodyEntryType, Box ) -> TopLevelStructure ( BodyEntryType, Box ) -> Int
         spacer a b =
-            case ( declarationType (topLevelStructureMap Tuple.first a), declarationType (topLevelStructureMap Tuple.first b) ) of
+            case
+                ( declarationType (topLevelStructureMap Tuple.first a)
+                , declarationType (topLevelStructureMap Tuple.first b)
+                )
+            of
                 ( DStarter, _ ) ->
                     0
 
@@ -1833,9 +1969,15 @@ formatDeclaration importInfo decl =
             let
                 ctor : NameWithArgs Name Src.Type -> Box
                 ctor (NameWithArgs tag args_) =
-                    case List.map (formatPreCommented << Src.c1map (typeParens ForCtor << formatType)) args_ |> Box.allSingles of
+                    case
+                        List.map (formatPreCommented << Src.c1map (typeParens ForCtor << formatType)) args_
+                            |> Box.allSingles
+                    of
                         Ok args__ ->
-                            (formatUppercaseIdentifier tag :: args__) |> List.intersperse Box.space |> Box.row |> Box.line
+                            (formatUppercaseIdentifier tag :: args__)
+                                |> List.intersperse Box.space
+                                |> Box.row
+                                |> Box.line
 
                         Err ( firstArg, restArgs ) ->
                             Box.stack1 (formatUppercaseIdentifier tag |> Box.line)
@@ -1932,12 +2074,18 @@ formatDefinition importInfo (A.At _ name) args comments expr =
     let
         body : Box
         body =
-            stackAfter (List.map formatComment comments) (syntaxParens SyntaxSeparated (formatExpression importInfo expr)) []
+            stackAfter
+                (List.map formatComment comments)
+                (syntaxParens SyntaxSeparated (formatExpression importInfo expr))
+                []
     in
     ElmStructure.definition "="
         True
         (syntaxParens SpaceSeparated (formatPattern name))
-        (List.map (\( x, A.At _ y ) -> formatCommentedApostrophe x (syntaxParens SpaceSeparated (formatPattern y))) args)
+        (List.map
+            (\( x, A.At _ y ) -> formatCommentedApostrophe x (syntaxParens SpaceSeparated (formatPattern y)))
+            args
+        )
         body
 
 
@@ -2005,7 +2153,8 @@ formatPattern apattern =
         Src.PAlias aliasPattern name ->
             ( SpaceSeparated
             , case
-                ( formatTailCommented (Src.c1map (syntaxParens SpaceSeparated << formatPattern << A.toValue) aliasPattern)
+                ( formatTailCommented
+                    (Src.c1map (syntaxParens SpaceSeparated << formatPattern << A.toValue) aliasPattern)
                 , formatPreCommented (Src.c1map (Box.line << formatLowercaseIdentifier [] << A.toValue) name)
                 )
               of
@@ -2055,7 +2204,10 @@ formatPattern apattern =
             , ElmStructure.application
                 (ElmStructure.FAJoinFirst ElmStructure.JoinAll)
                 (Box.line (formatQualifiedUppercaseIdentifier ctor))
-                (List.map (formatPreCommented << Src.c1map (syntaxParens SpaceSeparated << formatPattern << A.toValue)) patterns)
+                (List.map
+                    (formatPreCommented << Src.c1map (syntaxParens SpaceSeparated << formatPattern << A.toValue))
+                    patterns
+                )
             )
 
         Src.PCtorQual _ home name [] ->
@@ -2078,7 +2230,10 @@ formatPattern apattern =
             , ElmStructure.application
                 (ElmStructure.FAJoinFirst ElmStructure.JoinAll)
                 (Box.line (formatQualifiedUppercaseIdentifier ctor))
-                (List.map (formatPreCommented << Src.c1map (syntaxParens SpaceSeparated << formatPattern << A.toValue)) patterns)
+                (List.map
+                    (formatPreCommented << Src.c1map (syntaxParens SpaceSeparated << formatPattern << A.toValue))
+                    patterns
+                )
             )
 
         Src.PList ( comments, [] ) ->
@@ -2088,7 +2243,14 @@ formatPattern apattern =
 
         Src.PList ( _, pattern :: patterns ) ->
             ( SyntaxSeparated
-            , ElmStructure.group True "[" "," "]" False (formatPatternEntry pattern) (List.map formatPatternEntry patterns)
+            , ElmStructure.group
+                True
+                "["
+                ","
+                "]"
+                False
+                (formatPatternEntry pattern)
+                (List.map formatPatternEntry patterns)
             )
 
         Src.PCons hd tl ->
@@ -2352,7 +2514,13 @@ formatExpression importInfo (A.At region aexpr) =
             ( AmbiguousEnd
             , case
                 ( ( multiline
-                  , Box.allSingles (List.map (formatPreCommented << Src.c1map (syntaxParens SpaceSeparated << formatPattern << A.toValue)) srcArgs)
+                  , Box.allSingles
+                        (List.map
+                            (formatPreCommented
+                                << Src.c1map (syntaxParens SpaceSeparated << formatPattern << A.toValue)
+                            )
+                            srcArgs
+                        )
                   )
                 , ( bodyComments == []
                   , syntaxParens SyntaxSeparated (formatExpression importInfo expr)
@@ -2442,7 +2610,9 @@ formatExpression importInfo (A.At region aexpr) =
                 formatIf : ( Src.C2 Src.Expr, Src.C2 Src.Expr ) -> Box
                 formatIf ( cond, body ) =
                     Box.stack1 (opening (Box.line (Box.keyword "if")) (formatCommentedExpression importInfo cond))
-                        [ Src.c2map (syntaxParens SyntaxSeparated << formatExpression importInfo) body |> formatCommented_ True |> Box.indent
+                        [ Src.c2map (syntaxParens SyntaxSeparated << formatExpression importInfo) body
+                            |> formatCommented_ True
+                            |> Box.indent
                         ]
 
                 formatElseIf : Src.C1 ( Src.C2 Src.Expr, Src.C2 Src.Expr ) -> Box
@@ -2461,7 +2631,9 @@ formatExpression importInfo (A.At region aexpr) =
                     in
                     Box.stack1 Box.blankLine
                         [ formatCommentedExpression importInfo cond |> opening key
-                        , Src.c2map (syntaxParens SyntaxSeparated << formatExpression importInfo) body |> formatCommented_ True |> Box.indent
+                        , Src.c2map (syntaxParens SyntaxSeparated << formatExpression importInfo) body
+                            |> formatCommented_ True
+                            |> Box.indent
                         ]
             in
             ( AmbiguousEnd
@@ -2470,7 +2642,11 @@ formatExpression importInfo (A.At region aexpr) =
                 |> Box.andThen
                     [ Box.blankLine
                     , Box.line (Box.keyword "else")
-                    , Src.c2map (syntaxParens SyntaxSeparated << formatExpression importInfo) ( ( elsComments, [] ), els ) |> formatCommented_ True |> Box.indent
+                    , Src.c2map
+                        (syntaxParens SyntaxSeparated << formatExpression importInfo)
+                        ( ( elsComments, [] ), els )
+                        |> formatCommented_ True
+                        |> Box.indent
                     ]
             )
 
@@ -2485,7 +2661,8 @@ formatExpression importInfo (A.At region aexpr) =
                                     ( maybeType
                                         |> Maybe.map
                                             (\( postComments, ( ( preTypComments, postTypeComments ), typ ) ) ->
-                                                LetCommonDeclaration (TypeAnnotation ( preTypComments, name ) ( postTypeComments, typ ))
+                                                LetCommonDeclaration
+                                                    (TypeAnnotation ( preTypComments, name ) ( postTypeComments, typ ))
                                                     :: List.map LetComment postComments
                                             )
                                         |> Maybe.withDefault []
@@ -2498,7 +2675,13 @@ formatExpression importInfo (A.At region aexpr) =
                                 Src.BadDefinition text ->
                                     -- Only a recovering parse makes these, and the formatter's
                                     -- parse doesn't recover: see `formatBadSyntax`.
-                                    ( [], Definition (A.At A.zero (Src.PBadSyntax text)) [] [] (A.At A.zero (Src.BadSyntax "")) )
+                                    ( []
+                                    , Definition
+                                        (A.At A.zero (Src.PBadSyntax text))
+                                        []
+                                        []
+                                        (A.At A.zero (Src.BadSyntax ""))
+                                    )
                     in
                     List.map LetComment preDefComments
                         ++ typeAnnotation
@@ -2536,7 +2719,10 @@ formatExpression importInfo (A.At region aexpr) =
                     )
                 |> Box.andThen
                     [ Box.line (Box.keyword "in")
-                    , stackAfter (List.map formatComment bodyComments) (formatExpression importInfo expr |> syntaxParens SyntaxSeparated) []
+                    , stackAfter
+                        (List.map formatComment bodyComments)
+                        (formatExpression importInfo expr |> syntaxParens SyntaxSeparated)
+                        []
                     ]
             )
 
@@ -2573,9 +2759,11 @@ formatExpression importInfo (A.At region aexpr) =
                                 |> syntaxParens SyntaxSeparated
                                 |> negativeCasePatternWorkaround pat
                           )
-                        , ( formatCommentedStack (Src.c2map (syntaxParens SyntaxSeparated << formatPattern) ( ( prePat, postPat ), pat ))
+                        , ( formatCommentedStack
+                                (Src.c2map (syntaxParens SyntaxSeparated << formatPattern) ( ( prePat, postPat ), pat ))
                                 |> negativeCasePatternWorkaround pat
-                          , Src.c1map (syntaxParens SyntaxSeparated << formatExpression importInfo) ( preExpr, expr ) |> formatPreCommentedStack
+                          , Src.c1map (syntaxParens SyntaxSeparated << formatExpression importInfo) ( preExpr, expr )
+                                |> formatPreCommentedStack
                           )
                         )
                     of
@@ -2627,8 +2815,13 @@ formatExpression importInfo (A.At region aexpr) =
                 formatField =
                     Src.c2EolMap
                         (\( ( nameComments, A.At nameRegion name_ ), ( _, A.At exprRegion _ ) as expr ) ->
-                            Src.Pair ( nameComments, name_ ) expr (Src.ForceMultiline (A.isMultiline (A.mergeRegions nameRegion exprRegion)))
-                                |> Src.mapPair (formatLowercaseIdentifier []) (syntaxParens SyntaxSeparated << formatExpression importInfo)
+                            Src.Pair
+                                ( nameComments, name_ )
+                                expr
+                                (Src.ForceMultiline (A.isMultiline (A.mergeRegions nameRegion exprRegion)))
+                                |> Src.mapPair
+                                    (formatLowercaseIdentifier [])
+                                    (syntaxParens SyntaxSeparated << formatExpression importInfo)
                                 |> formatPair "="
                         )
             in
@@ -2652,7 +2845,10 @@ formatExpression importInfo (A.At region aexpr) =
                     List.map
                         (Src.c2EolMap
                             (\( ( nameComments, A.At nameRegion name_ ), ( _, A.At exprRegion _ ) as expr ) ->
-                                Src.Pair ( nameComments, name_ ) expr (Src.ForceMultiline (A.isMultiline (A.mergeRegions nameRegion exprRegion)))
+                                Src.Pair
+                                    ( nameComments, name_ )
+                                    expr
+                                    (Src.ForceMultiline (A.isMultiline (A.mergeRegions nameRegion exprRegion)))
                             )
                         )
                         fields
@@ -2663,7 +2859,16 @@ formatExpression importInfo (A.At region aexpr) =
                 '}'
                 multiline
                 trailing
-                (List.map (Src.c2EolMap (formatPair "=" << Src.mapPair (formatLowercaseIdentifier []) (syntaxParens SyntaxSeparated << formatExpression importInfo))) fields_)
+                (List.map
+                    (Src.c2EolMap
+                        (formatPair "="
+                            << Src.mapPair
+                                (formatLowercaseIdentifier [])
+                                (syntaxParens SyntaxSeparated << formatExpression importInfo)
+                        )
+                    )
+                    fields_
+                )
             )
 
         Src.Unit ->
@@ -2678,7 +2883,14 @@ formatExpression importInfo (A.At region aexpr) =
                     A.isMultiline region
             in
             ( SyntaxSeparated
-            , ElmStructure.group True "(" "," ")" multiline (formatCommentedExpression importInfo a) (List.map (formatCommentedExpression importInfo) (b :: cs))
+            , ElmStructure.group
+                True
+                "("
+                ","
+                ")"
+                multiline
+                (formatCommentedExpression importInfo a)
+                (List.map (formatCommentedExpression importInfo) (b :: cs))
             )
 
         Src.Shader (Shader.Source src) _ ->
@@ -2740,7 +2952,13 @@ formatPreCommentedExpression importInfo context ( pre, e ) =
 `trailing` comments before the closing brace. The fields are the first, then
 the rest.
 -}
-formatExtensionRecord : Src.C2 Box -> Src.C2Eol Box -> List (Src.C2Eol Box) -> Src.FComments -> Src.ForceMultiline -> Box
+formatExtensionRecord :
+    Src.C2 Box
+    -> Src.C2Eol Box
+    -> List (Src.C2Eol Box)
+    -> Src.FComments
+    -> Src.ForceMultiline
+    -> Box
 formatExtensionRecord base firstField moreFields trailing multiline =
     ElmStructure.extensionGroup_
         ((\(Src.ForceMultiline b) -> b) multiline)
@@ -2779,19 +2997,31 @@ otherwise one item to a line. Comments before an item go on lines of their own
 above it.
 
 -}
-formatNonEmptySequence : Char -> Char -> Maybe Char -> Src.ForceMultiline -> Src.FComments -> Src.C2Eol Box -> List (Src.C2Eol Box) -> Box
+formatNonEmptySequence :
+    Char
+    -> Char
+    -> Maybe Char
+    -> Src.ForceMultiline
+    -> Src.FComments
+    -> Src.C2Eol Box
+    -> List (Src.C2Eol Box)
+    -> Box
 formatNonEmptySequence left delim maybeRight (Src.ForceMultiline multiline) trailing first rest =
     let
         formatItem : Char -> Src.C2Eol Box -> Box
         formatItem delim_ ( ( pre, post, eol ), item ) =
-            formatC2Eol ( ( post, [], eol ), item ) |> Box.prefix (Box.row [ Box.punc (String.fromChar delim_), Box.space ]) |> Maybe.unwrap identity (Box.stack_ << Box.stack_ Box.blankLine) (formatComments pre)
+            formatC2Eol ( ( post, [], eol ), item )
+                |> Box.prefix (Box.row [ Box.punc (String.fromChar delim_), Box.space ])
+                |> Maybe.unwrap identity (Box.stack_ << Box.stack_ Box.blankLine) (formatComments pre)
     in
     ElmStructure.forceableSpaceSepOrStack multiline
         (ElmStructure.forceableRowOrStack multiline
             (formatItem left first)
             (List.map (formatItem delim) rest)
         )
-        (Maybe.unwrap [] (flip (::) [] << Box.stack_ Box.blankLine) (formatComments trailing) ++ Maybe.toList (Maybe.map (Box.line << Box.punc << String.fromChar) maybeRight))
+        (Maybe.unwrap [] (flip (::) [] << Box.stack_ Box.blankLine) (formatComments trailing)
+            ++ Maybe.toList (Maybe.map (Box.line << Box.punc << String.fromChar) maybeRight)
+        )
 
 
 {-| Applies `f` to every element of `l`, telling it whether the element is the last.
@@ -2862,7 +3092,9 @@ formatBinops importInfo left ops multiline =
               , props.preOpComments
               , Box.line (Box.identifier props.op)
               )
-            , formatExpression importInfo props.expr |> syntaxParens formatContext |> formatCommentedApostrophe props.postOpComments
+            , formatExpression importInfo props.expr
+                |> syntaxParens formatContext
+                |> formatCommentedApostrophe props.postOpComments
             )
     in
     formatBinary
@@ -2885,7 +3117,9 @@ formatUnit left right comments =
             Box.punc (String.fromList [ left, right ]) |> Box.line
 
         ( '{', ((Src.LineComment _) as firstComment) :: restComments ) ->
-            Box.stack1 (formatComment firstComment) (List.map formatComment restComments) |> Box.prefix Box.space |> surround left right
+            Box.stack1 (formatComment firstComment) (List.map formatComment restComments)
+                |> Box.prefix Box.space
+                |> surround left right
 
         _ ->
             surround left right <|
@@ -3064,7 +3298,8 @@ formatComment comment =
                 Box.mustBreak
                     (Box.row
                         [ Box.punc "{--"
-                        , Box.literal (trimRightSpaces (String.join "\n" (String.trimLeft (String.dropLeft 1 l) :: rest)))
+                        , Box.literal
+                            (trimRightSpaces (String.join "\n" (String.trimLeft (String.dropLeft 1 l) :: rest)))
                         , Box.punc "-}"
                         ]
                     )
@@ -3106,7 +3341,10 @@ formatBlockComment l rest =
             Box.stack1
                 (Box.prefix
                     (Box.row [ Box.punc "{-", Box.space ])
-                    (Box.stack1 (Box.line (Box.literal (String.trimLeft l))) (List.map (Box.line << Box.literal) restLines))
+                    (Box.stack1
+                        (Box.line (Box.literal (String.trimLeft l)))
+                        (List.map (Box.line << Box.literal) restLines)
+                    )
                 )
                 [ Box.punc "-}" |> Box.line
                 ]
@@ -3210,7 +3448,11 @@ escapeTokens chars acc =
                             case hexValue [ e, f, g, h ] of
                                 Just low ->
                                     if high >= 0xD800 && high <= 0xDBFF && low >= 0xDC00 && low <= 0xDFFF then
-                                        escapeTokens rest2 (CodePointEscape (0x00010000 + (high - 0xD800) * 0x0400 + (low - 0xDC00)) :: acc)
+                                        escapeTokens
+                                            rest2
+                                            (CodePointEscape (0x00010000 + (high - 0xD800) * 0x0400 + (low - 0xDC00))
+                                                :: acc
+                                            )
 
                                     else
                                         escapeTokens rest (CodePointEscape high :: acc)
@@ -3454,7 +3696,10 @@ typeParensNeeded outer typeParensInner =
 formatTypeField : Src.C2Eol ( Src.C1 (A.Located Name), Src.C1 Src.Type ) -> Src.C2Eol Box
 formatTypeField ( ( preFieldComments, postFieldComments, eol ), ( ( postNameComments, A.At nameRegion name ), ( preTypeComments, (A.At typeRegion _) as typ ) ) ) =
     ( ( preFieldComments, postFieldComments, eol )
-    , Src.Pair ( postNameComments, name ) ( preTypeComments, typ ) (Src.ForceMultiline (A.isMultiline (A.mergeRegions nameRegion typeRegion)))
+    , Src.Pair
+        ( postNameComments, name )
+        ( preTypeComments, typ )
+        (Src.ForceMultiline (A.isMultiline (A.mergeRegions nameRegion typeRegion)))
         |> Src.mapPair (formatLowercaseIdentifier []) (typeParens NotRequired << formatType)
         |> formatPair ":"
     )
@@ -3626,7 +3871,14 @@ formatType (A.At region atype) =
                     A.isMultiline region
             in
             ( NotNeeded
-            , ElmStructure.group True "(" "," ")" forceMultiline (formatTupleType a) (List.map formatTupleType (b :: cs))
+            , ElmStructure.group
+                True
+                "("
+                ","
+                ")"
+                forceMultiline
+                (formatTupleType a)
+                (List.map formatTupleType (b :: cs))
             )
 
         Src.TParens type_ ->

@@ -77,10 +77,12 @@ its own to check: one with the same interface.
 generated : String -> Maybe String
 generated module_ =
     if module_ == "BuildInfo" then
-        Just "module BuildInfo exposing (base, branch, commit, tree)\n\n\ncommit : String\ncommit =\n    \"\"\n\n\nbranch : String\nbranch =\n    \"\"\n\n\ntree : String\ntree =\n    \"\"\n\n\nbase : List ( String, Maybe String )\nbase =\n    []\n"
+        Just
+            "module BuildInfo exposing (base, branch, commit, tree)\n\n\ncommit : String\ncommit =\n    \"\"\n\n\nbranch : String\nbranch =\n    \"\"\n\n\ntree : String\ntree =\n    \"\"\n\n\nbase : List ( String, Maybe String )\nbase =\n    []\n"
 
     else if module_ == "SourceCode" then
-        Just "module SourceCode exposing (sourceCode)\n\nimport SeqDict exposing (SeqDict)\n\n\nsourceCode : SeqDict String String\nsourceCode =\n    SeqDict.empty\n"
+        Just
+            "module SourceCode exposing (sourceCode)\n\nimport SeqDict exposing (SeqDict)\n\n\nsourceCode : SeqDict String String\nsourceCode =\n    SeqDict.empty\n"
 
     else
         Nothing

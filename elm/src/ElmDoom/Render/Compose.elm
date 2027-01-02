@@ -58,7 +58,57 @@ push x op ops =
 fuzzTable : Array Int
 fuzzTable =
     Array.fromList
-        [ 1, -1, 1, -1, 1, 1, -1, 1, 1, -1, 1, 1, 1, -1, 1, 1, 1, -1, -1, -1, -1, 1, -1, -1, 1, 1, 1, 1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, -1, -1, -1, 1, 1, 1, 1, -1, 1, 1, -1, 1 ]
+        [ 1
+        , -1
+        , 1
+        , -1
+        , 1
+        , 1
+        , -1
+        , 1
+        , 1
+        , -1
+        , 1
+        , 1
+        , 1
+        , -1
+        , 1
+        , 1
+        , 1
+        , -1
+        , -1
+        , -1
+        , -1
+        , 1
+        , -1
+        , -1
+        , 1
+        , 1
+        , 1
+        , 1
+        , -1
+        , 1
+        , -1
+        , 1
+        , 1
+        , -1
+        , -1
+        , 1
+        , 1
+        , -1
+        , -1
+        , -1
+        , -1
+        , 1
+        , 1
+        , 1
+        , 1
+        , -1
+        , 1
+        , 1
+        , -1
+        , 1
+        ]
 
 
 {-| Replay the writes over the framebuffer. `fuzzmap` is colormap 6, which
@@ -69,7 +119,11 @@ apply fuzzmap columns (Framebuffer cols) =
     Framebuffer
         (Array.indexedMap
             (\x col ->
-                case ( Array.get x columns.solid |> Maybe.withDefault [], Array.get x columns.masked |> Maybe.withDefault [] ) of
+                case
+                    ( Array.get x columns.solid |> Maybe.withDefault []
+                    , Array.get x columns.masked |> Maybe.withDefault []
+                    )
+                of
                     ( [], [] ) ->
                         col
 
@@ -117,7 +171,9 @@ solidColumn newestFirst old =
                     Just ( top, bottom, pixels ) ->
                         -- the usual case: the view's rows in one piece, the rest
                         -- of the column as it was
-                        Array.append (Array.append (Array.slice 0 top old) (Array.fromList pixels)) (Array.slice bottom VI.rowCount old)
+                        Array.append
+                            (Array.append (Array.slice 0 top old) (Array.fromList pixels))
+                            (Array.slice bottom VI.rowCount old)
 
                     Nothing ->
                         Array.fromList (layDown old VI.rowCount descending [])

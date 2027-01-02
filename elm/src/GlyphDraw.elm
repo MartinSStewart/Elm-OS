@@ -373,7 +373,9 @@ draw fit area shift outline =
     let
         scaled : TrueType.Outline
         scaled =
-            List.map (List.map (\p -> { x = p.x * fit.across + shift, y = p.y * fit.down, onCurve = p.onCurve })) outline
+            List.map
+                (List.map (\p -> { x = p.x * fit.across + shift, y = p.y * fit.down, onCurve = p.onCurve }))
+                outline
 
         moves : List Anchor
         moves =
@@ -512,7 +514,18 @@ curveHelper stride from points done =
                             -- Enough straight lines to stay within 1/20 of a pixel of the curve.
                             count : Int
                             count =
-                                clamp 1 16 (ceiling (sqrt (5 * (abs (from.x - 2 * next.x + end.x) + abs (from.y - 2 * next.y + end.y)))))
+                                clamp
+                                    1
+                                    16
+                                    (ceiling
+                                        (sqrt
+                                            (5
+                                                * (abs (from.x - 2 * next.x + end.x)
+                                                    + abs (from.y - 2 * next.y + end.y)
+                                                  )
+                                            )
+                                        )
+                                    )
                         in
                         curveHelper stride end more (bend stride from next end count 1 from.x from.y done)
 

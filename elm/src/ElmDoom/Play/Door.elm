@@ -116,7 +116,15 @@ moveDown : Env -> ThinkerId -> Door -> World -> World
 moveDown env id door world =
     let
         ( res, moved ) =
-            Plane.movePlane env door.sector door.speed (World.sector door.sector world).floorheight False 1 door.direction world
+            Plane.movePlane
+                env
+                door.sector
+                door.speed
+                (World.sector door.sector world).floorheight
+                False
+                1
+                door.direction
+                world
     in
     case res of
         PlanePastDest ->

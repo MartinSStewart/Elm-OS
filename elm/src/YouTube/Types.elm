@@ -35,6 +35,8 @@ type UiId
       -- A channel by its id: in the list of subscriptions, or the one of the page or the video shown.
     | ChannelButton ChannelId
     | SubscribeButton
+      -- Under the video that plays: puts its address on the clipboard.
+    | CopyLinkButton
     | ClearHistoryButton
     | FilterButton Filter
       -- By the place in the list of a video or channel of YouTube's search results.

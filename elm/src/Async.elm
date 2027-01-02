@@ -52,7 +52,9 @@ runJob job =
             { answer = done, large = Wire.afterSnapshot done [] }
 
         Nothing ->
-            { answer = Bytes.Encode.encode (Bytes.Encode.sequence []), large = Bytes.Encode.encode (Bytes.Encode.sequence []) }
+            { answer = Bytes.Encode.encode (Bytes.Encode.sequence [])
+            , large = Bytes.Encode.encode (Bytes.Encode.sequence [])
+            }
 
 
 {-| A job's answer in bytes, and the files that the LargeData in it is in.

@@ -89,7 +89,14 @@ lookUp words table pos =
         fast
 
     else
-        at (findCode table.starts (1024 * peek words pos fastBits + peek words (pos + fastBits) 10) 0 (FlatArray.length table.starts)) table.entries
+        at
+            (findCode
+                table.starts
+                (1024 * peek words pos fastBits + peek words (pos + fastBits) 10)
+                0
+                (FlatArray.length table.starts)
+            )
+            table.entries
 
 
 {-| The last code (from `low` up to before `high`) not after this one.

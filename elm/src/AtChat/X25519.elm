@@ -441,37 +441,521 @@ add up to it, then those that add up to sixteen more than it.
 feMul : Fe -> Fe -> Fe
 feMul a b =
     { l0 =
-        a.l0 * b.l0 + 38 * (a.l1 * b.l15 + a.l2 * b.l14 + a.l3 * b.l13 + a.l4 * b.l12 + a.l5 * b.l11 + a.l6 * b.l10 + a.l7 * b.l9 + a.l8 * b.l8 + a.l9 * b.l7 + a.l10 * b.l6 + a.l11 * b.l5 + a.l12 * b.l4 + a.l13 * b.l3 + a.l14 * b.l2 + a.l15 * b.l1)
+        a.l0
+            * b.l0
+            + 38
+            * (a.l1
+                * b.l15
+                + a.l2
+                * b.l14
+                + a.l3
+                * b.l13
+                + a.l4
+                * b.l12
+                + a.l5
+                * b.l11
+                + a.l6
+                * b.l10
+                + a.l7
+                * b.l9
+                + a.l8
+                * b.l8
+                + a.l9
+                * b.l7
+                + a.l10
+                * b.l6
+                + a.l11
+                * b.l5
+                + a.l12
+                * b.l4
+                + a.l13
+                * b.l3
+                + a.l14
+                * b.l2
+                + a.l15
+                * b.l1
+              )
     , l1 =
-        a.l0 * b.l1 + a.l1 * b.l0 + 38 * (a.l2 * b.l15 + a.l3 * b.l14 + a.l4 * b.l13 + a.l5 * b.l12 + a.l6 * b.l11 + a.l7 * b.l10 + a.l8 * b.l9 + a.l9 * b.l8 + a.l10 * b.l7 + a.l11 * b.l6 + a.l12 * b.l5 + a.l13 * b.l4 + a.l14 * b.l3 + a.l15 * b.l2)
+        a.l0
+            * b.l1
+            + a.l1
+            * b.l0
+            + 38
+            * (a.l2
+                * b.l15
+                + a.l3
+                * b.l14
+                + a.l4
+                * b.l13
+                + a.l5
+                * b.l12
+                + a.l6
+                * b.l11
+                + a.l7
+                * b.l10
+                + a.l8
+                * b.l9
+                + a.l9
+                * b.l8
+                + a.l10
+                * b.l7
+                + a.l11
+                * b.l6
+                + a.l12
+                * b.l5
+                + a.l13
+                * b.l4
+                + a.l14
+                * b.l3
+                + a.l15
+                * b.l2
+              )
     , l2 =
-        a.l0 * b.l2 + a.l1 * b.l1 + a.l2 * b.l0 + 38 * (a.l3 * b.l15 + a.l4 * b.l14 + a.l5 * b.l13 + a.l6 * b.l12 + a.l7 * b.l11 + a.l8 * b.l10 + a.l9 * b.l9 + a.l10 * b.l8 + a.l11 * b.l7 + a.l12 * b.l6 + a.l13 * b.l5 + a.l14 * b.l4 + a.l15 * b.l3)
+        a.l0
+            * b.l2
+            + a.l1
+            * b.l1
+            + a.l2
+            * b.l0
+            + 38
+            * (a.l3
+                * b.l15
+                + a.l4
+                * b.l14
+                + a.l5
+                * b.l13
+                + a.l6
+                * b.l12
+                + a.l7
+                * b.l11
+                + a.l8
+                * b.l10
+                + a.l9
+                * b.l9
+                + a.l10
+                * b.l8
+                + a.l11
+                * b.l7
+                + a.l12
+                * b.l6
+                + a.l13
+                * b.l5
+                + a.l14
+                * b.l4
+                + a.l15
+                * b.l3
+              )
     , l3 =
-        a.l0 * b.l3 + a.l1 * b.l2 + a.l2 * b.l1 + a.l3 * b.l0 + 38 * (a.l4 * b.l15 + a.l5 * b.l14 + a.l6 * b.l13 + a.l7 * b.l12 + a.l8 * b.l11 + a.l9 * b.l10 + a.l10 * b.l9 + a.l11 * b.l8 + a.l12 * b.l7 + a.l13 * b.l6 + a.l14 * b.l5 + a.l15 * b.l4)
+        a.l0
+            * b.l3
+            + a.l1
+            * b.l2
+            + a.l2
+            * b.l1
+            + a.l3
+            * b.l0
+            + 38
+            * (a.l4
+                * b.l15
+                + a.l5
+                * b.l14
+                + a.l6
+                * b.l13
+                + a.l7
+                * b.l12
+                + a.l8
+                * b.l11
+                + a.l9
+                * b.l10
+                + a.l10
+                * b.l9
+                + a.l11
+                * b.l8
+                + a.l12
+                * b.l7
+                + a.l13
+                * b.l6
+                + a.l14
+                * b.l5
+                + a.l15
+                * b.l4
+              )
     , l4 =
-        a.l0 * b.l4 + a.l1 * b.l3 + a.l2 * b.l2 + a.l3 * b.l1 + a.l4 * b.l0 + 38 * (a.l5 * b.l15 + a.l6 * b.l14 + a.l7 * b.l13 + a.l8 * b.l12 + a.l9 * b.l11 + a.l10 * b.l10 + a.l11 * b.l9 + a.l12 * b.l8 + a.l13 * b.l7 + a.l14 * b.l6 + a.l15 * b.l5)
+        a.l0
+            * b.l4
+            + a.l1
+            * b.l3
+            + a.l2
+            * b.l2
+            + a.l3
+            * b.l1
+            + a.l4
+            * b.l0
+            + 38
+            * (a.l5
+                * b.l15
+                + a.l6
+                * b.l14
+                + a.l7
+                * b.l13
+                + a.l8
+                * b.l12
+                + a.l9
+                * b.l11
+                + a.l10
+                * b.l10
+                + a.l11
+                * b.l9
+                + a.l12
+                * b.l8
+                + a.l13
+                * b.l7
+                + a.l14
+                * b.l6
+                + a.l15
+                * b.l5
+              )
     , l5 =
-        a.l0 * b.l5 + a.l1 * b.l4 + a.l2 * b.l3 + a.l3 * b.l2 + a.l4 * b.l1 + a.l5 * b.l0 + 38 * (a.l6 * b.l15 + a.l7 * b.l14 + a.l8 * b.l13 + a.l9 * b.l12 + a.l10 * b.l11 + a.l11 * b.l10 + a.l12 * b.l9 + a.l13 * b.l8 + a.l14 * b.l7 + a.l15 * b.l6)
+        a.l0
+            * b.l5
+            + a.l1
+            * b.l4
+            + a.l2
+            * b.l3
+            + a.l3
+            * b.l2
+            + a.l4
+            * b.l1
+            + a.l5
+            * b.l0
+            + 38
+            * (a.l6
+                * b.l15
+                + a.l7
+                * b.l14
+                + a.l8
+                * b.l13
+                + a.l9
+                * b.l12
+                + a.l10
+                * b.l11
+                + a.l11
+                * b.l10
+                + a.l12
+                * b.l9
+                + a.l13
+                * b.l8
+                + a.l14
+                * b.l7
+                + a.l15
+                * b.l6
+              )
     , l6 =
-        a.l0 * b.l6 + a.l1 * b.l5 + a.l2 * b.l4 + a.l3 * b.l3 + a.l4 * b.l2 + a.l5 * b.l1 + a.l6 * b.l0 + 38 * (a.l7 * b.l15 + a.l8 * b.l14 + a.l9 * b.l13 + a.l10 * b.l12 + a.l11 * b.l11 + a.l12 * b.l10 + a.l13 * b.l9 + a.l14 * b.l8 + a.l15 * b.l7)
+        a.l0
+            * b.l6
+            + a.l1
+            * b.l5
+            + a.l2
+            * b.l4
+            + a.l3
+            * b.l3
+            + a.l4
+            * b.l2
+            + a.l5
+            * b.l1
+            + a.l6
+            * b.l0
+            + 38
+            * (a.l7
+                * b.l15
+                + a.l8
+                * b.l14
+                + a.l9
+                * b.l13
+                + a.l10
+                * b.l12
+                + a.l11
+                * b.l11
+                + a.l12
+                * b.l10
+                + a.l13
+                * b.l9
+                + a.l14
+                * b.l8
+                + a.l15
+                * b.l7
+              )
     , l7 =
-        a.l0 * b.l7 + a.l1 * b.l6 + a.l2 * b.l5 + a.l3 * b.l4 + a.l4 * b.l3 + a.l5 * b.l2 + a.l6 * b.l1 + a.l7 * b.l0 + 38 * (a.l8 * b.l15 + a.l9 * b.l14 + a.l10 * b.l13 + a.l11 * b.l12 + a.l12 * b.l11 + a.l13 * b.l10 + a.l14 * b.l9 + a.l15 * b.l8)
+        a.l0
+            * b.l7
+            + a.l1
+            * b.l6
+            + a.l2
+            * b.l5
+            + a.l3
+            * b.l4
+            + a.l4
+            * b.l3
+            + a.l5
+            * b.l2
+            + a.l6
+            * b.l1
+            + a.l7
+            * b.l0
+            + 38
+            * (a.l8
+                * b.l15
+                + a.l9
+                * b.l14
+                + a.l10
+                * b.l13
+                + a.l11
+                * b.l12
+                + a.l12
+                * b.l11
+                + a.l13
+                * b.l10
+                + a.l14
+                * b.l9
+                + a.l15
+                * b.l8
+              )
     , l8 =
-        a.l0 * b.l8 + a.l1 * b.l7 + a.l2 * b.l6 + a.l3 * b.l5 + a.l4 * b.l4 + a.l5 * b.l3 + a.l6 * b.l2 + a.l7 * b.l1 + a.l8 * b.l0 + 38 * (a.l9 * b.l15 + a.l10 * b.l14 + a.l11 * b.l13 + a.l12 * b.l12 + a.l13 * b.l11 + a.l14 * b.l10 + a.l15 * b.l9)
+        a.l0
+            * b.l8
+            + a.l1
+            * b.l7
+            + a.l2
+            * b.l6
+            + a.l3
+            * b.l5
+            + a.l4
+            * b.l4
+            + a.l5
+            * b.l3
+            + a.l6
+            * b.l2
+            + a.l7
+            * b.l1
+            + a.l8
+            * b.l0
+            + 38
+            * (a.l9
+                * b.l15
+                + a.l10
+                * b.l14
+                + a.l11
+                * b.l13
+                + a.l12
+                * b.l12
+                + a.l13
+                * b.l11
+                + a.l14
+                * b.l10
+                + a.l15
+                * b.l9
+              )
     , l9 =
-        a.l0 * b.l9 + a.l1 * b.l8 + a.l2 * b.l7 + a.l3 * b.l6 + a.l4 * b.l5 + a.l5 * b.l4 + a.l6 * b.l3 + a.l7 * b.l2 + a.l8 * b.l1 + a.l9 * b.l0 + 38 * (a.l10 * b.l15 + a.l11 * b.l14 + a.l12 * b.l13 + a.l13 * b.l12 + a.l14 * b.l11 + a.l15 * b.l10)
+        a.l0
+            * b.l9
+            + a.l1
+            * b.l8
+            + a.l2
+            * b.l7
+            + a.l3
+            * b.l6
+            + a.l4
+            * b.l5
+            + a.l5
+            * b.l4
+            + a.l6
+            * b.l3
+            + a.l7
+            * b.l2
+            + a.l8
+            * b.l1
+            + a.l9
+            * b.l0
+            + 38
+            * (a.l10 * b.l15 + a.l11 * b.l14 + a.l12 * b.l13 + a.l13 * b.l12 + a.l14 * b.l11 + a.l15 * b.l10)
     , l10 =
-        a.l0 * b.l10 + a.l1 * b.l9 + a.l2 * b.l8 + a.l3 * b.l7 + a.l4 * b.l6 + a.l5 * b.l5 + a.l6 * b.l4 + a.l7 * b.l3 + a.l8 * b.l2 + a.l9 * b.l1 + a.l10 * b.l0 + 38 * (a.l11 * b.l15 + a.l12 * b.l14 + a.l13 * b.l13 + a.l14 * b.l12 + a.l15 * b.l11)
+        a.l0
+            * b.l10
+            + a.l1
+            * b.l9
+            + a.l2
+            * b.l8
+            + a.l3
+            * b.l7
+            + a.l4
+            * b.l6
+            + a.l5
+            * b.l5
+            + a.l6
+            * b.l4
+            + a.l7
+            * b.l3
+            + a.l8
+            * b.l2
+            + a.l9
+            * b.l1
+            + a.l10
+            * b.l0
+            + 38
+            * (a.l11 * b.l15 + a.l12 * b.l14 + a.l13 * b.l13 + a.l14 * b.l12 + a.l15 * b.l11)
     , l11 =
-        a.l0 * b.l11 + a.l1 * b.l10 + a.l2 * b.l9 + a.l3 * b.l8 + a.l4 * b.l7 + a.l5 * b.l6 + a.l6 * b.l5 + a.l7 * b.l4 + a.l8 * b.l3 + a.l9 * b.l2 + a.l10 * b.l1 + a.l11 * b.l0 + 38 * (a.l12 * b.l15 + a.l13 * b.l14 + a.l14 * b.l13 + a.l15 * b.l12)
+        a.l0
+            * b.l11
+            + a.l1
+            * b.l10
+            + a.l2
+            * b.l9
+            + a.l3
+            * b.l8
+            + a.l4
+            * b.l7
+            + a.l5
+            * b.l6
+            + a.l6
+            * b.l5
+            + a.l7
+            * b.l4
+            + a.l8
+            * b.l3
+            + a.l9
+            * b.l2
+            + a.l10
+            * b.l1
+            + a.l11
+            * b.l0
+            + 38
+            * (a.l12 * b.l15 + a.l13 * b.l14 + a.l14 * b.l13 + a.l15 * b.l12)
     , l12 =
-        a.l0 * b.l12 + a.l1 * b.l11 + a.l2 * b.l10 + a.l3 * b.l9 + a.l4 * b.l8 + a.l5 * b.l7 + a.l6 * b.l6 + a.l7 * b.l5 + a.l8 * b.l4 + a.l9 * b.l3 + a.l10 * b.l2 + a.l11 * b.l1 + a.l12 * b.l0 + 38 * (a.l13 * b.l15 + a.l14 * b.l14 + a.l15 * b.l13)
+        a.l0
+            * b.l12
+            + a.l1
+            * b.l11
+            + a.l2
+            * b.l10
+            + a.l3
+            * b.l9
+            + a.l4
+            * b.l8
+            + a.l5
+            * b.l7
+            + a.l6
+            * b.l6
+            + a.l7
+            * b.l5
+            + a.l8
+            * b.l4
+            + a.l9
+            * b.l3
+            + a.l10
+            * b.l2
+            + a.l11
+            * b.l1
+            + a.l12
+            * b.l0
+            + 38
+            * (a.l13 * b.l15 + a.l14 * b.l14 + a.l15 * b.l13)
     , l13 =
-        a.l0 * b.l13 + a.l1 * b.l12 + a.l2 * b.l11 + a.l3 * b.l10 + a.l4 * b.l9 + a.l5 * b.l8 + a.l6 * b.l7 + a.l7 * b.l6 + a.l8 * b.l5 + a.l9 * b.l4 + a.l10 * b.l3 + a.l11 * b.l2 + a.l12 * b.l1 + a.l13 * b.l0 + 38 * (a.l14 * b.l15 + a.l15 * b.l14)
+        a.l0
+            * b.l13
+            + a.l1
+            * b.l12
+            + a.l2
+            * b.l11
+            + a.l3
+            * b.l10
+            + a.l4
+            * b.l9
+            + a.l5
+            * b.l8
+            + a.l6
+            * b.l7
+            + a.l7
+            * b.l6
+            + a.l8
+            * b.l5
+            + a.l9
+            * b.l4
+            + a.l10
+            * b.l3
+            + a.l11
+            * b.l2
+            + a.l12
+            * b.l1
+            + a.l13
+            * b.l0
+            + 38
+            * (a.l14 * b.l15 + a.l15 * b.l14)
     , l14 =
-        a.l0 * b.l14 + a.l1 * b.l13 + a.l2 * b.l12 + a.l3 * b.l11 + a.l4 * b.l10 + a.l5 * b.l9 + a.l6 * b.l8 + a.l7 * b.l7 + a.l8 * b.l6 + a.l9 * b.l5 + a.l10 * b.l4 + a.l11 * b.l3 + a.l12 * b.l2 + a.l13 * b.l1 + a.l14 * b.l0 + 38 * (a.l15 * b.l15)
+        a.l0
+            * b.l14
+            + a.l1
+            * b.l13
+            + a.l2
+            * b.l12
+            + a.l3
+            * b.l11
+            + a.l4
+            * b.l10
+            + a.l5
+            * b.l9
+            + a.l6
+            * b.l8
+            + a.l7
+            * b.l7
+            + a.l8
+            * b.l6
+            + a.l9
+            * b.l5
+            + a.l10
+            * b.l4
+            + a.l11
+            * b.l3
+            + a.l12
+            * b.l2
+            + a.l13
+            * b.l1
+            + a.l14
+            * b.l0
+            + 38
+            * (a.l15 * b.l15)
     , l15 =
-        a.l0 * b.l15 + a.l1 * b.l14 + a.l2 * b.l13 + a.l3 * b.l12 + a.l4 * b.l11 + a.l5 * b.l10 + a.l6 * b.l9 + a.l7 * b.l8 + a.l8 * b.l7 + a.l9 * b.l6 + a.l10 * b.l5 + a.l11 * b.l4 + a.l12 * b.l3 + a.l13 * b.l2 + a.l14 * b.l1 + a.l15 * b.l0
+        a.l0
+            * b.l15
+            + a.l1
+            * b.l14
+            + a.l2
+            * b.l13
+            + a.l3
+            * b.l12
+            + a.l4
+            * b.l11
+            + a.l5
+            * b.l10
+            + a.l6
+            * b.l9
+            + a.l7
+            * b.l8
+            + a.l8
+            * b.l7
+            + a.l9
+            * b.l6
+            + a.l10
+            * b.l5
+            + a.l11
+            * b.l4
+            + a.l12
+            * b.l3
+            + a.l13
+            * b.l2
+            + a.l14
+            * b.l1
+            + a.l15
+            * b.l0
     }
         |> feCarry
         |> feCarry

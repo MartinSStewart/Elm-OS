@@ -31,6 +31,7 @@ import Code.Types
 import Duration
 import Effect
 import Git.CommitHash
+import GithubApiKey exposing (GithubApiKey)
 import Json.Decode
 import Json.Encode
 import LargeData exposing (LargeData)
@@ -59,23 +60,34 @@ containsCheckId =
 {-| A request for how the `deployed` branch stands against `commit` (the compare API): its
 "status" says "ahead" or "identical" when deployed has that commit.
 -}
-containsCheck : String -> Git.CommitHash.CommitHash -> Effect.HttpRequest
+containsCheck : Maybe GithubApiKey -> Git.CommitHash.CommitHash -> Effect.HttpRequest
 containsCheck token commit =
     { id = containsCheckId
     , method = "GET"
-    , url = "https://api.github.com/repos/" ++ repository ++ "/compare/" ++ Git.CommitHash.toString commit ++ "...deployed"
+    , url =
+        "https://api.github.com/repos/"
+            ++ repository
+            ++ "/compare/"
+            ++ Git.CommitHash.toString commit
+            ++ "...deployed"
     , headers =
         ( "Accept", "application/vnd.github+json" )
-            :: (if token == "" then
-                    []
+            :: (case token of
+                    Nothing ->
+                        []
 
-                else
-                    [ ( "Authorization", "Bearer " ++ token ) ]
+                    Just key ->
+                        [ authorization key ]
                )
     , body = Effect.noBody
     , timeoutMs = Just (Duration.seconds 30)
     , maxBytes = Nothing
     }
+
+
+authorization : GithubApiKey -> ( String, String )
+authorization key =
+    ( "Authorization", "Bearer " ++ GithubApiKey.toString key )
 
 
 {-| The id of request number `n`, for Main's HttpRequestId.
@@ -89,7 +101,17 @@ requestId n =
 contents) with this message and token, on top of the commit `base` on `branch`: the first
 request. Nothing if there's no commit to start from.
 -}
-start : { token : String, message : String, base : Git.CommitHash.CommitHash, branch : String, modules : SeqDict String String, removed : List String, files : List ( String, LargeData Bytes ) } -> Code.Types.Git -> Maybe ( Code.Types.Git, Effect.HttpRequest )
+start :
+    { token : GithubApiKey
+    , message : String
+    , base : Git.CommitHash.CommitHash
+    , branch : String
+    , modules : SeqDict String String
+    , removed : List String
+    , files : List ( String, LargeData Bytes )
+    }
+    -> Code.Types.Git
+    -> Maybe ( Code.Types.Git, Effect.HttpRequest )
 start { token, message, base, branch, modules, removed, files } git =
     if base == Git.CommitHash.none then
         Nothing
@@ -169,7 +191,9 @@ answer work response git =
                 work2 =
                     { work | request = git.requests + 1, step = step }
             in
-            Next { git | status = Code.Types.GitWorking work2, requests = work2.request } (request work2 method path body)
+            Next
+                { git | status = Code.Types.GitWorking work2, requests = work2.request }
+                (request work2 method path body)
 
         sha : Json.Decode.Decoder String
         sha =
@@ -203,7 +227,13 @@ answer work response git =
                 (Code.Types.MakingBranch commit name)
                 "POST"
                 "/git/refs"
-                (Just (Json.Encode.object [ ( "ref", Json.Encode.string ("refs/heads/" ++ name) ), ( "sha", Json.Encode.string (Git.CommitHash.toString commit) ) ]))
+                (Just
+                    (Json.Encode.object
+                        [ ( "ref", Json.Encode.string ("refs/heads/" ++ name) )
+                        , ( "sha", Json.Encode.string (Git.CommitHash.toString commit) )
+                        ]
+                    )
+                )
 
         -- The next file to send, or the tree once all are.
         sendNext : String -> List ( String, String ) -> Answer
@@ -213,13 +243,23 @@ answer work response git =
                     let
                         sending : Code.Types.GitWork
                         sending =
-                            { work | request = git.requests + 1, step = Code.Types.SendingFile { baseTree = baseTree, path = path }, blobs = blobs }
+                            { work
+                                | request = git.requests + 1
+                                , step = Code.Types.SendingFile { baseTree = baseTree, path = path }
+                                , blobs = blobs
+                            }
                     in
                     Next { git | status = Code.Types.GitWorking sending, requests = sending.request }
                         (request sending
                             "POST"
                             "/git/blobs"
-                            (Just (Json.Encode.object [ ( "content", Json.Encode.string (base64 (LargeData.get file)) ), ( "encoding", Json.Encode.string "base64" ) ]))
+                            (Just
+                                (Json.Encode.object
+                                    [ ( "content", Json.Encode.string (base64 (LargeData.get file)) )
+                                    , ( "encoding", Json.Encode.string "base64" )
+                                    ]
+                                )
+                            )
                         )
 
                 [] ->
@@ -237,7 +277,10 @@ answer work response git =
                                     [ ( "base_tree", Json.Encode.string baseTree )
                                     , ( "tree"
                                       , Json.Encode.list identity
-                                            (List.map treeEntry (SeqDict.toList work.modules) ++ List.map removedEntry work.removed ++ List.map blobEntry blobs)
+                                            (List.map treeEntry (SeqDict.toList work.modules)
+                                                ++ List.map removedEntry work.removed
+                                                ++ List.map blobEntry blobs
+                                            )
                                       )
                                     ]
                                 )
@@ -261,7 +304,9 @@ answer work response git =
                             (Json.Encode.object
                                 [ ( "message", Json.Encode.string work.message )
                                 , ( "tree", Json.Encode.string tree )
-                                , ( "parents", Json.Encode.list Json.Encode.string [ Git.CommitHash.toString work.base ] )
+                                , ( "parents"
+                                  , Json.Encode.list Json.Encode.string [ Git.CommitHash.toString work.base ]
+                                  )
                                 ]
                             )
                         )
@@ -277,7 +322,13 @@ answer work response git =
                         next (Code.Types.Pushing commit)
                             "PATCH"
                             ("/git/refs/heads/" ++ work.branch)
-                            (Just (Json.Encode.object [ ( "sha", Json.Encode.string (Git.CommitHash.toString commit) ), ( "force", Json.Encode.bool False ) ]))
+                            (Just
+                                (Json.Encode.object
+                                    [ ( "sha", Json.Encode.string (Git.CommitHash.toString commit) )
+                                    , ( "force", Json.Encode.bool False )
+                                    ]
+                                )
+                            )
                 )
 
         Code.Types.Pushing commit ->
@@ -364,7 +415,11 @@ base64 bytes =
                         n =
                             a * 65536 + b * 256 + c
                     in
-                    [ digit (n // 262144), digit (modBy 64 (n // 4096)), digit (modBy 64 (n // 64)), digit (modBy 64 n) ]
+                    [ digit (n // 262144)
+                    , digit (modBy 64 (n // 4096))
+                    , digit (modBy 64 (n // 64))
+                    , digit (modBy 64 n)
+                    ]
 
                 [ a, b ] ->
                     let
@@ -415,7 +470,7 @@ request work method path body =
     , method = method
     , url = "https://api.github.com/repos/" ++ repository ++ path
     , headers =
-        [ ( "Authorization", "Bearer " ++ work.token )
+        [ authorization work.token
         , ( "Accept", "application/vnd.github+json" )
         , ( "X-GitHub-Api-Version", "2022-11-28" )
 

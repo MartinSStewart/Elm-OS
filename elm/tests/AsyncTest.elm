@@ -91,7 +91,9 @@ suite =
                         testing
                 in
                 Expect.equal
-                    ( Main.persistConfig.restartJobs [] started, Main.persistConfig.restartJobs [ "async_selftest" ] started )
+                    ( Main.persistConfig.restartJobs [] started
+                    , Main.persistConfig.restartJobs [ "async_selftest" ] started
+                    )
                     ( [ Effect.Async { id = "async_selftest", job = selfTest } ], [] )
             )
         , Test.test "a worker that crashed isn't waited for any more"

@@ -785,12 +785,26 @@ writeGlow g =
 
 ceilingTypes : List Thinker.CeilingType
 ceilingTypes =
-    [ Thinker.LowerToFloor, Thinker.RaiseToHighest, Thinker.LowerAndCrush, Thinker.CrushAndRaise, Thinker.FastCrushAndRaise, Thinker.SilentCrushAndRaise ]
+    [ Thinker.LowerToFloor
+    , Thinker.RaiseToHighest
+    , Thinker.LowerAndCrush
+    , Thinker.CrushAndRaise
+    , Thinker.FastCrushAndRaise
+    , Thinker.SilentCrushAndRaise
+    ]
 
 
 doorTypes : List Thinker.DoorType
 doorTypes =
-    [ Thinker.NormalDoor, Thinker.Close30ThenOpen, Thinker.CloseDoor, Thinker.OpenDoor, Thinker.RaiseIn5Mins, Thinker.BlazeRaise, Thinker.BlazeOpen, Thinker.BlazeClose ]
+    [ Thinker.NormalDoor
+    , Thinker.Close30ThenOpen
+    , Thinker.CloseDoor
+    , Thinker.OpenDoor
+    , Thinker.RaiseIn5Mins
+    , Thinker.BlazeRaise
+    , Thinker.BlazeOpen
+    , Thinker.BlazeClose
+    ]
 
 
 floorTypes : List Thinker.FloorType
@@ -818,7 +832,12 @@ platStatuses =
 
 platTypes : List Thinker.PlatType
 platTypes =
-    [ Thinker.PerpetualRaise, Thinker.DownWaitUpStay, Thinker.RaiseAndChange, Thinker.RaiseToNearestAndChange, Thinker.BlazeDWUS ]
+    [ Thinker.PerpetualRaise
+    , Thinker.DownWaitUpStay
+    , Thinker.RaiseAndChange
+    , Thinker.RaiseToNearestAndChange
+    , Thinker.BlazeDWUS
+    ]
 
 
 playerStates : List PlayerState
@@ -935,7 +954,13 @@ headerDecoder =
             )
             (cString versionSize)
             (Decode.map3 (\a b c -> ( a, b, c )) Decode.unsignedInt8 Decode.unsignedInt8 Decode.unsignedInt8)
-            (Decode.map4 (\a b c d -> List.map ((/=) 0) [ a, b, c, d ]) Decode.unsignedInt8 Decode.unsignedInt8 Decode.unsignedInt8 Decode.unsignedInt8)
+            (Decode.map4
+                (\a b c d -> List.map ((/=) 0) [ a, b, c, d ])
+                Decode.unsignedInt8
+                Decode.unsignedInt8
+                Decode.unsignedInt8
+                Decode.unsignedInt8
+            )
             (Decode.map3 (\a b c -> ( a, b, c )) Decode.unsignedInt8 Decode.unsignedInt8 Decode.unsignedInt8)
             (Decode.succeed ())
         )
@@ -1004,7 +1029,12 @@ bodyDecoder env world =
                                                 else
                                                     Result.map3
                                                         (\ps ms ss ->
-                                                            { players = ps, sectors = sectors, lines = lines, mobjs = ms, specials = ss }
+                                                            { players = ps
+                                                            , sectors = sectors
+                                                            , lines = lines
+                                                            , mobjs = ms
+                                                            , specials = ss
+                                                            }
                                                         )
                                                         (combine players)
                                                         (combine mobjs)
@@ -1481,7 +1511,13 @@ specialsDecoder numSectors offset0 =
                         |> Result.map
                             (\sec ->
                                 LightFlashThinker
-                                    { sector = sec, count = at 4 v, maxlight = at 5 v, minlight = at 6 v, maxtime = at 7 v, mintime = at 8 v }
+                                    { sector = sec
+                                    , count = at 4 v
+                                    , maxlight = at 5 v
+                                    , minlight = at 6 v
+                                    , maxtime = at 7 v
+                                    , mintime = at 8 v
+                                    }
                             )
                 )
 
@@ -1492,7 +1528,13 @@ specialsDecoder numSectors offset0 =
                         |> Result.map
                             (\sec ->
                                 StrobeThinker
-                                    { sector = sec, count = at 4 v, minlight = at 5 v, maxlight = at 6 v, darktime = at 7 v, brighttime = at 8 v }
+                                    { sector = sec
+                                    , count = at 4 v
+                                    , minlight = at 5 v
+                                    , maxlight = at 6 v
+                                    , darktime = at 7 v
+                                    , brighttime = at 8 v
+                                    }
                             )
                 )
 
@@ -1501,7 +1543,9 @@ specialsDecoder numSectors offset0 =
                 (\v ->
                     sector (at 3 v)
                         |> Result.map
-                            (\sec -> GlowThinker { sector = sec, minlight = at 4 v, maxlight = at 5 v, direction = at 6 v })
+                            (\sec ->
+                                GlowThinker { sector = sec, minlight = at 4 v, maxlight = at 5 v, direction = at 6 v }
+                            )
                 )
 
         classes =

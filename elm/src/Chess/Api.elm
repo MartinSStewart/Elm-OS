@@ -230,7 +230,9 @@ timeControl =
                     Json.Decode.field "show" Json.Decode.string
 
                 "correspondence" ->
-                    Json.Decode.map (\days -> String.fromInt days ++ " days") (Json.Decode.field "daysPerTurn" Json.Decode.int)
+                    Json.Decode.map
+                        (\days -> String.fromInt days ++ " days")
+                        (Json.Decode.field "daysPerTurn" Json.Decode.int)
 
                 _ ->
                     Json.Decode.succeed kind
@@ -244,7 +246,9 @@ player =
         -- The computer (in a game started on the website) has a level and no name.
         (Json.Decode.oneOf
             [ Json.Decode.field "name" Json.Decode.string
-            , Json.Decode.map (\level -> "Stockfish level " ++ String.fromInt level) (Json.Decode.field "aiLevel" Json.Decode.int)
+            , Json.Decode.map
+                (\level -> "Stockfish level " ++ String.fromInt level)
+                (Json.Decode.field "aiLevel" Json.Decode.int)
             , Json.Decode.succeed "Anonymous"
             ]
         )

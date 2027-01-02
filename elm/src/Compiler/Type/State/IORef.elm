@@ -138,7 +138,10 @@ writeIORefMVector (IORef ref) value =
 {-| Returns an action that replaces the vector `ioRef` refers to with `func`
 applied to it. Crashes if the table holds no vector at that position.
 -}
-modifyIORefMVector : IORef (Array (List Vars.Variable)) -> (Array (List Vars.Variable) -> Array (List Vars.Variable)) -> IO ()
+modifyIORefMVector :
+    IORef (Array (List Vars.Variable))
+    -> (Array (List Vars.Variable) -> Array (List Vars.Variable))
+    -> IO ()
 modifyIORefMVector ioRef func =
     readIORefMVector ioRef
         |> IO.andThen (\value -> writeIORefMVector ioRef (func value))

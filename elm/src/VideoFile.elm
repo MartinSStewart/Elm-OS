@@ -104,7 +104,13 @@ isVideoAddress url =
     let
         path : String
         path =
-            String.split "?" url |> List.head |> Maybe.withDefault url |> String.split "#" |> List.head |> Maybe.withDefault "" |> String.toLower
+            String.split "?" url
+                |> List.head
+                |> Maybe.withDefault url
+                |> String.split "#"
+                |> List.head
+                |> Maybe.withDefault ""
+                |> String.toLower
     in
     List.any (\ending -> String.endsWith ending path) [ ".mp4", ".m4v", ".mov" ]
 
@@ -119,9 +125,17 @@ duration file =
 looks : VideoFile -> { duration : Duration, width : Int, height : Int, turns : Int, bt709 : Bool, fullRange : Bool }
 looks videoFile =
     let
-        ofTrack : Mp4.VideoTrack -> { duration : Duration, width : Int, height : Int, turns : Int, bt709 : Bool, fullRange : Bool }
+        ofTrack :
+            Mp4.VideoTrack
+            -> { duration : Duration, width : Int, height : Int, turns : Int, bt709 : Bool, fullRange : Bool }
         ofTrack track =
-            { duration = track.duration, width = track.width, height = track.height, turns = track.turns, bt709 = track.bt709, fullRange = track.fullRange }
+            { duration = track.duration
+            , width = track.width
+            , height = track.height
+            , turns = track.turns
+            , bt709 = track.bt709
+            , fullRange = track.fullRange
+            }
     in
     case videoFile of
         VideoFile file ->
@@ -136,7 +150,13 @@ looks videoFile =
                 own =
                     LiveVideo.size video |> Maybe.withDefault { width = 0, height = 0 }
             in
-            { duration = livePictureTime (LiveVideo.latest video), width = own.width, height = own.height, turns = 0, bt709 = False, fullRange = False }
+            { duration = livePictureTime (LiveVideo.latest video)
+            , width = own.width
+            , height = own.height
+            , turns = 0
+            , bt709 = False
+            , fullRange = False
+            }
 
 
 livePictureTime : Int -> Duration
@@ -247,7 +267,15 @@ colors file =
 inPieces : LargeData Bytes -> Result String VideoFile
 inPieces start =
     Mp4.videoInPieces start
-        |> Result.map (\( track, all ) -> InPieces { id = VideoFile.FileId.fromInt (AudioFile.contentId start), track = { track | duration = Mp4.lengthOf all }, pieces = all, have = Dict.empty })
+        |> Result.map
+            (\( track, all ) ->
+                InPieces
+                    { id = VideoFile.FileId.fromInt (AudioFile.contentId start)
+                    , track = { track | duration = Mp4.lengthOf all }
+                    , pieces = all
+                    , have = Dict.empty
+                    }
+            )
 
 
 {-| Where the pieces of the file are, by their number.
@@ -272,7 +300,14 @@ withPiece number bytes videoFile =
             videoFile
 
         InPieces file ->
-            InPieces { file | have = Dict.insert number { bytes = bytes, pictures = Mp4.picturesIn file.pieces (LargeData.get bytes) } file.have }
+            InPieces
+                { file
+                    | have =
+                        Dict.insert
+                            number
+                            { bytes = bytes, pictures = Mp4.picturesIn file.pieces (LargeData.get bytes) }
+                            file.have
+                }
 
         Live _ ->
             videoFile
@@ -361,7 +396,9 @@ startingAt time videoFile =
                         |> List.maximum
                         |> Maybe.withDefault 0
             in
-            number * picturesPerPiece + (Dict.get number file.have |> Maybe.map (\piece -> key piece.pictures) |> Maybe.withDefault 0)
+            number
+                * picturesPerPiece
+                + (Dict.get number file.have |> Maybe.map (\piece -> key piece.pictures) |> Maybe.withDefault 0)
 
         Live video ->
             LiveVideo.start video
@@ -379,7 +416,9 @@ picturesUntil until first videoFile =
 
         picture : Mp4.VideoTrack -> Bool -> LargeData Bytes -> Mp4.Picture -> Picture
         picture track isKey bytes found =
-            { time = found.time, data = withStartCodes track isKey (LargeData.slice found.offset (found.offset + found.size) bytes) }
+            { time = found.time
+            , data = withStartCodes track isKey (LargeData.slice found.offset (found.offset + found.size) bytes)
+            }
     in
     case videoFile of
         VideoFile file ->
@@ -412,7 +451,16 @@ picturesUntil until first videoFile =
                                 case Array.get (modBy picturesPerPiece index) piece.pictures of
                                     Just found ->
                                         if isUntil found then
-                                            go (stepsLeft - 1) (index + 1) (picture file.track (found.key == modBy picturesPerPiece index) piece.bytes found :: done)
+                                            go
+                                                (stepsLeft - 1)
+                                                (index + 1)
+                                                (picture
+                                                    file.track
+                                                    (found.key == modBy picturesPerPiece index)
+                                                    piece.bytes
+                                                    found
+                                                    :: done
+                                                )
 
                                         else
                                             ( index, List.reverse done )
@@ -450,7 +498,9 @@ withStartCodes track isKey bytes =
                 _ ->
                     Bytes.Decode.unsignedInt32 Bytes.BE
 
-        step : ( Int, List Bytes.Encode.Encoder ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List Bytes.Encode.Encoder ) (List Bytes.Encode.Encoder))
+        step :
+            ( Int, List Bytes.Encode.Encoder )
+            -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List Bytes.Encode.Encoder ) (List Bytes.Encode.Encoder))
         step ( left, done ) =
             if left <= track.lengthSize then
                 Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse done))

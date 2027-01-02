@@ -176,7 +176,12 @@ def mode loadStatus id =
             in
             if mode == Commercial then
                 -- MainMenu[readthis] = MainMenu[quitdoom]; numitems--; y += 8
-                { items = Array.fromList (List.take 4 all ++ List.drop 5 all), prev = Nothing, draw = DrawMain, x = 97, y = 72 }
+                { items = Array.fromList (List.take 4 all ++ List.drop 5 all)
+                , prev = Nothing
+                , draw = DrawMain
+                , x = 97
+                , y = 72
+                }
 
             else
                 { items = Array.fromList all, prev = Nothing, draw = DrawMain, x = 97, y = 64 }
@@ -309,7 +314,8 @@ def mode loadStatus id =
         SaveDef ->
             { items =
                 Array.fromList
-                    (List.map (\i -> { status = 1, name = "", routine = Just SaveSelectR, alphaKey = Char.toCode '1' + i })
+                    (List.map
+                        (\i -> { status = 1, name = "", routine = Just SaveSelectR, alphaKey = Char.toCode '1' + i })
                         (List.range 0 (slots - 1))
                     )
             , prev = Just MainDef
@@ -679,7 +685,19 @@ respondKey ctx ch s =
     else
         case m.message of
             Just msg ->
-                if msg.needsInput && not (ch == Char.toCode ' ' || ch == Char.toCode 'n' || ch == Char.toCode 'y' || ch == Event.keyEscape) then
+                if
+                    msg.needsInput
+                        && not
+                            (ch
+                                == Char.toCode ' '
+                                || ch
+                                == Char.toCode 'n'
+                                || ch
+                                == Char.toCode 'y'
+                                || ch
+                                == Event.keyEscape
+                            )
+                then
                     finish False s
 
                 else
@@ -724,7 +742,9 @@ saveStringKey gfx ch s =
     in
     if ch == Event.keyBackspace then
         if m.saveCharIndex > 0 then
-            { s | m = setString (String.left (m.saveCharIndex - 1) current) { m | saveCharIndex = m.saveCharIndex - 1 } }
+            { s
+                | m = setString (String.left (m.saveCharIndex - 1) current) { m | saveCharIndex = m.saveCharIndex - 1 }
+            }
 
         else
             s
@@ -752,8 +772,25 @@ saveStringKey gfx ch s =
                 c == 32 || (c - Gfx.fontStart >= 0 && c - Gfx.fontStart < Gfx.fontSize)
         in
         -- the width test is in the patches' pixels: a string of wide letters fills up first
-        if printable && c >= 32 && c <= 127 && m.saveCharIndex < saveStringSize - 1 && Gfx.stringWidth current gfx < (saveStringSize - 2) * 8 then
-            { s | m = setString (current ++ String.fromChar (Char.fromCode c)) { m | saveCharIndex = m.saveCharIndex + 1 } }
+        if
+            printable
+                && c
+                >= 32
+                && c
+                <= 127
+                && m.saveCharIndex
+                < saveStringSize
+                - 1
+                && Gfx.stringWidth current gfx
+                < (saveStringSize - 2)
+                * 8
+        then
+            { s
+                | m =
+                    setString
+                        (current ++ String.fromChar (Char.fromCode c))
+                        { m | saveCharIndex = m.saveCharIndex + 1 }
+            }
 
         else
             s
@@ -1172,7 +1209,9 @@ menuKey ctx ch s =
                     sm =
                         saved.m
                 in
-                { saved | m = { sm | current = prev, itemOn = Array.get (menuIndex prev) sm.lastOn |> Maybe.withDefault 0 } }
+                { saved
+                    | m = { sm | current = prev, itemOn = Array.get (menuIndex prev) sm.lastOn |> Maybe.withDefault 0 }
+                }
                     |> sound Swtchn
                     |> finish True
 

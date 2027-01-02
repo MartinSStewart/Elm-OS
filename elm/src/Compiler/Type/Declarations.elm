@@ -49,7 +49,11 @@ check wanted (Can.Module module_) =
         checkGroup : List Can.Def -> ( List Error.Error, Annotations ) -> ( List Error.Error, Annotations )
         checkGroup defs ( errors, inferred ) =
             if List.any (\def -> not (isAnnotated def) || wanted (nameOf def)) defs then
-                case solve (List.foldl (\def acc -> Dict.remove (nameOf def) acc) (Dict.union annotated inferred) defs) defs of
+                case
+                    solve
+                        (List.foldl (\def acc -> Dict.remove (nameOf def) acc) (Dict.union annotated inferred) defs)
+                        defs
+                of
                     Ok found ->
                         ( errors
                         , if List.any isAnnotated defs then
@@ -61,7 +65,10 @@ check wanted (Can.Module module_) =
 
                     Err ((NE.Nonempty _ _) as newErrors) ->
                         ( NE.toList newErrors ++ errors
-                        , List.foldl (\def -> Dict.insert (nameOf def) anything) inferred (List.filter (\def -> not (isAnnotated def)) defs)
+                        , List.foldl
+                            (\def -> Dict.insert (nameOf def) anything)
+                            inferred
+                            (List.filter (\def -> not (isAnnotated def)) defs)
                         )
 
             else
@@ -171,7 +178,10 @@ addAnnotation def annotations =
             annotations
 
         Can.TypedDef (A.At _ name) freeVars arguments _ result ->
-            Dict.insert name (Can.Forall freeVars (List.foldr (\( _, tipe ) rest -> Can.tLambda tipe rest) result arguments)) annotations
+            Dict.insert
+                name
+                (Can.Forall freeVars (List.foldr (\( _, tipe ) rest -> Can.tLambda tipe rest) result arguments))
+                annotations
 
 
 portAnnotations : Can.Effects -> Annotations
@@ -198,7 +208,9 @@ portAnnotations effects =
 
 solve : Annotations -> List Can.Def -> Result (NE.Nonempty Error.Error) Annotations
 solve others defs =
-    IO.withNodeIds NodeIds.erasedNodeIdState (Expr.constrainRecursiveDefsWithIds Dict.empty defs Type.CSaveTheEnvironment)
+    IO.withNodeIds
+        NodeIds.erasedNodeIdState
+        (Expr.constrainRecursiveDefsWithIds Dict.empty defs Type.CSaveTheEnvironment)
         |> IO.andThen (\( constraint, _ ) -> Solve.run (foreign others constraint))
         |> IO.unsafePerformIO
 

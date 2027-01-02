@@ -23,7 +23,7 @@
 
 use common::atlas::{self, Tri};
 use common::cursor::Picture;
-use protocol::{Display, FrameTiming, PowerAction, ToElm};
+use protocol::{Display, DisplayPlace, FrameTiming, PowerAction, ToElm};
 
 use crate::display::CpuDisplay;
 use crate::effects::{self, Effect, FromElm};
@@ -48,7 +48,7 @@ const SOUND_READY_WITHIN: f64 = 1.0;
 /// Elm draws only when asked.
 ///
 /// On the GPU we ask when the renderer reports a page flip, so frames follow the
-/// display's refresh, and Elm reads the mouse one refresh before its frame shows.
+/// display's refresh (with several, one of them: common/src/pacing.rs), and Elm reads the mouse one refresh before its frame shows.
 /// ELMOS_FRAMES_IN_FLIGHT=2 pipelines frames instead: we also ask as soon as a frame
 /// has gone to the renderer, so Elm works on the next one while the current one
 /// waits for its flip. That absorbs slow frames (no missed vsyncs) at the cost of
@@ -72,6 +72,8 @@ struct Host {
     renderer: Renderer,
     /// Side by side in the space the mouse moves through.
     displays: Vec<Display>,
+    /// Where Elm last put them (`Effect::ArrangeDisplays`).
+    places: Vec<DisplayPlace>,
     software_cursor: bool,
     hw_cursor: bool,
     cursor_scale: usize,
@@ -143,6 +145,7 @@ impl Host {
             .iter()
             .map(|o| display(&o.out))
             .collect();
+        arrange(&mut self.displays, &self.places);
         self.renderer = Renderer::Cpu(d);
         true
     }
@@ -282,6 +285,26 @@ impl Host {
         (self.inputs.mouse_x, self.inputs.mouse_y) = area.clamp(self.inputs.mouse_x, self.inputs.mouse_y);
     }
 
+    /// Puts the displays where Elm wants them, with the pointer where it was on its display.
+    fn arrange_displays(&mut self, places: Vec<DisplayPlace>) {
+        self.places = places;
+        let before = self.displays.clone();
+        let on = self.area().find(self.inputs.mouse_x, self.inputs.mouse_y);
+        arrange(&mut self.displays, &self.places);
+        if self.displays == before {
+            return;
+        }
+        if let Some(i) = on {
+            self.inputs.mouse_x += self.displays[i].x - before[i].x;
+            self.inputs.mouse_y += self.displays[i].y - before[i].y;
+        }
+        for d in &self.displays {
+            log!("host", "display {} now at {},{}", d.name, d.x, d.y);
+        }
+        elm::send(&ToElm::DisplaysChanged { displays: self.displays.clone() });
+        elm::send(&ToElm::Mouse { x: self.inputs.mouse_x, y: self.inputs.mouse_y });
+    }
+
     /// Starts the GPU renderer on the connected displays, or draws on the CPU if it
     /// can't. Without any display, Elm still lays out for a 640 x 480 one.
     fn open_renderer(&mut self) {
@@ -295,6 +318,7 @@ impl Host {
             }
             self.gpu_has_error_atlas = false;
             self.displays = g.displays.clone();
+            arrange(&mut self.displays, &self.places);
             self.hw_cursor = g.cursor_plane;
             self.renderer = Renderer::Gpu(g);
             self.frames_drawing.clear();
@@ -313,6 +337,7 @@ impl Host {
                 h: 480,
                 width_mm: 0,
                 height_mm: 0,
+                refresh_hz: 60.0,
             });
         }
     }
@@ -618,6 +643,7 @@ impl Host {
                 Effect::UpdateInstall { disk, layout } => crate::install::update(disk, layout),
                 Effect::FollowDeployed => crate::update::follow_deployed(),
                 Effect::CapturePointer { on } => self.inputs.captured = on,
+                Effect::ArrangeDisplays { places } => self.arrange_displays(places),
                 Effect::KeyboardLights { caps_lock } => self.inputs.set_caps_lock(caps_lock),
                 Effect::Async { id, job } => {
                     let build = elm::build();
@@ -673,6 +699,19 @@ impl Host {
     }
 }
 
+/// Moves the displays to these places, if there is one for each: when others are connected than the
+/// places were chosen for, they stay side by side until Elm has chosen again.
+fn arrange(displays: &mut [Display], places: &[DisplayPlace]) {
+    let place = |id: u32| places.iter().find(|p| p.display == id);
+    if displays.iter().all(|d| place(d.id).is_some()) {
+        for d in displays {
+            if let Some(p) = place(d.id) {
+                (d.x, d.y) = (p.x, p.y);
+            }
+        }
+    }
+}
+
 /// What Elm is told about a display the CPU renderer drives.
 fn display(o: &common::drm::Output) -> Display {
     Display {
@@ -684,6 +723,7 @@ fn display(o: &common::drm::Output) -> Display {
         h: o.h(),
         width_mm: o.mm_width,
         height_mm: o.mm_height,
+        refresh_hz: o.mode.refresh_rate(),
     }
 }
 
@@ -730,6 +770,7 @@ pub fn run() -> ! {
     let mut host = Host {
         renderer: Renderer::Nothing,
         displays: Vec::new(),
+        places: Vec::new(),
         software_cursor,
         hw_cursor: false,
         cursor_scale: 1,
@@ -788,7 +829,7 @@ pub fn run() -> ! {
     // The System info app lists the PCI devices without a driver before any sleep, too.
     host.send_sleeps();
     host.stats = Stats::new();
-    host.stats.send(host.gpu_pid());
+    host.stats.send(host.gpu_pid(), crate::memory::elm_usage(), crate::persist::disk_usage());
     let mut last_stats = now();
     let mut last_tick = now();
     // The first frame is asked for once the Elm program has started (FromElm::Connected).
@@ -845,7 +886,7 @@ pub fn run() -> ! {
             last_scan = t;
         }
         if t - last_stats >= 0.5 {
-            host.stats.send(host.gpu_pid());
+            host.stats.send(host.gpu_pid(), crate::memory::elm_usage(), crate::persist::disk_usage());
             last_stats = t;
         }
         // The Elm program's clock (BootInfo's checks, and the wall clock it shows,
@@ -911,5 +952,37 @@ pub fn run() -> ! {
             host.cursor_move();
             elm::send(&ToElm::Mouse { x: host.inputs.mouse_x, y: host.inputs.mouse_y });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn display(id: u32, x: i32) -> Display {
+        Display {
+            id,
+            name: format!("Virtual-{id}"),
+            x,
+            y: 0,
+            w: 1920,
+            h: 1080,
+            width_mm: 0,
+            height_mm: 0,
+            refresh_hz: 60.0,
+        }
+    }
+
+    #[test]
+    fn displays_go_where_elm_puts_them() {
+        let places = [DisplayPlace { display: 2, x: 0, y: 0 }, DisplayPlace { display: 1, x: 100, y: 1080 }];
+        let mut displays = vec![display(1, 0), display(2, 1920)];
+        arrange(&mut displays, &places);
+        assert_eq!(displays.iter().map(|d| (d.x, d.y)).collect::<Vec<_>>(), [(100, 1080), (0, 0)]);
+        // Another one is plugged in: the places say nothing about where that goes.
+        let side_by_side = vec![display(1, 0), display(2, 1920), display(3, 3840)];
+        let mut displays = side_by_side.clone();
+        arrange(&mut displays, &places);
+        assert_eq!(displays, side_by_side);
     }
 }

@@ -50,7 +50,12 @@ type By
     | Momentum Float
 
 
-init : { offset : Quantity Float Units.UiPixels, target : Quantity Float Units.UiPixels, momentum : Float, bottom : Quantity Float Units.UiPixels }
+init :
+    { offset : Quantity Float Units.UiPixels
+    , target : Quantity Float Units.UiPixels
+    , momentum : Float
+    , bottom : Quantity Float Units.UiPixels
+    }
 init =
     { offset = Quantity.zero, target = Quantity.zero, momentum = 0, bottom = Quantity.zero }
 

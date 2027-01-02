@@ -49,7 +49,13 @@ timeline : Xm.File.Song -> List Step
 timeline song =
     go song
         Set.empty
-        { order = 0, row = 0, speed = song.speed, bpm = song.bpm, loops = List.repeat song.channels ( 0, 0 ), target = 0 }
+        { order = 0
+        , row = 0
+        , speed = song.speed
+        , bpm = song.bpm
+        , loops = List.repeat song.channels ( 0, 0 )
+        , target = 0
+        }
         0
         []
 
@@ -76,7 +82,9 @@ go song seen state count done =
     else
         let
             ( flow, loops ) =
-                rowFlow state (FlatArray.slice (state.row * song.channels) ((state.row + 1) * song.channels) pattern.cells)
+                rowFlow
+                    state
+                    (FlatArray.slice (state.row * song.channels) ((state.row + 1) * song.channels) pattern.cells)
         in
         if flow.speed == 0 then
             -- The song is stopped.
@@ -119,7 +127,9 @@ go song seen state count done =
                 (Set.insert place seen)
                 after
                 (count + 1)
-                ({ pattern = patternIndex, row = state.row, speed = flow.speed, bpm = flow.bpm, times = flow.times } :: done)
+                ({ pattern = patternIndex, row = state.row, speed = flow.speed, bpm = flow.bpm, times = flow.times }
+                    :: done
+                )
 
 
 {-| A break can go to a row the next pattern doesn't have: then it starts at the first.
@@ -155,7 +165,14 @@ rowFlow state cells =
     let
         start : Flow
         start =
-            { order = state.order, target = state.target, jump = False, loop = False, times = 1, speed = state.speed, bpm = state.bpm }
+            { order = state.order
+            , target = state.target
+            , jump = False
+            , loop = False
+            , times = 1
+            , speed = state.speed
+            , bpm = state.bpm
+            }
     in
     if FlatArray.isEmpty cells then
         ( start, state.loops )

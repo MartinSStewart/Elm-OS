@@ -16,7 +16,9 @@ pieces =
 
 noise : Int -> FlatArray Float
 noise seed =
-    FlatArray.initialize EchoCanceller.pieceLength (\i -> toFloat (modBy 2001 ((i + seed * 977) * 7919 + i * i * 31) - 1000) / 5000)
+    FlatArray.initialize
+        EchoCanceller.pieceLength
+        (\i -> toFloat (modBy 2001 ((i + seed * 977) * 7919 + i * i * 31) - 1000) / 5000)
 
 
 main : Program () () ()
@@ -51,7 +53,19 @@ main =
                                     go pieces EchoCanceller.init 0
                             in
                             Task.succeed sum
-                                |> Task.andThen (\s -> Time.now |> Task.map (\t1 -> Debug.log "left" ( s, toFloat (Time.posixToMillis t1 - Time.posixToMillis t0) / toFloat pieces )))
+                                |> Task.andThen
+                                    (\s ->
+                                        Time.now
+                                            |> Task.map
+                                                (\t1 ->
+                                                    Debug.log
+                                                        "left"
+                                                        ( s
+                                                        , toFloat (Time.posixToMillis t1 - Time.posixToMillis t0)
+                                                            / toFloat pieces
+                                                        )
+                                                )
+                                    )
                         )
                     |> Task.perform (\_ -> ())
                 )

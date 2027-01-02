@@ -17,7 +17,8 @@ import Units
 
 style : TextInputMultiline.Style
 style =
-    TextInputMultiline.rich { segments = [], placeholder = "", fontSize = Sprite.Small, width = Units.ui 400, minLines = 10, maxLines = 10 }
+    TextInputMultiline.rich
+        { segments = [], placeholder = "", fontSize = Sprite.Small, width = Units.ui 400, minLines = 10, maxLines = 10 }
 
 
 {-| Types `text` (one key per character, '\\n' as Enter), then presses `keys`.
@@ -144,7 +145,8 @@ suite =
                 Expect.equal
                     ( ( 0, 150 ), ( 150, 150 ) )
                     ( ( negate (Quantity.unwrap turned.offset), negate (Quantity.unwrap turned.target) )
-                    , frames 1 turned |> (\m -> ( negate (Quantity.unwrap m.offset), negate (Quantity.unwrap m.target) ))
+                    , frames 1 turned
+                        |> (\m -> ( negate (Quantity.unwrap m.offset), negate (Quantity.unwrap m.target) ))
                     )
             )
         , Test.test "Up and Down keep the column through a shorter line"
@@ -155,7 +157,9 @@ suite =
             )
         , Test.test "the column is kept going down again"
             (\_ ->
-                after "abcdefgh\nab\nabcdefgh" [ Keyboard.ArrowUp, Keyboard.ArrowUp, Keyboard.ArrowDown, Keyboard.ArrowDown ]
+                after
+                    "abcdefgh\nab\nabcdefgh"
+                    [ Keyboard.ArrowUp, Keyboard.ArrowUp, Keyboard.ArrowDown, Keyboard.ArrowDown ]
                     |> cursor
                     |> Expect.equal ( 2, 8 )
             )
@@ -193,7 +197,8 @@ suite =
                         model.input.current.cursorPosition
 
                     start =
-                        TextInputMultiline.keyMsg style True False Keyboard.Home (after "foo.bar  baz" []) |> Tuple.first
+                        TextInputMultiline.keyMsg style True False Keyboard.Home (after "foo.bar  baz" [])
+                            |> Tuple.first
 
                     one =
                         press start
@@ -248,7 +253,10 @@ suite =
                         TextInput.withText "hello, world"
                 in
                 [ (input |> press False Keyboard.ArrowLeft).current
-                , (TextInput.keyMsg False False Keyboard.Home input |> Tuple.first |> press False Keyboard.ArrowRight).current
+                , (TextInput.keyMsg False False Keyboard.Home input
+                    |> Tuple.first
+                    |> press False Keyboard.ArrowRight
+                  ).current
                 , (input |> press True Keyboard.ArrowLeft |> press True Keyboard.ArrowLeft).current
                 , (input |> press False Keyboard.Backspace).current
                 ]
@@ -264,7 +272,12 @@ suite =
             (\_ ->
                 let
                     click =
-                        TextInputMultiline.mouseDown (Time.millisToPosix 0) False style (Coord.xy 4 (4 + textLineHeight + 1)) Coord.origin
+                        TextInputMultiline.mouseDown
+                            (Time.millisToPosix 0)
+                            False
+                            style
+                            (Coord.xy 4 (4 + textLineHeight + 1))
+                            Coord.origin
                 in
                 (after "ab\ncd ef\ngh" [] |> click |> click |> click).input.current
                     |> (\state -> ( TextInput.selectionMin state, TextInput.selectionMax state ))
@@ -279,7 +292,13 @@ suite =
             (\_ ->
                 let
                     pressed =
-                        TextInputMultiline.mouseDown (Time.millisToPosix 0) False style (Coord.xy 390 (4 + 10 * textLineHeight - 1)) Coord.origin long
+                        TextInputMultiline.mouseDown
+                            (Time.millisToPosix 0)
+                            False
+                            style
+                            (Coord.xy 390 (4 + 10 * textLineHeight - 1))
+                            Coord.origin
+                            long
                 in
                 ( shown pressed, cursor pressed, pressed.grab /= Nothing )
                     |> Expect.equal ( ( 91, 91 ), ( 0, 0 ), True )
@@ -288,7 +307,13 @@ suite =
             (\_ ->
                 let
                     dragged =
-                        TextInputMultiline.mouseDown (Time.millisToPosix 0) False style (Coord.xy 390 (4 + 10 * textLineHeight - 1)) Coord.origin long
+                        TextInputMultiline.mouseDown
+                            (Time.millisToPosix 0)
+                            False
+                            style
+                            (Coord.xy 390 (4 + 10 * textLineHeight - 1))
+                            Coord.origin
+                            long
                             |> TextInputMultiline.mouseDownMove style (Coord.xy 390 -500) Coord.origin
 
                     released =
@@ -365,7 +390,13 @@ suite =
         , Test.test "undo takes back the last key"
             (\_ ->
                 (after "abc" [ Keyboard.Character "d" ]
-                    |> (\model -> { model | input = TextInput.keyMsg True False (Keyboard.Character "z") model.input |> Tuple.first })
+                    |> (\model ->
+                            { model
+                                | input =
+                                    TextInput.keyMsg True False (Keyboard.Character "z") model.input
+                                        |> Tuple.first
+                            }
+                       )
                 ).input.current.text
                     |> Expect.equal "abc"
             )
@@ -402,7 +433,14 @@ suite =
                 let
                     selected =
                         TextInputMultiline.withText "a\nb\nc\nd"
-                            |> (\m -> { m | input = TextInput.replaceState (\s -> { s | cursorPosition = 0, cursorSize = 5 }) m.input })
+                            |> (\m ->
+                                    { m
+                                        | input =
+                                            TextInput.replaceState
+                                                (\s -> { s | cursorPosition = 0, cursorSize = 5 })
+                                                m.input
+                                    }
+                               )
 
                     joined =
                         TextInputMultiline.keyMsg style True True (Keyboard.Character "J") selected |> Tuple.first
@@ -435,7 +473,13 @@ part font text =
 
 smile : TextInputMultiline.Segment
 smile =
-    { text = "", shown = Just "[smile]", font = Sprite.Sans Sprite.Regular, color = Color.white, background = Nothing, decorations = [] }
+    { text = ""
+    , shown = Just "[smile]"
+    , font = Sprite.Sans Sprite.Regular
+    , color = Color.white
+    , background = Nothing
+    , decorations = []
+    }
 
 
 richText : List TextInputMultiline.Segment -> String
@@ -464,7 +508,9 @@ richKeys width segments keys =
         model : TextInputMultiline.Model
         model =
             List.foldl
-                (\( ctrl, key ) m -> TextInputMultiline.keyMsg (richStyle width segments) ctrl False key m |> Tuple.first)
+                (\( ctrl, key ) m ->
+                    TextInputMultiline.keyMsg (richStyle width segments) ctrl False key m |> Tuple.first
+                )
                 (TextInputMultiline.withText (richText segments))
                 keys
     in
@@ -481,7 +527,12 @@ boxLines width segments =
 clickAt : Int -> Int
 clickAt x =
     (TextInputMultiline.withText (richText richSegments)
-        |> TextInputMultiline.mouseDown (Time.millisToPosix 0) False (richStyle 400 richSegments) (Coord.xy x 10) Coord.origin
+        |> TextInputMultiline.mouseDown
+            (Time.millisToPosix 0)
+            False
+            (richStyle 400 richSegments)
+            (Coord.xy x 10)
+            Coord.origin
     ).input.current.cursorPosition
 
 
@@ -502,14 +553,23 @@ richSuite =
         [ Test.test "the cursor goes over a segment drawn as something else whole"
             (\_ ->
                 ( richKeys 400 richSegments (List.repeat 10 ( False, Keyboard.ArrowRight ))
-                , richKeys 400 richSegments (List.repeat 10 ( False, Keyboard.ArrowRight ) ++ [ ( False, Keyboard.ArrowLeft ) ])
+                , richKeys
+                    400
+                    richSegments
+                    (List.repeat 10 ( False, Keyboard.ArrowRight ) ++ [ ( False, Keyboard.ArrowLeft ) ])
                 )
                     |> Expect.equal ( ( "say *hi* CODEend", 13 ), ( "say *hi* CODEend", 9 ) )
             )
         , Test.test "Backspace and Delete take it away whole"
             (\_ ->
-                ( richKeys 400 richSegments (List.repeat 10 ( False, Keyboard.ArrowRight ) ++ [ ( False, Keyboard.Backspace ) ])
-                , richKeys 400 richSegments (List.repeat 9 ( False, Keyboard.ArrowRight ) ++ [ ( False, Keyboard.Delete ) ])
+                ( richKeys
+                    400
+                    richSegments
+                    (List.repeat 10 ( False, Keyboard.ArrowRight ) ++ [ ( False, Keyboard.Backspace ) ])
+                , richKeys
+                    400
+                    richSegments
+                    (List.repeat 9 ( False, Keyboard.ArrowRight ) ++ [ ( False, Keyboard.Delete ) ])
                 )
                     |> Expect.equal ( ( "say *hi* end", 9 ), ( "say *hi* end", 9 ) )
             )
@@ -543,7 +603,10 @@ richSuite =
         , Test.test "a word in two looks isn't broken between them"
             (\_ ->
                 -- Down goes to the start of the second row, which is the start of the word.
-                richKeys 100 [ part Sprite.Mono "aaaa bb", part (Sprite.Sans Sprite.Bold) "bb" ] [ ( False, Keyboard.ArrowDown ) ]
+                richKeys
+                    100
+                    [ part Sprite.Mono "aaaa bb", part (Sprite.Sans Sprite.Bold) "bb" ]
+                    [ ( False, Keyboard.ArrowDown ) ]
                     |> Tuple.second
                     |> Expect.equal 5
             )

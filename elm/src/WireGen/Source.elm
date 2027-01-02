@@ -1,8 +1,8 @@
-module WireGen.Source exposing (namesIn, rewrite, sourceCodeModule)
+module WireGen.Source exposing (functions, namesIn, rewrite, sourceCodeModule)
 
 {-| Tells each UI element where in the source it was made, for the outline mode's
 UI Source Map (Ui.sourcesAt, Main): each mention of a Ui function that makes an element
-becomes a call of `UiSource.at1`, `at2` or `at3` (elm/src/UiSource.elm, by how many
+becomes a call of `UiSource.at1`, `at2`, `at3` or `at4` (elm/src/UiSource.elm, by how many
 arguments it takes), with the module, the line and the function's name. On line 12 of
 Main,
 
@@ -29,39 +29,71 @@ import Set
 import WireGen.Syntax as Syntax exposing (Declaration(..), Exposing(..), Expression(..), File, Import, LetDeclaration(..), Location, Node(..), Range, TopLevelExpose(..), TypeAnnotation(..))
 
 
-{-| The Ui functions that make an element, and how many arguments each takes. Ones
-that make an element from nothing (`empty`) aren't here: there'd be nothing to see.
+{-| The Ui functions that make an element, and how many arguments each takes, with the
+`TargetSize` that the ones ending in 2, `rowFromLeft` and such take last. Ones that
+make an element from nothing (`empty`), and ones that only give back the element they are
+given or that another function makes (`fixed2`, `lazy2`), aren't here. A function that is
+missing makes elements that the UI Source Map can't find, so UiSourceTest checks that every one
+Ui exposes is here or is left out on purpose.
 -}
 functions : Dict String Int
 functions =
     Dict.fromList
         [ ( "text", 1 )
+        , ( "text2", 2 )
         , ( "colorText", 2 )
+        , ( "colorText2", 3 )
         , ( "monoText", 1 )
         , ( "monoColorText", 2 )
+        , ( "bigText", 1 )
         , ( "customText", 2 )
+        , ( "customText2", 3 )
         , ( "customTextWrapped", 3 )
+        , ( "ellipsisText2", 3 )
         , ( "textInput", 1 )
-        , ( "textInputMultiline", 1 )
         , ( "richTextInput", 1 )
+        , ( "codeEditor", 1 )
         , ( "button", 2 )
+        , ( "button2", 3 )
         , ( "customButton", 2 )
+        , ( "customButton2", 3 )
         , ( "selectableButton", 3 )
+        , ( "selectableButton2", 4 )
         , ( "checkbox", 2 )
         , ( "radioRow", 2 )
         , ( "radioColumn", 2 )
         , ( "radioRows", 2 )
+        , ( "slider", 1 )
+        , ( "colorSlider", 1 )
         , ( "row", 2 )
+        , ( "row2", 3 )
         , ( "rowTop", 2 )
+        , ( "rowBottom", 2 )
+        , ( "rowFromLeft", 3 )
+        , ( "rowFromLeftTop", 3 )
+        , ( "rowFromRight", 3 )
         , ( "column", 2 )
+        , ( "column2", 3 )
+        , ( "columnFromTop", 3 )
+        , ( "columnFromBottom", 3 )
         , ( "el", 2 )
+        , ( "el2", 3 )
         , ( "elWithId", 3 )
+        , ( "elWithSize", 2 )
         , ( "viewport", 2 )
-        , ( "quads", 1 )
+        , ( "viewport2", 3 )
+        , ( "inFront", 1 )
+        , ( "inFrontClipped", 2 )
+        , ( "triangles", 1 )
         , ( "image", 1 )
+        , ( "stretchedImage", 1 )
+        , ( "picture", 1 )
+        , ( "shrunkPicture", 2 )
         , ( "left", 2 )
         , ( "leftAndRight", 3 )
         , ( "center", 2 )
+        , ( "center2", 2 )
+        , ( "centerX", 2 )
         , ( "right", 2 )
         , ( "topRight", 2 )
         , ( "bottomRight", 2 )
@@ -102,7 +134,11 @@ rewrite file source =
                             |> Maybe.withDefault 0
 
                     importLineBlank =
-                        importRow > 0 && String.trim (String.lines source |> List.drop (importRow - 1) |> List.head |> Maybe.withDefault "x") == ""
+                        importRow
+                            > 0
+                            && String.trim
+                                (String.lines source |> List.drop (importRow - 1) |> List.head |> Maybe.withDefault "x")
+                            == ""
 
                     edits =
                         file.declarations
@@ -139,7 +175,9 @@ rewrite file source =
 
                 else
                     applyEdits
-                        ({ range = { start = { row = importRow, column = 1 }, end = { row = importRow, column = 1 } }, text = "import UiSource" }
+                        ({ range = { start = { row = importRow, column = 1 }, end = { row = importRow, column = 1 } }
+                         , text = "import UiSource"
+                         }
                             :: edits
                         )
                         (String.lines source

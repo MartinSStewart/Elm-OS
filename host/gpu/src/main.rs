@@ -12,7 +12,7 @@
 //!             if unknown; timer query results come in a frame or two late), and, on
 //!             CLOCK_MONOTONIC in microseconds, when the whole frame had come in from
 //!             /init, when its page flips were queued (our CPU's part done), and the
-//!             vblank it was shown at (DRM's flip event). Or "d\n" for a frame skipped
+//!             vblank it was shown at (DRM's flip event) on the display that sets the pace. Or "d\n" for a frame skipped
 //!             because a newer one was already waiting.
 //!   stdin  <- frames: first the writes into the texture atlas since the last frame (u32
 //!             count, then for each u32 left, top, width, height and that many RGBA
@@ -33,7 +33,7 @@
 //!
 //! The display path is the standard one (as in kmscube): GBM gives the GPU buffers
 //! that KMS can show, EGL renders into them, and each finished frame is shown with a
-//! page flip. Mode setting, page flips and the cursor plane are plain KMS ioctls
+//! page flip. With several displays, one sets the pace: common/src/pacing.rs. Mode setting, page flips and the cursor plane are plain KMS ioctls
 //! (common/src/drm.rs).
 //!
 //! Mesa falls back to softpipe (rendering on the CPU) when no GPU driver fits. That
@@ -45,6 +45,7 @@ mod ffi;
 
 use common::atlas::{self, Tri, ATLAS_H, ATLAS_W};
 use common::drm;
+use common::pacing::{self, Area, Pacing};
 use common::video::{Colors, Shared, Shown};
 use cursors::{Cursor, CursorPlane};
 use ffi::*;
@@ -443,13 +444,14 @@ fn read_u32(input: &mut File) -> Option<u32> {
 /// shows, then the number of scenes, and for
 /// each the display's connector id, a count, and that many triangles. None when /init
 /// is gone.
-fn read_frame(input: &mut File, scenes: &mut Vec<(u32, Vec<Tri>)>, videos: &mut Vec<Shown>, pixels: &mut Vec<u8>) -> Option<()> {
+fn read_frame(input: &mut File, scenes: &mut Vec<(u32, Vec<Tri>)>, videos: &mut Vec<Shown>, pixels: &mut Vec<u8>, written: &mut Vec<Area>) -> Option<()> {
     let writes = read_u32(input)?;
     for _ in 0..writes {
         let (left, top, width, height) = (read_u32(input)?, read_u32(input)?, read_u32(input)?, read_u32(input)?);
         if left as usize + width as usize > ATLAS_W || top as usize + height as usize > ATLAS_H {
             die("atlas write outside the atlas");
         }
+        written.push(Area::new(left, top, width, height));
         pixels.resize(width as usize * height as usize * 4, 0);
         input.read_exact(pixels).ok()?;
         // SAFETY: the atlas is bound to the active texture unit, 0, and the context is
@@ -498,13 +500,18 @@ fn read_frame(input: &mut File, scenes: &mut Vec<(u32, Vec<Tri>)>, videos: &mut 
 }
 
 fn has_more(input: &File) -> bool {
-    let mut p = [libc::pollfd {
-        fd: input.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    }];
-    // SAFETY: polls one descriptor without waiting.
-    unsafe { libc::poll(p.as_mut_ptr(), 1, 0) > 0 && p[0].revents & libc::POLLIN != 0 }
+    readable([Some(input)], 0)[0]
+}
+
+/// Waits up to `timeout` milliseconds (-1 for as long as it takes) until one of these can be read,
+/// and says which can.
+fn readable<const N: usize>(files: [Option<&File>; N], timeout: i32) -> [bool; N] {
+    // poll skips a descriptor of -1.
+    let mut fds = files.map(|f| libc::pollfd { fd: f.map_or(-1, |f| f.as_raw_fd()), events: libc::POLLIN, revents: 0 });
+    // SAFETY: polls the descriptors in fds.
+    let n = unsafe { libc::poll(fds.as_mut_ptr(), N as libc::nfds_t, timeout) };
+    // Ended or broken counts too: reading it says so.
+    fds.map(|f| n > 0 && f.revents != 0)
 }
 
 /// Now on CLOCK_MONOTONIC (/init's clock too), in microseconds.
@@ -515,38 +522,36 @@ fn now_us() -> i64 {
     ts.tv_sec as i64 * 1_000_000 + ts.tv_nsec as i64 / 1000
 }
 
-/// Waits for `pending` page flips we asked for to finish, reading DRM's event stream.
-/// Gives the vblank the last of them happened at (the event's CLOCK_MONOTONIC time, in
-/// microseconds), or now if there was none.
-fn wait_for_flips(card: &File, mut pending: usize) -> i64 {
+/// A page flip that is over: which of `heads`, and the vblank it was shown at (the event's
+/// CLOCK_MONOTONIC time, in microseconds).
+struct Flipped {
+    head: usize,
+    at: i64,
+}
+
+/// Reads the page flips that are over from DRM's event stream. Waits for one if there is none yet.
+fn read_flips(card: &File) -> Vec<Flipped> {
     let mut buf = [0u8; 1024];
-    let mut shown = None;
-    while pending > 0 {
-        let n = match (&*card).read(&mut buf) {
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return now_us(),
-        };
-        let mut at = 0;
-        while at + 8 <= n {
-            let kind = u32::from_ne_bytes(buf[at..at + 4].try_into().unwrap());
-            let len = u32::from_ne_bytes(buf[at + 4..at + 8].try_into().unwrap()) as usize;
-            if kind == drm::EVENT_FLIP_COMPLETE {
-                pending = pending.saturating_sub(1);
-                // struct drm_event_vblank: type, length, user_data (u64), tv_sec, tv_usec, ...
-                if len >= 24 && at + 24 <= n {
-                    let sec = u32::from_ne_bytes(buf[at + 16..at + 20].try_into().unwrap()) as i64;
-                    let usec = u32::from_ne_bytes(buf[at + 20..at + 24].try_into().unwrap()) as i64;
-                    shown = Some(sec * 1_000_000 + usec);
-                }
-            }
-            if len < 8 {
-                break;
-            }
-            at += len;
+    let n = match (&*card).read(&mut buf) {
+        Ok(n) => n,
+        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Vec::new(),
+        Err(e) => die(&format!("reading the page flips failed: {e}")),
+    };
+    let mut flips = Vec::new();
+    let mut at = 0;
+    while at + 8 <= n {
+        // struct drm_event_vblank: type, length, user_data (u64), tv_sec, tv_usec, ...
+        let word = |i: usize| u32::from_ne_bytes(buf[at + i..at + i + 4].try_into().unwrap());
+        let len = word(4) as usize;
+        if word(0) == drm::EVENT_FLIP_COMPLETE && len >= 24 && at + 24 <= n {
+            flips.push(Flipped { head: word(8) as usize, at: word(16) as i64 * 1_000_000 + word(20) as i64 });
         }
+        if len < 8 {
+            break;
+        }
+        at += len;
     }
-    shown.unwrap_or_else(now_us)
+    flips
 }
 
 /// One display: the GBM surface and EGL window surface we draw it into, and the buffer
@@ -556,8 +561,29 @@ struct Head {
     gs: *mut gbm_surface,
     surf: EGLSurface,
     shown: *mut gbm_bo,
+    /// The buffer a page flip is waiting to show.
+    next: Option<*mut gbm_bo>,
+    /// What was last drawn on it.
+    drawn: Vec<Tri>,
+    /// What it shows has changed since.
+    stale: bool,
     /// The CRTC as we found it, to put back when we exit.
     saved: Option<drm::Crtc>,
+}
+
+impl Head {
+    /// This display's scene; nothing if the frame has none for it.
+    fn scene<'a>(&self, scenes: &'a [(u32, Vec<Tri>)]) -> &'a [Tri] {
+        scenes.iter().find(|(d, _)| *d == self.out.connector).map_or(&[], |(_, tris)| tris)
+    }
+
+    /// The buffer of the last flip is on the screen, so the one before is free.
+    unsafe fn flipped(&mut self) {
+        if let Some(next) = self.next.take() {
+            gbm_surface_release_buffer(self.gs, self.shown);
+            self.shown = next;
+        }
+    }
 }
 
 fn main() {
@@ -650,6 +676,9 @@ fn main() {
                 gs,
                 surf,
                 shown: std::ptr::null_mut(),
+                next: None,
+                drawn: Vec::new(),
+                stale: false,
                 saved: None,
             });
         }
@@ -819,8 +848,8 @@ fn main() {
         for h in &heads {
             let o = &h.out;
             println!(
-                "out {} {} {} {} {} {} {} {}",
-                o.connector, o.x, o.y, o.w(), o.h(), o.mm_width, o.mm_height, o.name
+                "out {} {} {} {} {} {} {} {} {}",
+                o.connector, o.x, o.y, o.w(), o.h(), o.mm_width, o.mm_height, o.mode.refresh_rate(), o.name
             );
         }
         println!("ok {} {}", hw_cursor as i32, renderer);
@@ -836,51 +865,91 @@ fn main() {
         let mut runs: Vec<(Option<usize>, usize)> = Vec::new();
         let mut pixels: Vec<u8> = Vec::new();
         let mut stdout = std::io::stdout();
+        let mut written: Vec<Area> = Vec::new();
+        let mut shown_videos: Vec<Shown> = Vec::new();
+        let mut pacing = Pacing::new(&heads.iter().map(|h| h.out.mode.refresh_rate()).collect::<Vec<_>>());
+        // When the frame had come in, how long the GPU took, and when its flips were queued.
+        let (mut got, mut gpu_ns, mut queued) = (0, -1, 0);
         'frames: loop {
-            if read_frame(&mut input, &mut scenes, &mut videos, &mut pixels).is_none() {
-                break; // /init went away
-            }
-            // Frames can arrive faster than the screen refreshes (a touchpad reports
-            // over 100 times a second, and a page flip waits for the 60 Hz vblank).
-            // Draw only the newest, or the backlog in the pipe makes the screen lag.
-            // Each frame skipped is reported as "d", so /init knows it is done with it.
-            while has_more(&input) {
-                if read_frame(&mut input, &mut scenes, &mut videos, &mut pixels).is_none() {
-                    break 'frames;
-                }
-                let _ = writeln!(stdout, "d");
-            }
-            let got = now_us();
-            // Each display in turn; a display with no scene is drawn black. The flips
-            // all go in before we wait for any, so the displays change together.
-            timer.begin();
-            video_drawer.update(&videos);
-            let mut gpu_ns = -1;
-            let mut pending = 0;
-            let mut next_bos = Vec::with_capacity(heads.len());
-            for (i, head) in heads.iter().enumerate() {
-                verts.clear();
-                runs.clear();
-                for (_, tris) in scenes.iter().filter(|(d, _)| *d == head.out.connector) {
-                    for t in tris {
-                        let rgba = t.rgba.to_be_bytes();
-                        for p in &t.p {
-                            verts.push(Vertex {
-                                x: p[0],
-                                y: p[1],
-                                u: p[2],
-                                v: p[3],
-                                rgba,
-                                linear: t.flags as f32,
-                                tile: t.tile.map(|n| n as f32),
-                            });
-                        }
-                        match runs.last_mut() {
-                            Some((video, end)) if *video == t.video() => *end = verts.len(),
-                            _ => runs.push((t.video(), verts.len())),
-                        }
+            let [flips, frame] =
+                readable([pacing.is_flipping().then_some(&*card), pacing.ready().then_some(&input)], -1);
+            // The vblank the pace setter showed the frame at: the frame is done.
+            let mut shown = None;
+            if flips {
+                for Flipped { head, at } in read_flips(&card) {
+                    if head >= heads.len() {
+                        continue;
+                    }
+                    heads[head].flipped();
+                    if let Some(cursor) = &cursor {
+                        cursor.flipped(heads[head].out.connector);
+                    }
+                    if pacing.flipped(head) {
+                        shown = Some(at);
                     }
                 }
+            }
+            if frame {
+                // Frames can arrive faster than the screen refreshes (a touchpad reports
+                // over 100 times a second, and a page flip waits for the 60 Hz vblank).
+                // Draw only the newest, or the backlog in the pipe makes the screen lag.
+                // Each frame skipped is reported as "d", so /init knows it is done with it.
+                loop {
+                    written.clear();
+                    if read_frame(&mut input, &mut scenes, &mut videos, &mut pixels, &mut written).is_none() {
+                        break 'frames; // /init went away
+                    }
+                    let new_pictures = videos != shown_videos;
+                    for head in &mut heads {
+                        let scene = head.scene(&scenes);
+                        head.stale = head.stale
+                            || !pacing::same_scene(scene, &head.drawn)
+                            || pacing::shows_any(scene, &written)
+                            || new_pictures && scene.iter().any(|t| t.video().is_some());
+                    }
+                    shown_videos.clone_from(&videos);
+                    if !has_more(&input) {
+                        break;
+                    }
+                    let _ = writeln!(stdout, "d");
+                }
+                got = now_us();
+                gpu_ns = -1;
+                video_drawer.update(&videos);
+                pacing.frame(&heads.iter().map(|h| h.stale).collect::<Vec<_>>());
+            }
+
+            // The displays that can show the newest scene. A display with no scene is drawn black.
+            let drawing = pacing.to_draw();
+            if !drawing.is_empty() {
+                timer.begin();
+            }
+            for (i, &index) in drawing.iter().enumerate() {
+                let head = &mut heads[index];
+                let scene = head.scene(&scenes);
+                verts.clear();
+                runs.clear();
+                for t in scene {
+                    let rgba = t.rgba.to_be_bytes();
+                    for p in &t.p {
+                        verts.push(Vertex {
+                            x: p[0],
+                            y: p[1],
+                            u: p[2],
+                            v: p[3],
+                            rgba,
+                            linear: t.flags as f32,
+                            tile: t.tile.map(|n| n as f32),
+                        });
+                    }
+                    match runs.last_mut() {
+                        Some((video, end)) if *video == t.video() => *end = verts.len(),
+                        _ => runs.push((t.video(), verts.len())),
+                    }
+                }
+                head.drawn.clear();
+                head.drawn.extend_from_slice(scene);
+                head.stale = false;
                 eglMakeCurrent(dpy, head.surf, head.surf, ctx);
                 glViewport(0, 0, head.out.w() as i32, head.out.h() as i32);
                 glUseProgram(prog);
@@ -906,38 +975,41 @@ fn main() {
                     }
                     start = end;
                 }
-                if i + 1 == heads.len() {
-                    gpu_ns = timer.end();
+                if i + 1 == drawing.len() {
+                    gpu_ns = timer.end().max(gpu_ns);
                 }
                 eglSwapBuffers(dpy, head.surf);
                 let next = gbm_surface_lock_front_buffer(head.gs);
+                head.next = Some(next);
                 let mut flip = drm::PageFlip {
                     crtc_id: head.out.crtc,
                     fb_id: fb_for(next),
                     flags: drm::PAGE_FLIP_EVENT,
+                    user_data: index as u64,
                     ..Default::default()
                 };
-                if let Some(cursor) = cursor.as_ref().filter(|_| i == 0) {
-                    cursor.before_flip();
+                if let Some(cursor) = &cursor {
+                    cursor.before_flip(head.out.connector);
                 }
-                if drm::ioctl(&card, drm::IOCTL_MODE_PAGE_FLIP, &mut flip) {
-                    pending += 1;
-                } else {
+                let flips = drm::ioctl(&card, drm::IOCTL_MODE_PAGE_FLIP, &mut flip);
+                queued = now_us();
+                pacing.flip_queued(index);
+                if !flips {
+                    // Shown by the time this is done.
                     drm::set_crtc(&card, &head.out, fb_for(next));
+                    head.flipped();
+                    if let Some(cursor) = &cursor {
+                        cursor.flipped(head.out.connector);
+                    }
+                    if pacing.flipped(index) {
+                        shown = Some(now_us());
+                    }
                 }
-                next_bos.push(next);
             }
-            let queued = now_us();
-            let shown = wait_for_flips(&card, pending);
-            if let Some(cursor) = &cursor {
-                cursor.flipped();
+            if let Some(shown) = shown {
+                let _ = writeln!(stdout, "f {gpu_ns} {got} {queued} {shown}");
+                let _ = stdout.flush();
             }
-            for (head, next) in heads.iter_mut().zip(next_bos) {
-                gbm_surface_release_buffer(head.gs, head.shown);
-                head.shown = next;
-            }
-            let _ = writeln!(stdout, "f {gpu_ns} {got} {queued} {shown}");
-            let _ = stdout.flush();
         }
         for head in &heads {
             if let Some(saved) = head.saved.filter(|s| s.mode_valid != 0) {

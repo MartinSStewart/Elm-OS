@@ -81,10 +81,23 @@ order commits =
                 (Dict.map (\_ _ -> 0) byId)
                 byId
     in
-    topological (Dict.size byId) byId childCounts (Dict.values byId |> List.filter (\commit -> Dict.get (Git.CommitHash.toString commit.sha) childCounts == Just 0)) []
+    topological
+        (Dict.size byId)
+        byId
+        childCounts
+        (Dict.values byId
+            |> List.filter (\commit -> Dict.get (Git.CommitHash.toString commit.sha) childCounts == Just 0)
+        )
+        []
 
 
-topological : Int -> Dict String Git.Types.Commit -> Dict String Int -> List Git.Types.Commit -> List Git.Types.Commit -> List Git.Types.Commit
+topological :
+    Int
+    -> Dict String Git.Types.Commit
+    -> Dict String Int
+    -> List Git.Types.Commit
+    -> List Git.Types.Commit
+    -> List Git.Types.Commit
 topological stepsLeft byId counts ready done =
     if stepsLeft <= 0 then
         List.reverse done
@@ -213,7 +226,11 @@ padTo n lanes =
     lanes ++ List.repeat (n + 1 - List.length lanes) Nothing
 
 
-setLane : Int -> Maybe Git.CommitHash.CommitHash -> List (Maybe Git.CommitHash.CommitHash) -> List (Maybe Git.CommitHash.CommitHash)
+setLane :
+    Int
+    -> Maybe Git.CommitHash.CommitHash
+    -> List (Maybe Git.CommitHash.CommitHash)
+    -> List (Maybe Git.CommitHash.CommitHash)
 setLane n value lanes =
     padTo n lanes
         |> List.indexedMap

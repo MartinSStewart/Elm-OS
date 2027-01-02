@@ -32,14 +32,25 @@ suite =
                     Just info ->
                         Expect.all
                             [ \_ -> Expect.equal ( PictureInfo.Jpeg, 32, 48 ) ( info.format, info.width, info.height )
-                            , \_ -> Expect.equal ( Just "NIKON D40", Just "2008-10-22 16:28:39" ) ( info.camera, info.taken )
+                            , \_ ->
+                                Expect.equal
+                                    ( Just "NIKON D40", Just "2008-10-22 16:28:39" )
+                                    ( info.camera, info.taken )
                             , \_ -> Expect.equal ( Just "Café", Just "Ada" ) ( info.description, info.author )
                             , \_ -> Expect.equal ( Just 5.6, Just 200 ) ( info.fNumber, info.iso )
-                            , \_ -> Expect.equal (Just 24) (Maybe.map (\length -> round (Length.inMillimeters length)) info.focalLength)
-                            , \_ -> Expect.equal (Just 75) (Maybe.map (\time -> round (1 / Duration.inSeconds time)) info.exposure)
+                            , \_ ->
+                                Expect.equal
+                                    (Just 24)
+                                    (Maybe.map (\length -> round (Length.inMillimeters length)) info.focalLength)
+                            , \_ ->
+                                Expect.equal
+                                    (Just 75)
+                                    (Maybe.map (\time -> round (1 / Duration.inSeconds time)) info.exposure)
                             , \_ ->
                                 -- The Sydney Opera House, in the south and the east.
-                                Expect.equal (Just ( -338568, 1512153, Just 4 )) (Maybe.map roundedLocation info.location)
+                                Expect.equal
+                                    (Just ( -338568, 1512153, Just 4 ))
+                                    (Maybe.map roundedLocation info.location)
                             ]
                             ()
 
@@ -52,8 +63,14 @@ suite =
                     Just info ->
                         Expect.all
                             [ \_ -> Expect.equal ( PictureInfo.Png, 3, 2 ) ( info.format, info.width, info.height )
-                            , \_ -> Expect.equal ( Just "A title", Just "Zürich", Just "Bob" ) ( info.title, info.description, info.author )
-                            , \_ -> Expect.equal (Just ( 473750, -85000, Just 400 )) (Maybe.map roundedLocation info.location)
+                            , \_ ->
+                                Expect.equal
+                                    ( Just "A title", Just "Zürich", Just "Bob" )
+                                    ( info.title, info.description, info.author )
+                            , \_ ->
+                                Expect.equal
+                                    (Just ( 473750, -85000, Just 400 ))
+                                    (Maybe.map roundedLocation info.location)
                             ]
                             ()
 
@@ -71,8 +88,19 @@ suite =
                             , \_ ->
                                 -- The sizes of the ones that say nothing else are in the pixels' own headers.
                                 Expect.equal [ Just ( 32, 48 ), Just ( 32, 48 ) ]
-                                    (List.map (\file -> PictureInfo.read (bytes file) |> Maybe.map (\{ width, height } -> ( width, height ))) [ plainWebP, losslessWebP ])
-                            , \_ -> Expect.equal (Ok ( 48, 32 )) (WebViewer.Picture.decode 100 (bytes exifWebP) |> Result.map (\{ width, height } -> ( width, height )))
+                                    (List.map
+                                        (\file ->
+                                            PictureInfo.read (bytes file)
+                                                |> Maybe.map (\{ width, height } -> ( width, height ))
+                                        )
+                                        [ plainWebP, losslessWebP ]
+                                    )
+                            , \_ ->
+                                Expect.equal
+                                    (Ok ( 48, 32 ))
+                                    (WebViewer.Picture.decode 100 (bytes exifWebP)
+                                        |> Result.map (\{ width, height } -> ( width, height ))
+                                    )
                             ]
                             ()
 
@@ -102,7 +130,13 @@ suite =
             )
         , Test.test "shrinks to fit, averaging"
             (\_ ->
-                Image.shrink 2 (Image.fromArray 4 2 (Array.fromList [ 0xFF, 0xFF, 0x040404FF, 0x040404FF, 0xFF, 0xFF, 0x080808FF, 0x080808FF ]))
+                Image.shrink
+                    2
+                    (Image.fromArray
+                        4
+                        2
+                        (Array.fromList [ 0xFF, 0xFF, 0x040404FF, 0x040404FF, 0xFF, 0xFF, 0x080808FF, 0x080808FF ])
+                    )
                     |> Expect.equal (Image.fromArray 2 1 (Array.fromList [ 0xFF, 0x060606FF ]))
             )
         , Test.test "the full-size file of small copies"
@@ -143,14 +177,24 @@ suite =
                         SavedPictures.gotHttpRequest 0 (Ok { status = 200, body = file }) refused
 
                     ( done, _, saved ) =
-                        SavedPictures.gotStudied (Time.millisToPosix 5) 0 (WebViewer.Picture.study (bytes cameraJpeg)) came
+                        SavedPictures.gotStudied
+                            (Time.millisToPosix 5)
+                            0
+                            (WebViewer.Picture.study (bytes cameraJpeg))
+                            came
 
                     again : SavedPictures.Model -> Int
                     again model =
                         SavedPictures.save { address = shown, description = "" } model |> Tuple.second |> List.length
                 in
                 Expect.all
-                    [ \_ -> Expect.equal [ SavedPictures.Fetch 0 "https://upload.wikimedia.org/wikipedia/commons/8/85/Tour_Eiffel.jpg" ] askedEffects
+                    [ \_ ->
+                        Expect.equal
+                            [ SavedPictures.Fetch
+                                0
+                                "https://upload.wikimedia.org/wikipedia/commons/8/85/Tour_Eiffel.jpg"
+                            ]
+                            askedEffects
                     , \_ -> Expect.equal [ SavedPictures.Fetch 0 shown ] refusedEffects
                     , \_ -> Expect.equal [ SavedPictures.Study 0 file ] cameEffects
                     , \_ ->
@@ -164,7 +208,10 @@ suite =
                                 )
                                 saved
                             )
-                    , \_ -> Expect.equal ( 0, Just 1 ) ( again done, Maybe.map (\picture -> again (SavedPictures.deleted picture done)) saved )
+                    , \_ ->
+                        Expect.equal
+                            ( 0, Just 1 )
+                            ( again done, Maybe.map (\picture -> again (SavedPictures.deleted picture done)) saved )
                     ]
                     ()
             )
@@ -246,9 +293,13 @@ suite =
                         let
                             map : WorldMap.Model
                             map =
-                                WorldMap.showPicture { name = "a", lat = 0, lon = 90, picture = studied.preview } WorldMap.init
+                                WorldMap.showPicture
+                                    { name = "a", lat = 0, lon = 90, picture = studied.preview }
+                                    WorldMap.init
                         in
-                        Expect.equal ( ( 0.75, 0.5 ), 16, Just "a" ) ( ( map.x, map.y ), map.zoom, Maybe.map (\marker -> marker.place.name) map.marker )
+                        Expect.equal
+                            ( ( 0.75, 0.5 ), 16, Just "a" )
+                            ( ( map.x, map.y ), map.zoom, Maybe.map (\marker -> marker.place.name) map.marker )
 
                     Err error ->
                         Expect.fail error
@@ -270,7 +321,10 @@ zoomedPicture () =
     let
         opened : PictureZoom.Model
         opened =
-            PictureZoom.open UiId.WebViewerApp { address = "https://example.com/a.jpg", description = "" } PictureZoom.init
+            PictureZoom.open
+                UiId.WebViewerApp
+                { address = "https://example.com/a.jpg", description = "" }
+                PictureZoom.init
                 |> Tuple.first
 
         fetched : PictureZoom.Model
@@ -278,7 +332,10 @@ zoomedPicture () =
             PictureZoom.gotHttpRequest 0 (Ok { status = 200, body = LargeData.set (bytes "") }) opened
                 |> Tuple.first
     in
-    PictureZoom.gotDecoded 0 (Result.map (\studied -> LargeData.get studied.picture) (WebViewer.Picture.study (bytes cameraJpeg))) fetched
+    PictureZoom.gotDecoded
+        0
+        (Result.map (\studied -> LargeData.get studied.picture) (WebViewer.Picture.study (bytes cameraJpeg)))
+        fetched
         |> Tuple.first
 
 

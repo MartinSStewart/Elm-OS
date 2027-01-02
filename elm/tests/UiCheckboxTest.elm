@@ -19,7 +19,8 @@ suite =
             (\_ ->
                 Ui.buttons Ui.init (checkbox True)
                     |> List.map (\found -> ( found.label, found.bounds ))
-                    |> Expect.equal [ ( "Wrap around", Bounds.fromTopLeftAndSize Coord.origin (Ui.size (checkbox True)) ) ]
+                    |> Expect.equal
+                        [ ( "Wrap around", Bounds.fromTopLeftAndSize Coord.origin (Ui.size (checkbox True)) ) ]
             )
         , Test.test "the box and the label can both be clicked"
             (\_ ->

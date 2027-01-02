@@ -15,7 +15,8 @@ fromHex : String -> Bytes
 fromHex hex =
     String.toList hex
         |> pairs
-        |> List.map (\pair -> Hex.fromString (String.fromList pair) |> Result.withDefault 0 |> Bytes.Encode.unsignedInt8)
+        |> List.map
+            (\pair -> Hex.fromString (String.fromList pair) |> Result.withDefault 0 |> Bytes.Encode.unsignedInt8)
         |> Bytes.Encode.sequence
         |> Bytes.Encode.encode
 
@@ -40,7 +41,9 @@ suite =
     Test.describe "Crypto"
         [ Test.test "HMAC-SHA256, RFC 4231 case 2"
             (\_ ->
-                Sha256.hmacSha256 (Bytes.Encode.encode (Bytes.Encode.string "Jefe")) (Bytes.Encode.encode (Bytes.Encode.string "what do ya want for nothing?"))
+                Sha256.hmacSha256
+                    (Bytes.Encode.encode (Bytes.Encode.string "Jefe"))
+                    (Bytes.Encode.encode (Bytes.Encode.string "what do ya want for nothing?"))
                     |> toHex
                     |> Expect.equal "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
             )
@@ -58,9 +61,12 @@ suite =
                     Just key ->
                         AesGcm.encrypt key
                             (fromHex "cafebabefacedbaddecaf888")
-                            (fromHex "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255")
+                            (fromHex
+                                "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255"
+                            )
                             |> toHex
-                            |> Expect.equal "cafebabefacedbaddecaf888522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662898015adb094dac5d93471bdec1a502270e3cc6c"
+                            |> Expect.equal
+                                "cafebabefacedbaddecaf888522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662898015adb094dac5d93471bdec1a502270e3cc6c"
 
                     Nothing ->
                         Expect.fail "no key"
@@ -71,14 +77,19 @@ suite =
                     Just key ->
                         let
                             data =
-                                AesGcm.encrypt key (fromHex "000000000000000000000001") (Bytes.Encode.encode (Bytes.Encode.string "hello, at-chat from Elm OS!"))
+                                AesGcm.encrypt
+                                    key
+                                    (fromHex "000000000000000000000001")
+                                    (Bytes.Encode.encode (Bytes.Encode.string "hello, at-chat from Elm OS!"))
 
                             changed =
                                 fromHex (String.left 40 (toHex data) ++ "00" ++ String.dropLeft 42 (toHex data))
                         in
                         Expect.equal
                             ( Maybe.map toHex (AesGcm.decrypt key data), AesGcm.decrypt key changed |> Maybe.map toHex )
-                            ( Just (toHex (Bytes.Encode.encode (Bytes.Encode.string "hello, at-chat from Elm OS!"))), Nothing )
+                            ( Just (toHex (Bytes.Encode.encode (Bytes.Encode.string "hello, at-chat from Elm OS!")))
+                            , Nothing
+                            )
 
                     Nothing ->
                         Expect.fail "no key"
@@ -91,7 +102,11 @@ suite =
                         AtChat.Encryption.EncryptedData (fromHex hex)
                 in
                 SeqDict.fromList [ ( message "00010203040506", "hello" ) ]
-                    |> (\decrypted -> List.map (\hex -> SeqDict.get (message hex) decrypted) [ "00010203040506", "00010203040507", "000102030405" ])
+                    |> (\decrypted ->
+                            List.map
+                                (\hex -> SeqDict.get (message hex) decrypted)
+                                [ "00010203040506", "00010203040507", "000102030405" ]
+                       )
                     |> Expect.equal [ Just "hello", Nothing, Nothing ]
             )
         ]

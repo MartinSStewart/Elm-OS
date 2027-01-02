@@ -41,4 +41,8 @@ type alias State =
 character instead of the text (for passwords).
 -}
 type alias Style =
-    { font : Evergreen.V45.Sprite.Font, fontSize : Evergreen.V45.Sprite.FontSize, width : Quantity Int Evergreen.V54.Units.UiPixels, masked : Bool }
+    { font : Evergreen.V45.Sprite.Font
+    , fontSize : Evergreen.V45.Sprite.FontSize
+    , width : Quantity Int Evergreen.V54.Units.UiPixels
+    , masked : Bool
+    }

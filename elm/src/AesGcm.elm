@@ -183,7 +183,10 @@ ghash hashKey sum data =
             in
             ghash
                 hashKey
-                (multiply hashKey (xorBlock sum (wordsOfList (chunk ++ List.repeat (16 - List.length chunk) 0) |> blockOf)))
+                (multiply
+                    hashKey
+                    (xorBlock sum (wordsOfList (chunk ++ List.repeat (16 - List.length chunk) 0) |> blockOf))
+                )
                 (List.drop 16 data)
 
 
@@ -741,12 +744,15 @@ blockOf words =
 
 encodeBlock : Block -> Bytes.Encode.Encoder
 encodeBlock block =
-    [ block.w0, block.w1, block.w2, block.w3 ] |> List.map (Bytes.Encode.unsignedInt32 Bytes.BE) |> Bytes.Encode.sequence
+    [ block.w0, block.w1, block.w2, block.w3 ]
+        |> List.map (Bytes.Encode.unsignedInt32 Bytes.BE)
+        |> Bytes.Encode.sequence
 
 
 bytesOfBlock : Block -> List Int
 bytesOfBlock block =
-    [ block.w0, block.w1, block.w2, block.w3 ] |> List.concatMap (\word -> [ byteOf 3 word, byteOf 2 word, byteOf 1 word, byteOf 0 word ])
+    [ block.w0, block.w1, block.w2, block.w3 ]
+        |> List.concatMap (\word -> [ byteOf 3 word, byteOf 2 word, byteOf 1 word, byteOf 0 word ])
 
 
 bytesOf : Bytes -> List Int

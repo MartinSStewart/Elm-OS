@@ -58,4 +58,5 @@ placesDown =
 
 empty : ImageCache
 empty =
-    ImageCache { places = Dict.empty, frame = 0, unused = List.range 0 (placesAcross * placesDown - 1), glyphs = noGlyphs }
+    ImageCache
+        { places = Dict.empty, frame = 0, unused = List.range 0 (placesAcross * placesDown - 1), glyphs = noGlyphs }

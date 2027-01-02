@@ -84,7 +84,10 @@ inExpr scope ((Rules.Ast.Expr data) as whole) =
 
 {-| Each definition is held to the ones above it.
 -}
-inLet : Rules.Ast.LetDefinition Rules.Ast.Region info -> ( Scope, List Rules.Local.Problem ) -> ( Scope, List Rules.Local.Problem )
+inLet :
+    Rules.Ast.LetDefinition Rules.Ast.Region info
+    -> ( Scope, List Rules.Local.Problem )
+    -> ( Scope, List Rules.Local.Problem )
 inLet letDefinition ( scope, problems ) =
     case letDefinition of
         Rules.Ast.LetDefinition { definition } ->
@@ -118,7 +121,10 @@ addName name scope =
         versioned =
             toVersioned name
     in
-    Dict.insert versioned.name (max versioned.version (Dict.get versioned.name scope |> Maybe.withDefault versioned.version)) scope
+    Dict.insert
+        versioned.name
+        (max versioned.version (Dict.get versioned.name scope |> Maybe.withDefault versioned.version))
+        scope
 
 
 outOfOrder : Scope -> { a | name : String, region : Rules.Ast.Region } -> List Rules.Local.Problem

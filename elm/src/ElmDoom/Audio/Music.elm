@@ -115,7 +115,8 @@ read bytes =
                         MidiViewer.MidiFile.timedEvents notes |> Maybe.map fromMidi
 
                      else
-                        ElmDoom.Audio.Mus.decode notes |> Maybe.map (\{ events } -> { events = timed 0 events [], player = newPlayer })
+                        ElmDoom.Audio.Mus.decode notes
+                            |> Maybe.map (\{ events } -> { events = timed 0 events [], player = newPlayer })
                     )
             )
 
@@ -140,7 +141,8 @@ fromMidi events =
     { events =
         List.filterMap
             (\( time, event ) ->
-                midiEvent event |> Maybe.map (\found -> { at = floor (time * toFloat sampleRate / 1000), event = found })
+                midiEvent event
+                    |> Maybe.map (\found -> { at = floor (time * toFloat sampleRate / 1000), event = found })
             )
             events
     , player = { newPlayer | numbers = List.range 0 14 |> List.map (\number -> ( number, number )) |> Dict.fromList }
@@ -257,7 +259,9 @@ decodeInstruments =
                                 Bytes.Decode.succeed (Bytes.Decode.Done (FlatArray.fromList (List.reverse done)))
 
                             else
-                                Bytes.Decode.map (\instrument -> Bytes.Decode.Loop ( index + 1, instrument :: done )) (decodeInstrument index)
+                                Bytes.Decode.map
+                                    (\instrument -> Bytes.Decode.Loop ( index + 1, instrument :: done ))
+                                    (decodeInstrument index)
                         )
 
                 else
@@ -305,7 +309,14 @@ decodeOperator : Bytes.Decode.Decoder ( ElmDoom.Audio.Opl.Registers, Int )
 decodeOperator =
     Bytes.Decode.map5
         (\tremolo attack sustain waveform ( scale, level ) ->
-            ( { tremolo = tremolo, attack = attack, sustain = sustain, waveform = waveform, level = Bitwise.and 0xC0 scale }, Bitwise.and 0x3F level )
+            ( { tremolo = tremolo
+              , attack = attack
+              , sustain = sustain
+              , waveform = waveform
+              , level = Bitwise.and 0xC0 scale
+              }
+            , Bitwise.and 0x3F level
+            )
         )
         Bytes.Decode.unsignedInt8
         Bytes.Decode.unsignedInt8
@@ -468,7 +479,10 @@ newPlayer : Player
 newPlayer =
     { channels = Dict.empty
     , numbers = Dict.empty
-    , free = List.repeat voiceCount { chip = ElmDoom.Audio.Opl.init, instrument = Nothing, carrierLevel = 0, modulatorLevel = 0 }
+    , free =
+        List.repeat
+            voiceCount
+            { chip = ElmDoom.Audio.Opl.init, instrument = Nothing, carrierLevel = 0, modulatorLevel = 0 }
     , playing = []
     }
 
@@ -698,7 +712,10 @@ stopOne player =
 
         { chosen } =
             List.foldl choose
-                { index = 0, chosen = 0, channel = List.head player.playing |> Maybe.map .channel |> Maybe.withDefault 0 }
+                { index = 0
+                , chosen = 0
+                , channel = List.head player.playing |> Maybe.map .channel |> Maybe.withDefault 0
+                }
                 player.playing
     in
     { player
@@ -727,7 +744,9 @@ startVoice number key note volume instrument isSecond player =
 
                     else
                         { chip =
-                            ElmDoom.Audio.Opl.setOperators { modulator = part.modulator, carrier = part.carrier } voice.chip
+                            ElmDoom.Audio.Opl.setOperators
+                                { modulator = part.modulator, carrier = part.carrier }
+                                voice.chip
                                 |> ElmDoom.Audio.Opl.setFeedback part.feedback
                         , instrument = Just ( instrument.index, isSecond )
                         , carrierLevel = part.carrier.level
@@ -761,7 +780,9 @@ startVoice number key note volume instrument isSecond player =
             in
             { player
                 | free = rest
-                , playing = player.playing ++ [ { tuned | voice = { started | chip = ElmDoom.Audio.Opl.keyOn started.chip } } ]
+                , playing =
+                    player.playing
+                        ++ [ { tuned | voice = { started | chip = ElmDoom.Audio.Opl.keyOn started.chip } } ]
             }
 
         [] ->
@@ -835,7 +856,10 @@ tune channel playing =
             | frequency = frequency
             , voice =
                 { voice
-                    | chip = ElmDoom.Audio.Opl.setFrequency { number = Bitwise.and 1023 frequency, block = Bitwise.and 7 (frequency // 1024) } voice.chip
+                    | chip =
+                        ElmDoom.Audio.Opl.setFrequency
+                            { number = Bitwise.and 1023 frequency, block = Bitwise.and 7 (frequency // 1024) }
+                            voice.chip
                 }
         }
 

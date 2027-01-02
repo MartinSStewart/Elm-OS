@@ -106,7 +106,14 @@ type Mode
 type Page
     = NoPage
     | Loading String
-    | Loaded { url : String, status : Int, html : String, blocks : List WebViewer.Types.Block, article : Maybe { first : Int, count : Int }, images : Array PageImage }
+    | Loaded
+        { url : String
+        , status : Int
+        , html : String
+        , blocks : List WebViewer.Types.Block
+        , article : Maybe { first : Int, count : Int }
+        , images : Array PageImage
+        }
     | -- A link to a sound file itself.
       SoundPage Sound
     | Failed { url : String, error : String }
@@ -551,7 +558,12 @@ gotHttpRequest : RequestId -> Result Effect.HttpError Effect.HttpResponse -> Mod
 gotHttpRequest requestId result model =
     case requestId of
         PageRequest count ->
-            case { number = model.number, page = model.page } :: model.back ++ model.forward |> List.filter (\visit -> visit.number == count) of
+            case
+                { number = model.number, page = model.page }
+                    :: model.back
+                    ++ model.forward
+                    |> List.filter (\visit -> visit.number == count)
+            of
                 visit :: _ ->
                     case visit.page of
                         Loading url ->
@@ -616,7 +628,9 @@ gotPage count url result =
 
                             images : List PageImage
                             images =
-                                List.map (\( src, alt ) -> { url = src, alt = alt, state = ImageLoading }) contents.images
+                                List.map
+                                    (\( src, alt ) -> { url = src, alt = alt, state = ImageLoading })
+                                    contents.images
                         in
                         ( Loaded
                             { url = url
@@ -641,7 +655,13 @@ gotPage count url result =
                         )
 
                     Nothing ->
-                        ( Failed { url = url, error = "The page isn't text, a picture or a sound file (" ++ String.fromInt data.status ++ ")." }
+                        ( Failed
+                            { url = url
+                            , error =
+                                "The page isn't text, a picture or a sound file ("
+                                    ++ String.fromInt data.status
+                                    ++ ")."
+                            }
                         , []
                         )
 
@@ -665,7 +685,10 @@ gotPicture requestId result model =
                     Err error ->
                         \page ->
                             if isPictureItself page then
-                                Failed { url = pageUrl page |> Maybe.withDefault "", error = "This picture can't be shown: " ++ error ++ "." }
+                                Failed
+                                    { url = pageUrl page |> Maybe.withDefault ""
+                                    , error = "This picture can't be shown: " ++ error ++ "."
+                                    }
 
                             else
                                 setImage index (ImageFailed error) page
@@ -977,17 +1000,30 @@ view lazyCache savedPictures windowSize now model =
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (Ui.columnFromTop
             gap
-            [ Ui.customText2 Sprite.Small [ { text = "Web viewer", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+            [ Ui.customText2
+                Sprite.Small
+                [ { text = "Web viewer"
+                  , color = Color.textColor
+                  , font = Sprite.Sans Sprite.Bold
+                  , decorations = []
+                  , link = Nothing
+                  }
+                ]
             , Ui.rowFromLeft
                 gap
-                [ Ui.fixed2 (Ui.textInput { id = UiId.WebViewer WebViewer.Types.UrlInput, style = urlStyle windowSize, isValid = True })
+                [ Ui.fixed2
+                    (Ui.textInput
+                        { id = UiId.WebViewer WebViewer.Types.UrlInput, style = urlStyle windowSize, isValid = True }
+                    )
                 , \_ -> Ui.button { id = UiId.WebViewer WebViewer.Types.GoButton, pad = Ui.padXY 6 0 } (Ui.text "Go")
                 ]
             , Ui.rowFromLeft
                 gap
                 [ stepButton WebViewer.Types.BackButton "< Back" model.back
                 , stepButton WebViewer.Types.ForwardButton "Forward >" model.forward
-                , Ui.button2 { id = UiId.WebViewer WebViewer.Types.ReloadButton, pad = Ui.padXY 6 0 } (Ui.text2 "Reload")
+                , Ui.button2
+                    { id = UiId.WebViewer WebViewer.Types.ReloadButton, pad = Ui.padXY 6 0 }
+                    (Ui.text2 "Reload")
                 , Ui.radioRow (Ui.padXY 6 0)
                     [ modeOption WebViewer.Types.ArticleModeButton ArticleMode "Article"
                     , modeOption WebViewer.Types.TextModeButton TextMode "Whole page"
@@ -1093,7 +1129,12 @@ content lazyCache savedPictures now model =
                             0
                             (List.map (viewBlock lazyCache savedPictures page.images) blocks
                                 ++ (if needsScripts page then
-                                        [ spaceAbove (Ui.colorText2 Color.dimTextColor "This page has no text of its own: scripts make it, which the web viewer doesn't run.") ]
+                                        [ spaceAbove
+                                            (Ui.colorText2
+                                                Color.dimTextColor
+                                                "This page has no text of its own: scripts make it, which the web viewer doesn't run."
+                                            )
+                                        ]
 
                                     else
                                         []
@@ -1115,7 +1156,13 @@ content lazyCache savedPictures now model =
                     HtmlMode ->
                         Ui.customText2
                             Sprite.Small
-                            [ { text = page.html, color = Color.textColor, font = Sprite.Mono, decorations = [], link = Nothing } ]
+                            [ { text = page.html
+                              , color = Color.textColor
+                              , font = Sprite.Mono
+                              , decorations = []
+                              , link = Nothing
+                              }
+                            ]
         )
 
 
@@ -1206,7 +1253,13 @@ needsScripts page =
         && String.contains "<script" page.html
 
 
-viewBlock : Ui.LazyCache UiId -> SavedPictures.Model -> Array PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+viewBlock :
+    Ui.LazyCache UiId
+    -> SavedPictures.Model
+    -> Array PageImage
+    -> WebViewer.Types.Block
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 viewBlock lazyCache savedPictures images block =
     case block of
         WebViewer.Types.TextBlock text ->
@@ -1217,7 +1270,9 @@ viewBlock lazyCache savedPictures images block =
                 Just image ->
                     if isShown image then
                         \target ->
-                            spaceAbove (\inside -> viewImage savedPictures (Maybe.withDefault 0 inside.width) image) target
+                            spaceAbove
+                                (\inside -> viewImage savedPictures (Maybe.withDefault 0 inside.width) image)
+                                target
 
                     else
                         Ui.fixed2 Ui.empty
@@ -1247,14 +1302,21 @@ spaceAbove =
     Ui.el2 { pad = { left = 0, right = 0, top = blockSpacing, bottom = 0 }, style = Ui.NoBorderOrFill }
 
 
-viewText : { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span } -> Ui.TargetSize -> Ui.Element UiId
+viewText :
+    { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span }
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 viewText text =
     textBlock (UiId.WebViewer WebViewer.Types.PageLink) text
 
 
 {-| A run of a page's lines, its links with this id (the email app's messages have them too).
 -}
-textBlock : UiId -> { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span } -> Ui.TargetSize -> Ui.Element UiId
+textBlock :
+    UiId
+    -> { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span }
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 textBlock linkId { kind, spaceBefore, spans } =
     let
         text : Ui.TargetSize -> Ui.Element UiId

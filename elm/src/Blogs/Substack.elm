@@ -40,7 +40,11 @@ postUrl host slug =
 
 commentsUrl : String -> Blogs.PostId.PostId -> String
 commentsUrl host postId =
-    "https://" ++ host ++ "/api/v1/post/" ++ Blogs.PostId.toString postId ++ "/comments?all_comments=true&sort=best_first"
+    "https://"
+        ++ host
+        ++ "/api/v1/post/"
+        ++ Blogs.PostId.toString postId
+        ++ "/comments?all_comments=true&sort=best_first"
 
 
 {-| A page of a blog's posts, newest first, and the cursor of the next one if there is one.

@@ -92,7 +92,12 @@ run env =
                     readText saved
                         |> Task.map
                             (\text ->
-                                case Generate.messageTypesProblem { ours = ours, server = String.lines text |> List.filter (String.contains " = ") } of
+                                case
+                                    Generate.messageTypesProblem
+                                        { ours = ours
+                                        , server = String.lines text |> List.filter (String.contains " = ")
+                                        }
+                                of
                                     Just problem ->
                                         [ saved ++ ": " ++ problem ]
 
@@ -105,7 +110,12 @@ run env =
             runWithFlags env args
 
 
-messageTypes : System.Environment -> String -> List String -> (List String -> Task FileSystem.Error (List String)) -> Task () ()
+messageTypes :
+    System.Environment
+    -> String
+    -> List String
+    -> (List String -> Task FileSystem.Error (List String))
+    -> Task () ()
 messageTypes env dirs types next =
     String.split "," dirs
         |> List.map sourceFiles
@@ -132,7 +142,9 @@ messageTypes env dirs types next =
 
 sourceFiles : String -> Task FileSystem.Error (List Generate.SourceFile)
 sourceFiles dir =
-    elmFiles dir "" |> Task.andThen (List.map (\path -> readText (dir ++ "/" ++ path) |> Task.map (Generate.SourceFile path)) >> Task.sequence)
+    elmFiles dir ""
+        |> Task.andThen
+            (List.map (\path -> readText (dir ++ "/" ++ path) |> Task.map (Generate.SourceFile path)) >> Task.sequence)
 
 
 runWithFlags : System.Environment -> List String -> Task () ()
@@ -144,13 +156,24 @@ runWithFlags env args =
         Ok f ->
             Task.map2 Tuple.pair
                 (readText f.runtime)
-                (elmFiles f.src "" |> Task.andThen (List.map (\p -> readText (f.src ++ "/" ++ p) |> Task.map (Generate.SourceFile p)) >> Task.sequence))
+                (elmFiles f.src ""
+                    |> Task.andThen
+                        (List.map (\p -> readText (f.src ++ "/" ++ p) |> Task.map (Generate.SourceFile p))
+                            >> Task.sequence
+                        )
+                )
                 |> Task.andThen
                     (\( runtime, sources ) ->
                         case f.freezeLocal of
                             Just runningDir ->
                                 elmFiles runningDir ""
-                                    |> Task.andThen (List.map (\p -> readText (runningDir ++ "/" ++ p) |> Task.map (Generate.SourceFile p)) >> Task.sequence)
+                                    |> Task.andThen
+                                        (List.map
+                                            (\p ->
+                                                readText (runningDir ++ "/" ++ p) |> Task.map (Generate.SourceFile p)
+                                            )
+                                            >> Task.sequence
+                                        )
                                     |> Task.andThen
                                         (\running ->
                                             case Generate.freezeLocal f.options running sources of
@@ -161,10 +184,27 @@ runWithFlags env args =
                                                     -- In place of the copies there were.
                                                     sources
                                                         |> List.filter (\file -> Generate.isLocalCopyPath file.path)
-                                                        |> List.map (\file -> FileSystem.remove { recursive = False } (Path.fromPosixString (f.src ++ "/" ++ file.path)))
+                                                        |> List.map
+                                                            (\file ->
+                                                                FileSystem.remove
+                                                                    { recursive = False }
+                                                                    (Path.fromPosixString (f.src ++ "/" ++ file.path))
+                                                            )
                                                         |> Task.sequence
-                                                        |> Task.andThen (\_ -> outputs |> List.map (writeIfChanged f.src) |> Task.sequence)
-                                                        |> Task.andThen (\_ -> Stream.logLine ("wire: wrote " ++ String.join ", " (List.map .path outputs)) env.stdout)
+                                                        |> Task.andThen
+                                                            (\_ ->
+                                                                outputs
+                                                                    |> List.map (writeIfChanged f.src)
+                                                                    |> Task.sequence
+                                                            )
+                                                        |> Task.andThen
+                                                            (\_ ->
+                                                                Stream.logLine
+                                                                    ("wire: wrote "
+                                                                        ++ String.join ", " (List.map .path outputs)
+                                                                    )
+                                                                    env.stdout
+                                                            )
                                                         |> Task.map (\_ -> [])
                                         )
 
@@ -192,7 +232,12 @@ runOther f env runtime sources =
             freezeOrGenerate f env runtime sources
 
 
-addToMigration : Flags -> System.Environment -> String -> List Generate.SourceFile -> Task FileSystem.Error (List String)
+addToMigration :
+    Flags
+    -> System.Environment
+    -> String
+    -> List Generate.SourceFile
+    -> Task FileSystem.Error (List String)
 addToMigration f env types sources =
     case
         Generate.migrationOf
@@ -203,7 +248,11 @@ addToMigration f env types sources =
             sources
     of
         Err { text, renames } ->
-            Task.succeed [ String.join "\n" (text :: List.map (\( old, new ) -> "    make migration " ++ old ++ " " ++ new) renames) ]
+            Task.succeed
+                [ String.join
+                    "\n"
+                    (text :: List.map (\( old, new ) -> "    make migration " ++ old ++ " " ++ new) renames)
+                ]
 
         Ok { path, source, added, moved } ->
             writeIfChanged f.src { path = path, source = source }
@@ -239,7 +288,12 @@ addToMigration f env types sources =
                 |> Task.map (\_ -> [])
 
 
-freezeOrGenerate : Flags -> System.Environment -> String -> List Generate.SourceFile -> Task FileSystem.Error (List String)
+freezeOrGenerate :
+    Flags
+    -> System.Environment
+    -> String
+    -> List Generate.SourceFile
+    -> Task FileSystem.Error (List String)
 freezeOrGenerate f env runtime sources =
     if f.freeze then
         case Generate.freeze f.options f.version sources of
@@ -248,7 +302,12 @@ freezeOrGenerate f env runtime sources =
 
             Ok outputs ->
                 outputs
-                    |> List.map (\file -> writeIfChanged f.src file |> Task.andThen (\_ -> Stream.logLine ("wire: wrote " ++ f.src ++ "/" ++ file.path) env.stdout))
+                    |> List.map
+                        (\file ->
+                            writeIfChanged f.src file
+                                |> Task.andThen
+                                    (\_ -> Stream.logLine ("wire: wrote " ++ f.src ++ "/" ++ file.path) env.stdout)
+                        )
                     |> Task.sequence
                     |> Task.map (\_ -> [])
 
@@ -265,7 +324,13 @@ freezeOrGenerate f env runtime sources =
                 )
 
 
-writeGenerated : Flags -> System.Environment -> String -> List Generate.SourceFile -> Result (List String) { files : List Generate.SourceFile, warnings : List String } -> Task FileSystem.Error (List String)
+writeGenerated :
+    Flags
+    -> System.Environment
+    -> String
+    -> List Generate.SourceFile
+    -> Result (List String) { files : List Generate.SourceFile, warnings : List String }
+    -> Task FileSystem.Error (List String)
 writeGenerated f env runtime sources result =
     case result of
         Err problems ->
@@ -282,7 +347,9 @@ writeGenerated f env runtime sources result =
                             Task.succeed ()
 
                         else
-                            Stream.logLine (String.join "\n" (List.map (\w -> "wire: WARNING: " ++ w) warnings)) env.stderr
+                            Stream.logLine
+                                (String.join "\n" (List.map (\w -> "wire: WARNING: " ++ w) warnings))
+                                env.stderr
                     )
                 |> Task.map (\_ -> [])
 
@@ -314,7 +381,13 @@ writeCache : Maybe String -> Generate.Parsed -> Generate.Parsed -> Task FileSyst
 writeCache maybePath before parsed =
     case maybePath of
         Just path ->
-            if Dict.keys before == Dict.keys parsed && List.all identity (List.map2 (\( a, _ ) ( b, _ ) -> a == b) (Dict.values before) (Dict.values parsed)) then
+            if
+                Dict.keys before
+                    == Dict.keys parsed
+                    && List.all
+                        identity
+                        (List.map2 (\( a, _ ) ( b, _ ) -> a == b) (Dict.values before) (Dict.values parsed))
+            then
                 Task.succeed ()
 
             else
@@ -329,12 +402,15 @@ encodeCache : Generate.Parsed -> Bytes.Encode.Encoder
 encodeCache parsed =
     let
         string s =
-            Bytes.Encode.sequence [ Bytes.Encode.unsignedInt32 Bytes.BE (Bytes.Encode.getStringWidth s), Bytes.Encode.string s ]
+            Bytes.Encode.sequence
+                [ Bytes.Encode.unsignedInt32 Bytes.BE (Bytes.Encode.getStringWidth s), Bytes.Encode.string s ]
     in
     Bytes.Encode.sequence
         (Bytes.Encode.unsignedInt32 Bytes.BE cacheVersion
             :: Bytes.Encode.unsignedInt32 Bytes.BE (Dict.size parsed)
-            :: List.map (\( key, ( text, file ) ) -> Bytes.Encode.sequence [ string key, string text, Syntax.encode file ]) (Dict.toList parsed)
+            :: List.map
+                (\( key, ( text, file ) ) -> Bytes.Encode.sequence [ string key, string text, Syntax.encode file ])
+                (Dict.toList parsed)
         )
 
 
@@ -405,7 +481,14 @@ flags args =
                                     { src = src
                                     , out = out
                                     , runtime = runtime
-                                    , options = { entry = entry, config = config, model = model, msg = msg, draft = Dict.get "draft" d == Just "yes", debug = Dict.get "debug" d /= Just "no" }
+                                    , options =
+                                        { entry = entry
+                                        , config = config
+                                        , model = model
+                                        , msg = msg
+                                        , draft = Dict.get "draft" d == Just "yes"
+                                        , debug = Dict.get "debug" d /= Just "no"
+                                        }
                                     , freeze = Dict.get "freeze" d == Just "yes"
                                     , version = Dict.get "version" d |> Maybe.andThen String.toInt
                                     , freezeLocal = Dict.get "freeze-local" d
@@ -479,7 +562,8 @@ join a b =
 readText : String -> Task FileSystem.Error String
 readText path =
     FileSystem.readFile (Path.fromPosixString path)
-        |> Task.map (\bytes -> Bytes.Decode.decode (Bytes.Decode.string (Bytes.width bytes)) bytes |> Maybe.withDefault "")
+        |> Task.map
+            (\bytes -> Bytes.Decode.decode (Bytes.Decode.string (Bytes.width bytes)) bytes |> Maybe.withDefault "")
 
 
 writeAll : String -> List Generate.SourceFile -> Task FileSystem.Error ()

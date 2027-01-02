@@ -761,7 +761,11 @@ variableToCanTypeMiss rootIdx variable =
                                         (\name ->
                                             UF.modify variable
                                                 (\props ->
-                                                    IO.makeDescriptor (FlexVar (Just name)) props.rank props.mark props.copy
+                                                    IO.makeDescriptor
+                                                        (FlexVar (Just name))
+                                                        props.rank
+                                                        props.mark
+                                                        props.copy
                                                 )
                                                 |> IO.map (\_ -> Can.TVar name)
                                         )
@@ -777,7 +781,11 @@ variableToCanTypeMiss rootIdx variable =
                                         (\name ->
                                             UF.modify variable
                                                 (\props ->
-                                                    IO.makeDescriptor (FlexSuper super (Just name)) props.rank props.mark props.copy
+                                                    IO.makeDescriptor
+                                                        (FlexSuper super (Just name))
+                                                        props.rank
+                                                        props.mark
+                                                        props.copy
                                                 )
                                                 |> IO.map (\_ -> Can.TVar name)
                                         )
@@ -844,7 +852,8 @@ termToCanType term =
 
         Record1 fields extension ->
             (Dict.toList fields
-                |> IO.traverseList (\( fieldName, fieldVar ) -> fieldToCanType fieldVar |> IO.map (Tuple.pair fieldName))
+                |> IO.traverseList
+                    (\( fieldName, fieldVar ) -> fieldToCanType fieldVar |> IO.map (Tuple.pair fieldName))
                 |> IO.map Dict.fromList
             )
                 |> IO.andThen
@@ -930,7 +939,11 @@ variableToErrorType variable =
                                 contentToErrorType variable descProps.content
                                     |> IO.andThen
                                         (\errType ->
-                                            UF.modify variable (\props -> IO.makeDescriptor props.content props.rank descProps.mark props.copy)
+                                            UF.modify
+                                                variable
+                                                (\props ->
+                                                    IO.makeDescriptor props.content props.rank descProps.mark props.copy
+                                                )
                                                 |> IO.map (\_ -> errType)
                                         )
                             )
@@ -1075,7 +1088,8 @@ termToErrorType term =
 
         Record1 fields extension ->
             (Dict.toList fields
-                |> IO.traverseList (\( fieldName, fieldVar ) -> variableToErrorType fieldVar |> IO.map (Tuple.pair fieldName))
+                |> IO.traverseList
+                    (\( fieldName, fieldVar ) -> variableToErrorType fieldVar |> IO.map (Tuple.pair fieldName))
                 |> IO.map Dict.fromList
             )
                 |> IO.andThen
@@ -1127,7 +1141,14 @@ termToErrorType term =
 -}
 makeNameState : Dict Name Variable -> NameState
 makeNameState takenNames =
-    { taken = Dict.map (\_ _ -> ()) takenNames, normals = 0, numbers = 0, comparables = 0, appendables = 0, compAppends = 0, canMemo = Dict.empty }
+    { taken = Dict.map (\_ _ -> ()) takenNames
+    , normals = 0
+    , numbers = 0
+    , comparables = 0
+    , appendables = 0
+    , compAppends = 0
+    , canMemo = Dict.empty
+    }
 
 
 
@@ -1322,10 +1343,12 @@ getVarNamesAvoiding reserved var takenNames =
                                                 IO.foldrM (getVarNamesAvoiding reserved) takenNames args
 
                                             Fun1 arg body ->
-                                                getVarNamesAvoiding reserved body takenNames |> IO.andThen (getVarNamesAvoiding reserved arg)
+                                                getVarNamesAvoiding reserved body takenNames
+                                                    |> IO.andThen (getVarNamesAvoiding reserved arg)
 
                                             FunL arg body _ ->
-                                                getVarNamesAvoiding reserved body takenNames |> IO.andThen (getVarNamesAvoiding reserved arg)
+                                                getVarNamesAvoiding reserved body takenNames
+                                                    |> IO.andThen (getVarNamesAvoiding reserved arg)
 
                                             LambdaSet1 _ ->
                                                 IO.pure takenNames
@@ -1334,13 +1357,18 @@ getVarNamesAvoiding reserved var takenNames =
                                                 IO.pure takenNames
 
                                             Record1 fields extension ->
-                                                Dict.values fields |> IO.foldrM (getVarNamesAvoiding reserved) takenNames |> IO.andThen (getVarNamesAvoiding reserved extension)
+                                                Dict.values fields
+                                                    |> IO.foldrM (getVarNamesAvoiding reserved) takenNames
+                                                    |> IO.andThen (getVarNamesAvoiding reserved extension)
 
                                             Unit1 ->
                                                 IO.pure takenNames
 
                                             Tuple1 a b cs ->
-                                                IO.foldrM (getVarNamesAvoiding reserved) takenNames (a :: b :: Maybe.toList cs)
+                                                IO.foldrM
+                                                    (getVarNamesAvoiding reserved)
+                                                    takenNames
+                                                    (a :: b :: Maybe.toList cs)
                             )
             )
 

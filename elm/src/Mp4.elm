@@ -111,14 +111,22 @@ ticks =
 
 sampleAt : Int -> LargeData Bytes -> Maybe Sample
 sampleAt index table =
-    Bytes.Decode.decode (Bytes.Decode.map2 Sample u32 u32) (LargeData.slice (index * sampleSize) ((index + 1) * sampleSize) table)
+    Bytes.Decode.decode
+        (Bytes.Decode.map2 Sample u32 u32)
+        (LargeData.slice (index * sampleSize) ((index + 1) * sampleSize) table)
 
 
 pictureAt : Int -> LargeData Bytes -> Maybe Picture
 pictureAt index table =
     Bytes.Decode.decode
         (Bytes.Decode.map4
-            (\offset size time key -> { offset = offset, size = size, time = Duration.milliseconds (toFloat time * 1000 / toFloat ticks), key = key })
+            (\offset size time key ->
+                { offset = offset
+                , size = size
+                , time = Duration.milliseconds (toFloat time * 1000 / toFloat ticks)
+                , key = key
+                }
+            )
             u32
             u32
             u32
@@ -178,7 +186,11 @@ type alias Box =
 -}
 isMp4 : LargeData Bytes -> Bool
 isMp4 file =
-    case Bytes.Decode.decode (Bytes.Decode.map2 (\_ name -> name) u32 (Bytes.Decode.string 4)) (LargeData.slice 0 8 file) of
+    case
+        Bytes.Decode.decode
+            (Bytes.Decode.map2 (\_ name -> name) u32 (Bytes.Decode.string 4))
+            (LargeData.slice 0 8 file)
+    of
         Just name ->
             List.member name [ "ftyp", "moov", "wide" ]
 
@@ -246,7 +258,10 @@ boxes bytes =
                                 Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse found))
 
                             else
-                                Bytes.Decode.map (\content -> Bytes.Decode.Loop ( left - size, { name = name, content = content } :: found ))
+                                Bytes.Decode.map
+                                    (\content ->
+                                        Bytes.Decode.Loop ( left - size, { name = name, content = content } :: found )
+                                    )
                                     (Bytes.Decode.bytes (size - 8))
                         )
     in
@@ -354,7 +369,8 @@ tracks file =
 
                 ofKind : String -> List Bytes
                 ofKind kind =
-                    List.filter (\box -> box.name == "trak" && trackKind box.content == Just kind) all |> List.map .content
+                    List.filter (\box -> box.name == "trak" && trackKind box.content == Just kind) all
+                        |> List.map .content
             in
             if List.any (\box -> box.name == "mvex") all then
                 Err "it is an MP4 file in fragments, which can't be played as a whole file"
@@ -460,7 +476,12 @@ sampleEntry sampleTable =
 
 videoTrack : { inPieces : Bool } -> Int -> Bytes -> Result String VideoTrack
 videoTrack { inPieces } movieTicks track =
-    case Maybe.map2 Tuple.pair (inside [ "mdia", "mdhd" ] track |> Maybe.andThen timeScale) (inside [ "mdia", "minf", "stbl" ] track) of
+    case
+        Maybe.map2
+            Tuple.pair
+            (inside [ "mdia", "mdhd" ] track |> Maybe.andThen timeScale)
+            (inside [ "mdia", "minf", "stbl" ] track)
+    of
         Just ( ( trackTicks, length ), sampleTable ) ->
             case sampleEntry sampleTable of
                 Just entry ->
@@ -470,7 +491,8 @@ videoTrack { inPieces } movieTicks track =
                     else
                         let
                             ( codedWidth, height ) =
-                                Bytes.Decode.decode (skip 24 (Bytes.Decode.map2 Tuple.pair u16 u16)) entry.content |> Maybe.withDefault ( 0, 0 )
+                                Bytes.Decode.decode (skip 24 (Bytes.Decode.map2 Tuple.pair u16 u16)) entry.content
+                                    |> Maybe.withDefault ( 0, 0 )
 
                             details : Bytes
                             details =
@@ -479,7 +501,10 @@ videoTrack { inPieces } movieTicks track =
                             -- Pixels that aren't square.
                             width : Int
                             width =
-                                case inside [ "pasp" ] details |> Maybe.andThen (Bytes.Decode.decode (Bytes.Decode.map2 Tuple.pair u32 u32)) of
+                                case
+                                    inside [ "pasp" ] details
+                                        |> Maybe.andThen (Bytes.Decode.decode (Bytes.Decode.map2 Tuple.pair u32 u32))
+                                of
                                     Just ( across, down ) ->
                                         if across > 0 && down > 0 then
                                             codedWidth * across // down
@@ -506,7 +531,9 @@ videoTrack { inPieces } movieTicks track =
                                     let
                                         ( count, table ) =
                                             pictureTable
-                                                { trackTicks = trackTicks, start = editStart movieTicks trackTicks track }
+                                                { trackTicks = trackTicks
+                                                , start = editStart movieTicks trackTicks track
+                                                }
                                                 sampleTable
                                     in
                                     if count == 0 && not inPieces then
@@ -516,7 +543,10 @@ videoTrack { inPieces } movieTicks track =
                                         Ok
                                             { width = width
                                             , height = height
-                                            , turns = inside [ "tkhd" ] track |> Maybe.map quarterTurns |> Maybe.withDefault 0
+                                            , turns =
+                                                inside [ "tkhd" ] track
+                                                    |> Maybe.map quarterTurns
+                                                    |> Maybe.withDefault 0
                                             , bt709 = colors.bt709
                                             , fullRange = colors.fullRange
                                             , parameterSets = parameterSets
@@ -654,7 +684,11 @@ readAvcConfig =
                         Bytes.Decode.map (\set -> Bytes.Decode.Loop ( left - 1, set :: done )) parameterSet
                 )
     in
-    Bytes.Decode.map3 (\profile lengths count -> ( profile, Bitwise.and 3 lengths + 1, Bitwise.and 31 count )) (skip 1 u8) (skip 2 u8) u8
+    Bytes.Decode.map3
+        (\profile lengths count -> ( profile, Bitwise.and 3 lengths + 1, Bitwise.and 31 count ))
+        (skip 1 u8)
+        (skip 2 u8)
+        u8
         |> Bytes.Decode.andThen
             (\( profile, lengthSize, count ) ->
                 Bytes.Decode.map2
@@ -670,7 +704,12 @@ readAvcConfig =
                                 Err "its video has more colours than usual (4:4:4), which can't be played"
 
                             _ ->
-                                Ok { parameterSets = Bytes.Encode.encode (Bytes.Encode.sequence (sequences ++ pictures)), lengthSize = lengthSize }
+                                Ok
+                                    { parameterSets =
+                                        Bytes.Encode.encode
+                                            (Bytes.Encode.sequence (sequences ++ pictures))
+                                    , lengthSize = lengthSize
+                                    }
                     )
                     (sets count)
                     (u8 |> Bytes.Decode.andThen sets)
@@ -684,7 +723,12 @@ startCode =
 
 audioTrack : Int -> Bytes -> Result String AudioTrack
 audioTrack movieTicks track =
-    case Maybe.map2 Tuple.pair (inside [ "mdia", "mdhd" ] track |> Maybe.andThen timeScale) (inside [ "mdia", "minf", "stbl" ] track) of
+    case
+        Maybe.map2
+            Tuple.pair
+            (inside [ "mdia", "mdhd" ] track |> Maybe.andThen timeScale)
+            (inside [ "mdia", "minf", "stbl" ] track)
+    of
         Just ( ( trackTicks, length ), sampleTable ) ->
             case sampleEntry sampleTable of
                 Just entry ->
@@ -809,10 +853,16 @@ readDescription =
                                     |> Bytes.Decode.andThen
                                         (\kind ->
                                             if kind == 0x40 || kind == 0x67 then
-                                                skip 12 (descriptor 5 (\size -> Bytes.Decode.map Ok (Bytes.Decode.bytes size)))
+                                                skip
+                                                    12
+                                                    (descriptor
+                                                        5
+                                                        (\size -> Bytes.Decode.map Ok (Bytes.Decode.bytes size))
+                                                    )
 
                                             else
-                                                Bytes.Decode.succeed (Err "its sound isn't AAC, and only AAC can be played")
+                                                Bytes.Decode.succeed
+                                                    (Err "its sound isn't AAC, and only AAC can be played")
                                         )
                             )
                     )
@@ -895,7 +945,13 @@ foldSamples step initial sampleTable =
                     size =
                         sizeOf at.sample
                 in
-                go { sample = at.sample + 1, offset = at.offset + size, left = at.left - 1, chunk = at.chunk, run = at.run }
+                go
+                    { sample = at.sample + 1
+                    , offset = at.offset + size
+                    , left = at.left - 1
+                    , chunk = at.chunk
+                    , run = at.run
+                    }
                     (step at.sample at.offset size done)
 
             else if at.chunk >= chunkCount then
@@ -925,7 +981,12 @@ noRows =
 addRow : Bytes.Encode.Encoder -> Rows -> Rows
 addRow row rows =
     if rows.count >= 1024 then
-        { rows = [ row ], count = 1, blocks = Bytes.Encode.bytes (Bytes.Encode.encode (Bytes.Encode.sequence (List.reverse rows.rows))) :: rows.blocks }
+        { rows = [ row ]
+        , count = 1
+        , blocks =
+            Bytes.Encode.bytes (Bytes.Encode.encode (Bytes.Encode.sequence (List.reverse rows.rows)))
+                :: rows.blocks
+        }
 
     else
         { rows = row :: rows.rows, count = rows.count + 1, blocks = rows.blocks }
@@ -933,7 +994,10 @@ addRow row rows =
 
 rowBytes : Rows -> Bytes
 rowBytes rows =
-    Bytes.Encode.encode (Bytes.Encode.sequence (List.reverse (List.reverse rows.rows |> Bytes.Encode.sequence |> (\last -> last :: rows.blocks))))
+    Bytes.Encode.encode
+        (Bytes.Encode.sequence
+            (List.reverse (List.reverse rows.rows |> Bytes.Encode.sequence |> (\last -> last :: rows.blocks)))
+        )
 
 
 soundTable : Bytes -> ( Int, Bytes )
@@ -999,7 +1063,8 @@ pictureTable { trackTicks, start } sampleTable =
             let
                 isKey : Bool
                 isKey =
-                    FlatArray.isEmpty keys || (state.nextKey <= get 1 keys && get (1 + state.nextKey) keys == sample + 1)
+                    FlatArray.isEmpty keys
+                        || (state.nextKey <= get 1 keys && get (1 + state.nextKey) keys == sample + 1)
 
                 key : Int
                 key =
@@ -1045,7 +1110,13 @@ pictureTable { trackTicks, start } sampleTable =
             }
     in
     foldSamples step
-        { rows = noRows, decodeAt = 0, lengths = startRuns (box "stts"), delays = startRuns (box "ctts"), nextKey = 1, key = 0 }
+        { rows = noRows
+        , decodeAt = 0
+        , lengths = startRuns (box "stts")
+        , delays = startRuns (box "ctts")
+        , nextKey = 1
+        , key = 0
+        }
         sampleTable
         |> Tuple.mapSecond (\state -> rowBytes state.rows)
 
@@ -1096,7 +1167,11 @@ trackInPieces kind readTrack file =
                 |> List.head
                 |> Maybe.map .content
     in
-    case ( fileBox "moov" 0 file |> Maybe.andThen (\moov -> Maybe.map (Tuple.pair moov) (ofKind moov)), piecesOf file ) of
+    case
+        ( fileBox "moov" 0 file |> Maybe.andThen (\moov -> Maybe.map (Tuple.pair moov) (ofKind moov))
+        , piecesOf file
+        )
+    of
         ( Just ( moov, track ), Just all ) ->
             let
                 movieTicks : Int
@@ -1105,12 +1180,20 @@ trackInPieces kind readTrack file =
 
                 trackTicks : Int
                 trackTicks =
-                    inside [ "mdia", "mdhd" ] track |> Maybe.andThen timeScale |> Maybe.map Tuple.first |> Maybe.withDefault 1000
+                    inside [ "mdia", "mdhd" ] track
+                        |> Maybe.andThen timeScale
+                        |> Maybe.map Tuple.first
+                        |> Maybe.withDefault 1000
             in
             readTrack movieTicks track
                 |> Result.map
                     (\found ->
-                        ( found, { ticks = trackTicks, start = editStart movieTicks trackTicks track, all = Array.fromList all } )
+                        ( found
+                        , { ticks = trackTicks
+                          , start = editStart movieTicks trackTicks track
+                          , all = Array.fromList all
+                          }
+                        )
                     )
 
         _ ->
@@ -1141,7 +1224,8 @@ piecesOf file =
                 [] ->
                     Nothing
     in
-    find 0 (boxes (LargeData.get file)) |> Maybe.andThen (\( end, content ) -> Bytes.Decode.decode (readIndex end) content)
+    find 0 (boxes (LargeData.get file))
+        |> Maybe.andThen (\( end, content ) -> Bytes.Decode.decode (readIndex end) content)
 
 
 {-| An index, given where it ends in the file: places in it are counted from there.
@@ -1160,7 +1244,15 @@ readIndex end =
                         else
                             u64
                 in
-                skip 7 (Bytes.Decode.map4 (\perSecond from offset count -> ( max 1 perSecond, from, ( offset, count ) )) u32 time time u32)
+                skip
+                    7
+                    (Bytes.Decode.map4
+                        (\perSecond from offset count -> ( max 1 perSecond, from, ( offset, count ) ))
+                        u32
+                        time
+                        time
+                        u32
+                    )
             )
         |> Bytes.Decode.andThen
             (\( perSecond, first, ( offset, count ) ) ->
@@ -1314,7 +1406,10 @@ fragmentPictures pieces pos traf before =
                                                 0
                                               )
                                         )
-                                        (Bytes.Decode.map3 (\length size sampleFlags -> { length = length, size = size, flags = sampleFlags })
+                                        (Bytes.Decode.map3
+                                            (\length size sampleFlags ->
+                                                { length = length, size = size, flags = sampleFlags }
+                                            )
                                             (optional (has 8 flags) 0 u32)
                                             (optional (has 16 flags) 0 u32)
                                             (optional (has 32 flags) 0 u32)
@@ -1353,7 +1448,12 @@ fragmentPictures pieces pos traf before =
                             |> Bytes.Decode.andThen
                                 (\( offset, firstFlags ) ->
                                     Bytes.Decode.loop
-                                        { left = count, offset = pos + signed offset, time = time, done = done, number = List.length done }
+                                        { left = count
+                                        , offset = pos + signed offset
+                                        , time = time
+                                        , done = done
+                                        , number = List.length done
+                                        }
                                         (\at ->
                                             if at.left <= 0 then
                                                 Bytes.Decode.succeed (Bytes.Decode.Done ( at.time, at.done ))
@@ -1369,11 +1469,22 @@ fragmentPictures pieces pos traf before =
                                                             , done =
                                                                 { offset = at.offset
                                                                 , size = size
-                                                                , time = Duration.milliseconds (max 0 (toFloat (at.time + signed delay - pieces.start) * 1000 / toFloat pieces.ticks))
+                                                                , time =
+                                                                    Duration.milliseconds
+                                                                        (max
+                                                                            0
+                                                                            (toFloat
+                                                                                (at.time + signed delay - pieces.start)
+                                                                                * 1000
+                                                                                / toFloat pieces.ticks
+                                                                            )
+                                                                        )
                                                                 , key =
                                                                     -- The flag says that it isn't one.
                                                                     if has 65536 sampleFlags then
-                                                                        List.head at.done |> Maybe.map .key |> Maybe.withDefault 0
+                                                                        List.head at.done
+                                                                            |> Maybe.map .key
+                                                                            |> Maybe.withDefault 0
 
                                                                     else
                                                                         at.number
@@ -1399,5 +1510,7 @@ fragmentPictures pieces pos traf before =
     in
     boxes traf
         |> List.filter (\box -> box.name == "trun")
-        |> List.foldl (\box state -> Bytes.Decode.decode (run state) box.content |> Maybe.withDefault state) ( decodeAt, before )
+        |> List.foldl
+            (\box state -> Bytes.Decode.decode (run state) box.content |> Maybe.withDefault state)
+            ( decodeAt, before )
         |> Tuple.second

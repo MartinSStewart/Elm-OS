@@ -176,7 +176,11 @@ defaultImports =
 
 {-| The files to write, and the warnings to show (a draft build's).
 -}
-generate : Options -> Parsed -> List SourceFile -> ( Parsed, Result (List String) { files : List SourceFile, warnings : List String } )
+generate :
+    Options
+    -> Parsed
+    -> List SourceFile
+    -> ( Parsed, Result (List String) { files : List SourceFile, warnings : List String } )
 generate options parsed files =
     withModules options
         parsed
@@ -184,7 +188,12 @@ generate options parsed files =
         (\options2 modules modelKey msgKey configKey ->
             -- Each element told where it was made (Source.elm). Lines stay where they
             -- were, so `file` still says where everything is, apart from columns.
-            generateWith options2 (Dict.map (\_ m -> { m | source = Source.rewrite m.file m.source }) modules) modelKey msgKey configKey
+            generateWith
+                options2
+                (Dict.map (\_ m -> { m | source = Source.rewrite m.file m.source }) modules)
+                modelKey
+                msgKey
+                configKey
                 |> Result.map
                     (\result ->
                         -- SourceCode.elm holding every module's text, as it was written,
@@ -207,7 +216,11 @@ generate options parsed files =
                                 List.map
                                     (\f ->
                                         if f.path == "SourceCode.elm" then
-                                            { f | source = Source.sourceCodeModule (List.map (\s -> ( s.path, builtText s )) files) }
+                                            { f
+                                                | source =
+                                                    Source.sourceCodeModule
+                                                        (List.map (\s -> ( s.path, builtText s )) files)
+                                            }
 
                                         else
                                             f
@@ -230,7 +243,13 @@ placeholder options files =
             Maybe.map Tuple.first (splitName full) |> Maybe.withDefault full
 
         imports =
-            [ modulePart options.config, modulePart options.model, modulePart options.msg, "Bytes.Decode", "Bytes.Encode", "Persist" ]
+            [ modulePart options.config
+            , modulePart options.model
+            , modulePart options.msg
+            , "Bytes.Decode"
+            , "Bytes.Encode"
+            , "Persist"
+            ]
                 |> Set.fromList
                 |> Set.toList
                 |> List.map (\i -> "import " ++ i)
@@ -252,7 +271,13 @@ placeholder options files =
                         ++ imports
                         ++ [ ""
                            , ""
-                           , "main : Program () (Persist.Process " ++ options.model ++ " " ++ options.msg ++ ") (Persist.Msg " ++ options.msg ++ ")"
+                           , "main : Program () (Persist.Process "
+                                ++ options.model
+                                ++ " "
+                                ++ options.msg
+                                ++ ") (Persist.Msg "
+                                ++ options.msg
+                                ++ ")"
                            , "main ="
                            , "    Persist.program " ++ options.config ++ " codecs"
                            , ""
@@ -277,12 +302,23 @@ placeholder options files =
 {-| Parses the files, and gives `next` the modules and the Model's, Msg's and
 config's names. Err if they use what they can't (`forbiddenNamesUsed`).
 -}
-withModules : Options -> Parsed -> List SourceFile -> (Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) a) -> ( Parsed, Result (List String) a )
+withModules :
+    Options
+    -> Parsed
+    -> List SourceFile
+    -> (Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) a)
+    -> ( Parsed, Result (List String) a )
 withModules options =
     withUncheckedModules (forbiddenNamesUsed options) options
 
 
-withUncheckedModules : (List ( SourceFile, File ) -> Result (List String) ()) -> Options -> Parsed -> List SourceFile -> (Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) a) -> ( Parsed, Result (List String) a )
+withUncheckedModules :
+    (List ( SourceFile, File ) -> Result (List String) ())
+    -> Options
+    -> Parsed
+    -> List SourceFile
+    -> (Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) a)
+    -> ( Parsed, Result (List String) a )
 withUncheckedModules checkNames options before files next =
     case parseModulesWith before "" files of
         Err problems ->
@@ -294,7 +330,10 @@ withUncheckedModules checkNames options before files next =
                     parsedOf "" parsed.files
             in
             -- `Ui.lazy`'s calls rewritten (Lazy.elm), and the files it changed parsed again.
-            case checkNames parsed.files |> Result.andThen (\() -> Lazy.rewrite (lazyTypeText parsed.modules) parsed.files) of
+            case
+                checkNames parsed.files
+                    |> Result.andThen (\() -> Lazy.rewrite (lazyTypeText parsed.modules) parsed.files)
+            of
                 Err problems ->
                     ( known, Err problems )
 
@@ -376,7 +415,13 @@ forbiddenNamesUsed options files =
                         List.filterMap
                             (\( range, ( _, used_ ) ) ->
                                 if String.startsWith "w3_" used_ || String.startsWith "w3l_" used_ then
-                                    Just (at range (used_ ++ " is written by tools/wire, for the code it writes: it would see into an opaque type"))
+                                    Just
+                                        (at
+                                            range
+                                            (used_
+                                                ++ " is written by tools/wire, for the code it writes: it would see into an opaque type"
+                                            )
+                                        )
 
                                 else
                                     Nothing
@@ -467,7 +512,20 @@ restricted options =
       }
     , { moduleName = "Wire"
       , what = WholeModule
-      , allowedIn = [ "Async", "AudioFile", "Drawing", "Effect", "HostMessage", "Interpreter.Native", "Main", "ModelTree", "Persist", "Pieces", "TypeCheck", "WireCodecs" ]
+      , allowedIn =
+            [ "Async"
+            , "AudioFile"
+            , "Drawing"
+            , "Effect"
+            , "HostMessage"
+            , "Interpreter.Native"
+            , "Main"
+            , "ModelTree"
+            , "Persist"
+            , "Pieces"
+            , "TypeCheck"
+            , "WireCodecs"
+            ]
       , why = "it has functions that would see into an opaque type. WireCodecs has codecs for what an app sends"
       }
     , -- These two pass on a Kv's order, for the code written here.
@@ -492,7 +550,9 @@ restricted options =
 
 importsOf : String -> File -> List (Node Import)
 importsOf moduleName file =
-    List.filter (\import_ -> String.join "." (Syntax.value (Syntax.value import_).moduleName) == moduleName) file.imports
+    List.filter
+        (\import_ -> String.join "." (Syntax.value (Syntax.value import_).moduleName) == moduleName)
+        file.imports
 
 
 {-| The names of the module's that the file uses, with where: qualified with its name or its alias,
@@ -564,7 +624,12 @@ debugUsed options sourceFile file =
         let
             problem : Range -> String -> String
             problem range name =
-                sourceFile.path ++ ", line " ++ String.fromInt range.start.row ++ ": " ++ name ++ " can only be in a build for trying things out (make run, make dev)"
+                sourceFile.path
+                    ++ ", line "
+                    ++ String.fromInt range.start.row
+                    ++ ": "
+                    ++ name
+                    ++ " can only be in a build for trying things out (make run, make dev)"
         in
         List.filterMap
             (\(Node range import_) ->
@@ -595,7 +660,9 @@ parsedOf prefix files =
 
 {-| The files parsed, and their modules by name.
 -}
-parseModules : List SourceFile -> Result (List String) { files : List ( SourceFile, File ), modules : Dict String Module }
+parseModules :
+    List SourceFile
+    -> Result (List String) { files : List ( SourceFile, File ), modules : Dict String Module }
 parseModules =
     parseModulesWith Dict.empty ""
 
@@ -603,7 +670,11 @@ parseModules =
 {-| `parseModules`, taking what's in `before` (under `prefix` and the path) for a file
 with the same text.
 -}
-parseModulesWith : Parsed -> String -> List SourceFile -> Result (List String) { files : List ( SourceFile, File ), modules : Dict String Module }
+parseModulesWith :
+    Parsed
+    -> String
+    -> List SourceFile
+    -> Result (List String) { files : List ( SourceFile, File ), modules : Dict String Module }
 parseModulesWith before prefix files =
     let
         parsedFiles =
@@ -748,7 +819,11 @@ lazyTypeText modules { caller, qualifier } annotation =
 {-| Each `LazyKey` that Lazy.elm wrote is checked for what can't be compared, then
 seen by the rest of wire as just `type LazyKey = Restored` (see `isLazyKey`).
 -}
-withLazyKeys : Options -> Dict String Module -> (Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) a) -> Result (List String) a
+withLazyKeys :
+    Options
+    -> Dict String Module
+    -> (Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) a)
+    -> Result (List String) a
 withLazyKeys options written next =
     let
         lazyKeys =
@@ -761,10 +836,19 @@ withLazyKeys options written next =
             in
             List.concatMap
                 (\m ->
-                    reach defs (usedParams defs) [ ( ( m.name, "LazyKey" ), "the arguments of a Ui.lazy call (" ++ m.name ++ ".LazyKey)" ) ] Set.empty []
+                    reach
+                        defs
+                        (usedParams defs)
+                        [ ( ( m.name, "LazyKey" ), "the arguments of a Ui.lazy call (" ++ m.name ++ ".LazyKey)" ) ]
+                        Set.empty
+                        []
                         |> Tuple.second
                         |> List.reverse
-                        |> List.map (String.replace "can't be saved" "can't be compared, so it can't be a Ui.lazy argument (put the function's result in it instead)")
+                        |> List.map
+                            (String.replace
+                                "can't be saved"
+                                "can't be compared, so it can't be a Ui.lazy argument (put the function's result in it instead)"
+                            )
                 )
                 lazyKeys
 
@@ -792,9 +876,28 @@ withLazyKeys options written next =
                     reach defs (usedParams defs) [ ( key, path ) ] Set.empty []
                         |> Tuple.first
                         |> Set.toList
-                        |> List.filter (\reached -> not (Tuple.mapFirst unfreezeAny key == ( "Ui", "LazyCache" ) && Tuple.mapFirst unfreezeAny reached == ( "Ui", "Element" )))
-                        |> List.filter (\reached -> Dict.get reached defs |> Maybe.map (.body >> bodyMentionsLargeData) |> Maybe.withDefault False)
-                        |> List.map (\reached -> path ++ " is never saved, but " ++ keyName reached ++ " in it holds a LargeData, which only stays in memory while a snapshot reaches it: keep it in the Model instead")
+                        |> List.filter
+                            (\reached ->
+                                not
+                                    (Tuple.mapFirst unfreezeAny key
+                                        == ( "Ui", "LazyCache" )
+                                        && Tuple.mapFirst unfreezeAny reached
+                                        == ( "Ui", "Element" )
+                                    )
+                            )
+                        |> List.filter
+                            (\reached ->
+                                Dict.get reached defs
+                                    |> Maybe.map (.body >> bodyMentionsLargeData)
+                                    |> Maybe.withDefault False
+                            )
+                        |> List.map
+                            (\reached ->
+                                path
+                                    ++ " is never saved, but "
+                                    ++ keyName reached
+                                    ++ " in it holds a LargeData, which only stays in memory while a snapshot reaches it: keep it in the Model instead"
+                            )
                 )
                 caches
 
@@ -815,12 +918,28 @@ withLazyKeys options written next =
                                     Just (keyName key ++ " has a LargeData inside a LargeData")
 
                                 else
-                                    reach defs (usedParams defs) (List.map (\k -> ( k, keyName k )) (namedIn item)) Set.empty []
+                                    reach
+                                        defs
+                                        (usedParams defs)
+                                        (List.map (\k -> ( k, keyName k )) (namedIn item))
+                                        Set.empty
+                                        []
                                         |> Tuple.first
                                         |> Set.toList
-                                        |> List.filter (\reached -> Dict.get reached defs |> Maybe.map (.body >> bodyMentionsLargeData) |> Maybe.withDefault False)
+                                        |> List.filter
+                                            (\reached ->
+                                                Dict.get reached defs
+                                                    |> Maybe.map (.body >> bodyMentionsLargeData)
+                                                    |> Maybe.withDefault False
+                                            )
                                         |> List.head
-                                        |> Maybe.map (\inner -> keyName key ++ " has a LargeData whose value holds another LargeData (in " ++ keyName inner ++ ")")
+                                        |> Maybe.map
+                                            (\inner ->
+                                                keyName key
+                                                    ++ " has a LargeData whose value holds another LargeData (in "
+                                                    ++ keyName inner
+                                                    ++ ")"
+                                            )
                             )
             in
             Dict.toList defs
@@ -857,7 +976,13 @@ withLazyKeys options written next =
             Err [ "--model, --msg and --config must each be Module.name" ]
 
 
-generateWith : Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) { files : List SourceFile, warnings : List String }
+generateWith :
+    Options
+    -> Dict String Module
+    -> Key
+    -> Key
+    -> Key
+    -> Result (List String) { files : List SourceFile, warnings : List String }
 generateWith options modules modelKey msgKey configKey =
     let
         defs =
@@ -880,7 +1005,11 @@ generateWith options modules modelKey msgKey configKey =
 
         frozenRoots =
             List.map (\k -> ( frozenKey k modelKey, keyName (frozenKey k modelKey) )) versions
-                ++ (Maybe.map (\k -> [ ( k, keyName k ), ( localNewKey modelKey, keyName (localNewKey modelKey) ) ]) local |> Maybe.withDefault [])
+                ++ (Maybe.map
+                        (\k -> [ ( k, keyName k ), ( localNewKey modelKey, keyName (localNewKey modelKey) ) ])
+                        local
+                        |> Maybe.withDefault []
+                   )
 
         rootErrors =
             [ ( "--model", modelKey ), ( "--msg", msgKey ) ]
@@ -914,7 +1043,13 @@ generateWith options modules modelKey msgKey configKey =
                     (\( m, stub ) ->
                         (walk defs used (m.name ++ "." ++ stub.name) stub.ty ( [], [] ) |> Tuple.second)
                             ++ (if stub.kind == Unknown then
-                                    [ m.name ++ "." ++ stub.name ++ ": a function in " ++ m.name ++ " must be a `T -> Wire.Value` or a `Wire.Decoder T`" ]
+                                    [ m.name
+                                        ++ "."
+                                        ++ stub.name
+                                        ++ ": a function in "
+                                        ++ m.name
+                                        ++ " must be a `T -> Wire.Value` or a `Wire.Decoder T`"
+                                    ]
 
                                 else
                                     []
@@ -935,7 +1070,10 @@ generateWith options modules modelKey msgKey configKey =
         clashes =
             [ options.entry, largeDataModule, fuzzModule ]
                 |> List.filter (\name -> Dict.member name modules)
-                |> List.map (\name -> "there is already a module called " ++ name ++ ", and tools/wire writes one with that name")
+                |> List.map
+                    (\name ->
+                        "there is already a module called " ++ name ++ ", and tools/wire writes one with that name"
+                    )
     in
     if not (List.isEmpty (rootErrors ++ clashes)) then
         Err (rootErrors ++ clashes)
@@ -943,8 +1081,16 @@ generateWith options modules modelKey msgKey configKey =
     else if not (List.isEmpty reachErrors) then
         Err (List.reverse reachErrors)
 
-    else if local /= Nothing && not (Dict.member localMigrationModule modules && Dict.member (localNewKey modelKey) defs) then
-        Err [ "there are types frozen on the computer (Evergreen.Local), but no migration from them (" ++ localMigrationModule ++ ") or no copy of the new ones (Evergreen.LocalNew)." ]
+    else if
+        local
+            /= Nothing
+            && not (Dict.member localMigrationModule modules && Dict.member (localNewKey modelKey) defs)
+    then
+        Err
+            [ "there are types frozen on the computer (Evergreen.Local), but no migration from them ("
+                ++ localMigrationModule
+                ++ ") or no copy of the new ones (Evergreen.LocalNew)."
+            ]
 
     else
         case
@@ -962,14 +1108,36 @@ generateWith options modules modelKey msgKey configKey =
             Ok warnings ->
                 let
                     largeData =
-                        largeDataPlan modules defs used modelKey versions local (not (List.isEmpty warnings)) snapshotReached
+                        largeDataPlan
+                            modules
+                            defs
+                            used
+                            modelKey
+                            versions
+                            local
+                            (not (List.isEmpty warnings))
+                            snapshotReached
                 in
                 case largeData.errors of
                     (_ :: _) as problems ->
                         Err problems
 
                     [] ->
-                        generateFiles options modules defs used modelKey msgKey configKey versions local warnings stubs snapshotReached lamderaReached largeData
+                        generateFiles
+                            options
+                            modules
+                            defs
+                            used
+                            modelKey
+                            msgKey
+                            configKey
+                            versions
+                            local
+                            warnings
+                            stubs
+                            snapshotReached
+                            lamderaReached
+                            largeData
 
 
 {-| The rest of `generateWith`, once the types are known to be savable.
@@ -1052,12 +1220,24 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
                 |> List.map
                     (\m ->
                         if List.member m.name codecsModules then
-                            { path = m.path, source = writeStubs lamderaCtx m (List.filterMap (\( sm, stub ) -> ifSame sm m stub) stubs) }
+                            { path = m.path
+                            , source =
+                                writeStubs
+                                    lamderaCtx
+                                    m
+                                    (List.filterMap (\( sm, stub ) -> ifSame sm m stub) stubs)
+                            }
 
                         else
                             case Dict.get m.name byModule of
                                 Just ds ->
-                                    { path = m.path, source = addToModule splits m (List.sortBy (\( c, d ) -> ( d.name, codecPrefix c )) ds) }
+                                    { path = m.path
+                                    , source =
+                                        addToModule
+                                            splits
+                                            m
+                                            (List.sortBy (\( c, d ) -> ( d.name, codecPrefix c )) ds)
+                                    }
 
                                 Nothing ->
                                     { path = m.path, source = m.source }
@@ -1116,7 +1296,11 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
                    ]
                 ++ [ { path = "model-shape", source = modelShapeFile shapes shapes.named }
                    , { path = "model-structure", source = modelShapeFile shapes shapes.structure }
-                   , { path = "version-structures", source = versionStructuresFile (List.map (\k -> ( k, rootStructure defs used (frozenKey k modelKey) )) versions) }
+                   , { path = "version-structures"
+                     , source =
+                        versionStructuresFile
+                            (List.map (\k -> ( k, rootStructure defs used (frozenKey k modelKey) )) versions)
+                     }
                    ]
                 ++ (case local of
                         Just k ->
@@ -1167,7 +1351,16 @@ the newest version, and its migration (Evergreen.Migrate.Local) is the last step
 LargeData's value type must be one of the program's types by name, or a type with none
 of them in it (Bytes, say).
 -}
-largeDataPlan : Dict String Module -> Dict Key Def -> Dict Key (List Bool) -> Key -> List Int -> Maybe Key -> Bool -> Set Key -> LargeDataPlan
+largeDataPlan :
+    Dict String Module
+    -> Dict Key Def
+    -> Dict Key (List Bool)
+    -> Key
+    -> List Int
+    -> Maybe Key
+    -> Bool
+    -> Set Key
+    -> LargeDataPlan
 largeDataPlan modules defs used modelKey versions local draft snapshotReached =
     let
         formatOf key =
@@ -1184,7 +1377,10 @@ largeDataPlan modules defs used modelKey versions local draft snapshotReached =
                 |> Set.toList
                 |> List.filter (\( moduleName, _ ) -> not (isFrozen moduleName))
                 |> List.filterMap (\key -> Dict.get key defs |> Maybe.map (\def -> ( key, def )))
-                |> List.concatMap (\( key, def ) -> bodyTypes def.body |> List.concatMap largeDataItems |> List.map (\item -> ( key, item )))
+                |> List.concatMap
+                    (\( key, def ) ->
+                        bodyTypes def.body |> List.concatMap largeDataItems |> List.map (\item -> ( key, item ))
+                    )
                 |> List.filter (\( _, item ) -> not (List.isEmpty (programTypesIn defs item)))
 
         named =
@@ -1261,7 +1457,14 @@ largeDataPlan modules defs used modelKey versions local draft snapshotReached =
                 []
 
             else
-                List.map (\k -> stage (frozenKey k modelKey) (Dict.get k formats.versions |> Maybe.withDefault 0) (Just (migrationModule k))) versions
+                List.map
+                    (\k ->
+                        stage
+                            (frozenKey k modelKey)
+                            (Dict.get k formats.versions |> Maybe.withDefault 0)
+                            (Just (migrationModule k))
+                    )
+                    versions
                     ++ (case local of
                             Just localModel ->
                                 [ stage localModel formats.local Nothing
@@ -1298,9 +1501,18 @@ largeDataPlan modules defs used modelKey versions local draft snapshotReached =
                         Just Nothing
 
                     else if exposed then
-                        Just (Just { from = from, to = to, migration = Maybe.withDefault "" into.migration ++ "." ++ migrateName key })
+                        Just
+                            (Just
+                                { from = from
+                                , to = to
+                                , migration = Maybe.withDefault "" into.migration ++ "." ++ migrateName key
+                                }
+                            )
 
-                    else if rootStructure defs used ( from, Tuple.second key ) == rootStructure defs used ( to, Tuple.second key ) then
+                    else if
+                        rootStructure defs used ( from, Tuple.second key )
+                            == rootStructure defs used ( to, Tuple.second key )
+                    then
                         Just Nothing
 
                     else
@@ -1480,7 +1692,23 @@ largeDataFile plan =
 
         imported =
             plan.loaders
-                |> List.concatMap (\l -> List.concatMap (\( _, steps ) -> List.concatMap (\st -> [ st.from, st.to, String.join "." (List.reverse (List.drop 1 (List.reverse (String.split "." st.migration)))) ]) steps) l.formats)
+                |> List.concatMap
+                    (\l ->
+                        List.concatMap
+                            (\( _, steps ) ->
+                                List.concatMap
+                                    (\st ->
+                                        [ st.from
+                                        , st.to
+                                        , String.join
+                                            "."
+                                            (List.reverse (List.drop 1 (List.reverse (String.split "." st.migration))))
+                                        ]
+                                    )
+                                    steps
+                            )
+                            l.formats
+                    )
                 |> Set.fromList
                 |> Set.toList
     in
@@ -1745,7 +1973,12 @@ projections ctx versions modelKey =
 
 projectionName : ( Key, Key ) -> String
 projectionName ( old, new ) =
-    "pj_" ++ String.replace "." "_" (Tuple.first old) ++ "_" ++ Tuple.second old ++ "__" ++ String.replace "." "_" (Tuple.first new)
+    "pj_"
+        ++ String.replace "." "_" (Tuple.first old)
+        ++ "_"
+        ++ Tuple.second old
+        ++ "__"
+        ++ String.replace "." "_" (Tuple.first new)
 
 
 {-| Whether `new` holds everything `old` does: the same type, or the same name's type
@@ -1798,7 +2031,15 @@ additive defs seen old new =
                                                     (\( c, ts ) ->
                                                         case List.filter (\( d, _ ) -> d == c) nvs of
                                                             [ ( _, us ) ] ->
-                                                                List.length ts == List.length us && List.all identity (List.map2 (additive defs (( ok, nk ) :: seen)) ts us)
+                                                                List.length ts
+                                                                    == List.length us
+                                                                    && List.all
+                                                                        identity
+                                                                        (List.map2
+                                                                            (additive defs (( ok, nk ) :: seen))
+                                                                            ts
+                                                                            us
+                                                                        )
 
                                                             _ ->
                                                                 False
@@ -1975,7 +2216,9 @@ projTy ctx old new =
             "(Bytes.Decode.succeed (Wire.encodeUnit ()))"
 
         ( TTuple xs, TTuple ys ) ->
-            "(Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " (List.map2 (projTy ctx) xs ys) ++ " ]))"
+            "(Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ "
+                ++ String.join ", " (List.map2 (projTy ctx) xs ys)
+                ++ " ]))"
 
         ( TRecord xs, TRecord ys ) ->
             "(Bytes.Decode.map (List.filterMap identity >> Wire.encodeRecord) (decodeAll [ "
@@ -2048,7 +2291,9 @@ projTy ctx old new =
                 ( "Quantity", "Quantity" ) ->
                     case dataArgs ctx.used ok oargs of
                         [ TNamed ( "Basics", "Int" ) [] ] ->
-                            copy ("(Wire.decodeQuantity " ++ dec "Wire.decodeInt" ++ ")") ("(Wire.encodeQuantity " ++ dec "Wire.encodeInt" ++ ")")
+                            copy
+                                ("(Wire.decodeQuantity " ++ dec "Wire.decodeInt" ++ ")")
+                                ("(Wire.encodeQuantity " ++ dec "Wire.encodeInt" ++ ")")
 
                         _ ->
                             copy "(Wire.decodeQuantity Wire.decodeFloat)" "(Wire.encodeQuantity Wire.encodeFloat)"
@@ -2069,13 +2314,28 @@ projTy ctx old new =
                     copy ("(Wire.decodeList " ++ one ++ ")") "(Wire.encodeList identity)"
 
                 ( "Dict", "Dict" ) ->
-                    copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
+                    copy
+                        ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ "
+                            ++ String.join ", " args
+                            ++ " ])))"
+                        )
+                        "(Wire.encodeList identity)"
 
                 ( "SeqDict", "SeqDict" ) ->
-                    copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
+                    copy
+                        ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ "
+                            ++ String.join ", " args
+                            ++ " ])))"
+                        )
+                        "(Wire.encodeList identity)"
 
                 ( "Kv", "Kv" ) ->
-                    copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
+                    copy
+                        ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ "
+                            ++ String.join ", " args
+                            ++ " ])))"
+                        )
+                        "(Wire.encodeList identity)"
 
                 ( "Maybe", "Maybe" ) ->
                     copy ("(Wire.decodeMaybe " ++ one ++ ")") "(Wire.encodeMaybe identity)"
@@ -2089,7 +2349,10 @@ projTy ctx old new =
                             "Bytes.Decode.fail"
 
                 _ ->
-                    "(Bytes.Decode.succeed () |> Bytes.Decode.andThen (\\() -> " ++ projectionName ( ok, nk ) ++ String.concat (List.map (\a -> " " ++ a) args) ++ "))"
+                    "(Bytes.Decode.succeed () |> Bytes.Decode.andThen (\\() -> "
+                        ++ projectionName ( ok, nk )
+                        ++ String.concat (List.map (\a -> " " ++ a) args)
+                        ++ "))"
 
         _ ->
             "Bytes.Decode.fail"
@@ -2135,10 +2398,20 @@ fuzzDef ctx modules def =
                         let
                             fuzzer ( ctor, tys ) =
                                 if List.isEmpty tys then
-                                    "Fuzz.constant (Wire." ++ customEncoder variants ++ " " ++ String.fromInt (tagOf variants ctor) ++ " [])"
+                                    "Fuzz.constant (Wire."
+                                        ++ customEncoder variants
+                                        ++ " "
+                                        ++ String.fromInt (tagOf variants ctor)
+                                        ++ " [])"
 
                                 else
-                                    "Fuzz.map (Wire." ++ customEncoder variants ++ " " ++ String.fromInt (tagOf variants ctor) ++ ") (Fuzz.sequence [ " ++ String.join ", " (List.map (fuzzTy ctx) tys) ++ " ])"
+                                    "Fuzz.map (Wire."
+                                        ++ customEncoder variants
+                                        ++ " "
+                                        ++ String.fromInt (tagOf variants ctor)
+                                        ++ ") (Fuzz.sequence [ "
+                                        ++ String.join ", " (List.map (fuzzTy ctx) tys)
+                                        ++ " ])"
 
                             -- A variant that holds a Never (such as one whose type
                             -- argument is Never) has no values, so it is left out.
@@ -2159,7 +2432,9 @@ fuzzDef ctx modules def =
 
                             oneOf list =
                                 if anyNeeds then
-                                    "Fuzz.oneOf (List.filterMap identity [ " ++ String.join ", " (List.map variant list) ++ " ])"
+                                    "Fuzz.oneOf (List.filterMap identity [ "
+                                        ++ String.join ", " (List.map variant list)
+                                        ++ " ])"
 
                                 else
                                     "Fuzz.oneOf [ " ++ String.join ", " (List.map variant list) ++ " ]"
@@ -2179,7 +2454,13 @@ fuzzDef ctx modules def =
                 Alias ty ->
                     fuzzTy ctx ty
     in
-    signature ++ "\n" ++ fuzzName key ++ " depth" ++ String.concat (List.map (\g -> " fz_p_" ++ g) params) ++ " =\n    " ++ body
+    signature
+        ++ "\n"
+        ++ fuzzName key
+        ++ " depth"
+        ++ String.concat (List.map (\g -> " fz_p_" ++ g) params)
+        ++ " =\n    "
+        ++ body
 
 
 {-| The program's types `ty` holds other than inside something that can be empty.
@@ -2209,7 +2490,16 @@ directRefs ty =
 
 emptyable : List Key
 emptyable =
-    [ ( "List", "List" ), ( "Array", "Array" ), ( "Set", "Set" ), ( "Dict", "Dict" ), ( "SeqSet", "SeqSet" ), ( "SeqDict", "SeqDict" ), ( "Kv", "Kv" ), ( "Interned", "Interner" ), ( "Maybe", "Maybe" ) ]
+    [ ( "List", "List" )
+    , ( "Array", "Array" )
+    , ( "Set", "Set" )
+    , ( "Dict", "Dict" )
+    , ( "SeqSet", "SeqSet" )
+    , ( "SeqDict", "SeqDict" )
+    , ( "Kv", "Kv" )
+    , ( "Interned", "Interner" )
+    , ( "Maybe", "Maybe" )
+    ]
 
 
 reachableFrom : Dict Key (Set Key) -> Key -> Set Key
@@ -2298,7 +2588,13 @@ fuzzTy ctx ty =
                     fuzzer
 
                 needs ->
-                    "(Maybe.withDefault (Fuzz.constant " ++ empty ++ ") (when [ " ++ String.join ", " needs ++ " ] " ++ fuzzer ++ "))"
+                    "(Maybe.withDefault (Fuzz.constant "
+                        ++ empty
+                        ++ ") (when [ "
+                        ++ String.join ", " needs
+                        ++ " ] "
+                        ++ fuzzer
+                        ++ "))"
 
         emptyList =
             "(Wire.encodeList identity [])"
@@ -2314,10 +2610,14 @@ fuzzTy ctx ty =
             "(Fuzz.constant (Wire.encodeUnit ()))"
 
         TTuple items ->
-            "(Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ String.join ", " (List.map (fuzzTy ctx) items) ++ " ]))"
+            "(Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ "
+                ++ String.join ", " (List.map (fuzzTy ctx) items)
+                ++ " ]))"
 
         TRecord fields ->
-            "(Fuzz.map Wire.encodeRecord (Fuzz.sequence [ " ++ String.join ", " (List.map (Tuple.second >> fuzzTy ctx) (byName fields)) ++ " ]))"
+            "(Fuzz.map Wire.encodeRecord (Fuzz.sequence [ "
+                ++ String.join ", " (List.map (Tuple.second >> fuzzTy ctx) (byName fields))
+                ++ " ]))"
 
         TNamed ( "LargeData", "LargeData" ) [ item ] ->
             "(Fuzz.map largeData " ++ fuzzTy ctx item ++ ")"
@@ -2349,7 +2649,9 @@ fuzzTy ctx ty =
                     "(Fuzz.map (Date.fromRataDie >> " ++ enc "Wire.encodeDate" ++ ") (Fuzz.intRange 1 800000))"
 
                 ( ( "Time", "Posix" ), _ ) ->
-                    "(Fuzz.map (Time.millisToPosix >> " ++ enc "Wire.encodePosix" ++ ") (Fuzz.intRange 0 4000000000000))"
+                    "(Fuzz.map (Time.millisToPosix >> "
+                        ++ enc "Wire.encodePosix"
+                        ++ ") (Fuzz.intRange 0 4000000000000))"
 
                 ( ( "Json.Encode", "Value" ), _ ) ->
                     "(Fuzz.map Wire.encodeJson (Fuzz.oneOfValues [ Json.Encode.null, Json.Encode.int 3, Json.Encode.string \"x\" ]))"
@@ -2379,13 +2681,37 @@ fuzzTy ctx ty =
                     orEmpty [ item ] emptyList ("(items depth 1 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "Dict", "Dict" ), [ k, v ] ) ->
-                    orEmpty [ k, v ] emptyList ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))")
+                    orEmpty
+                        [ k, v ]
+                        emptyList
+                        ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ "
+                            ++ fuzzTy ctx k
+                            ++ ", "
+                            ++ fuzzTy ctx v
+                            ++ " ])))"
+                        )
 
                 ( ( "SeqDict", "SeqDict" ), [ k, v ] ) ->
-                    orEmpty [ k, v ] emptyList ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))")
+                    orEmpty
+                        [ k, v ]
+                        emptyList
+                        ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ "
+                            ++ fuzzTy ctx k
+                            ++ ", "
+                            ++ fuzzTy ctx v
+                            ++ " ])))"
+                        )
 
                 ( ( "Kv", "Kv" ), [ k, v ] ) ->
-                    orEmpty [ k, v ] emptyList ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))")
+                    orEmpty
+                        [ k, v ]
+                        emptyList
+                        ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ "
+                            ++ fuzzTy ctx k
+                            ++ ", "
+                            ++ fuzzTy ctx v
+                            ++ " ])))"
+                        )
 
                 ( ( "Maybe", "Maybe" ), [ item ] ) ->
                     orEmpty [ item ] "(Wire.encodeMaybe identity Nothing)" ("(maybe depth " ++ fuzzTy ctx item ++ ")")
@@ -2395,7 +2721,11 @@ fuzzTy ctx ty =
 
                 ( _, dataTys ) ->
                     if Dict.member key ctx.defs then
-                        "(Fuzz.lazy (\\() -> " ++ fuzzName key ++ " (depth + 1)" ++ String.concat (List.map (\t -> " " ++ fuzzArg ctx t) dataTys) ++ "))"
+                        "(Fuzz.lazy (\\() -> "
+                            ++ fuzzName key
+                            ++ " (depth + 1)"
+                            ++ String.concat (List.map (\t -> " " ++ fuzzArg ctx t) dataTys)
+                            ++ "))"
 
                     else
                         "(Fuzz.invalid " ++ stringLiteral ("no fuzzer for " ++ keyName key) ++ ")"
@@ -2473,7 +2803,10 @@ isLazyKey : Module -> String -> Bool
 isLazyKey m name =
     -- The first contains is a quick check on the source as it is: the second, on its
     -- words joined back up, is very slow in eco on a long module.
-    name == "LazyKey" && String.contains "Restored" m.source && String.contains "type LazyKey = Restored" (String.join " " (String.words m.source))
+    name
+        == "LazyKey"
+        && String.contains "Restored" m.source
+        && String.contains "type LazyKey = Restored" (String.join " " (String.words m.source))
 
 
 {-| Types that are never saved, and what they come back as: `Ui.lazy`'s keys (see
@@ -2699,7 +3032,24 @@ mentionsLargeData ty =
 
 unsavedBody : String -> Body
 unsavedBody name =
-    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" || name == "MsgHistory" || name == "Stepper" || name == "Declarations" || name == "VideoStreams" || name == "Text" then
+    if
+        name
+            == "LazyCache"
+            || name
+            == "ImageCache"
+            || name
+            == "TypeCheckCache"
+            || name
+            == "MsgHistory"
+            || name
+            == "Stepper"
+            || name
+            == "Declarations"
+            || name
+            == "VideoStreams"
+            || name
+            == "Text"
+    then
         Custom [ ( "Empty", [] ) ]
 
     else
@@ -2714,7 +3064,14 @@ parseFile : SourceFile -> Result String ( SourceFile, File )
 parseFile sourceFile =
     case Syntax.parse sourceFile.source of
         Err at ->
-            Err (sourceFile.path ++ ": couldn't parse it (line " ++ String.fromInt at.row ++ ", column " ++ String.fromInt at.column ++ ")")
+            Err
+                (sourceFile.path
+                    ++ ": couldn't parse it (line "
+                    ++ String.fromInt at.row
+                    ++ ", column "
+                    ++ String.fromInt at.column
+                    ++ ")"
+                )
 
         Ok file ->
             Ok ( sourceFile, file )
@@ -2809,7 +3166,9 @@ toModule exposures ( { path, source }, file ) =
                                             (List.map
                                                 (\c ->
                                                     ( Syntax.value (Syntax.value c).name
-                                                    , List.map (Syntax.value >> canonical withNames) (Syntax.value c).arguments
+                                                    , List.map
+                                                        (Syntax.value >> canonical withNames)
+                                                        (Syntax.value c).arguments
                                                     )
                                                 )
                                                 t.constructors
@@ -2846,7 +3205,15 @@ canonical m annotation =
             TTuple (List.map (Syntax.value >> canonical m) items)
 
         Record fields ->
-            TRecord (List.map (\f -> ( Syntax.value (Tuple.first (Syntax.value f)), canonical m (Syntax.value (Tuple.second (Syntax.value f))) )) fields)
+            TRecord
+                (List.map
+                    (\f ->
+                        ( Syntax.value (Tuple.first (Syntax.value f))
+                        , canonical m (Syntax.value (Tuple.second (Syntax.value f)))
+                        )
+                    )
+                    fields
+                )
 
         GenericRecord _ _ ->
             TExtensibleRecord
@@ -2891,7 +3258,14 @@ resolve m qualifier name =
             firstJust
                 [ \() ->
                     imports
-                        |> List.filter (\i -> exposesType m.exposures name (String.join "." (Syntax.value i.moduleName)) (Maybe.map Syntax.value i.exposingList))
+                        |> List.filter
+                            (\i ->
+                                exposesType
+                                    m.exposures
+                                    name
+                                    (String.join "." (Syntax.value i.moduleName))
+                                    (Maybe.map Syntax.value i.exposingList)
+                            )
                         |> List.head
                         |> Maybe.map (\i -> String.join "." (Syntax.value i.moduleName))
                 , \() ->
@@ -3044,7 +3418,10 @@ dataArgs : Dict Key (List Bool) -> Key -> List Ty -> List Ty
 dataArgs used key args =
     case Dict.get key builtins of
         Just b ->
-            args |> List.indexedMap Tuple.pair |> List.filter (\( i, _ ) -> List.member i b.dataArgs) |> List.map Tuple.second
+            args
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( i, _ ) -> List.member i b.dataArgs)
+                |> List.map Tuple.second
 
         Nothing ->
             case Dict.get key used of
@@ -3104,7 +3481,15 @@ unknownTypeError defs written =
                         ++ name
                         ++ (case candidates of
                                 [ only ] ->
-                                    ": write " ++ only ++ "." ++ name ++ ", or import " ++ only ++ " exposing (" ++ name ++ ")"
+                                    ": write "
+                                        ++ only
+                                        ++ "."
+                                        ++ name
+                                        ++ ", or import "
+                                        ++ only
+                                        ++ " exposing ("
+                                        ++ name
+                                        ++ ")"
 
                                 _ ->
                                     ""
@@ -3112,7 +3497,13 @@ unknownTypeError defs written =
            )
 
 
-reach : Dict Key Def -> Dict Key (List Bool) -> List ( Key, String ) -> Set Key -> List String -> ( Set Key, List String )
+reach :
+    Dict Key Def
+    -> Dict Key (List Bool)
+    -> List ( Key, String )
+    -> Set Key
+    -> List String
+    -> ( Set Key, List String )
 reach defs used queue seen errors =
     case queue of
         [] ->
@@ -3133,7 +3524,21 @@ reach defs used queue seen errors =
                                 case def.body of
                                     Custom variants ->
                                         variants
-                                            |> List.concatMap (\( name, args ) -> List.indexedMap (\i t -> ( path ++ " (" ++ name ++ ", argument " ++ String.fromInt (i + 1) ++ ")", t )) args)
+                                            |> List.concatMap
+                                                (\( name, args ) ->
+                                                    List.indexedMap
+                                                        (\i t ->
+                                                            ( path
+                                                                ++ " ("
+                                                                ++ name
+                                                                ++ ", argument "
+                                                                ++ String.fromInt (i + 1)
+                                                                ++ ")"
+                                                            , t
+                                                            )
+                                                        )
+                                                        args
+                                                )
                                             |> List.foldl (\( p, t ) acc -> walk defs used p t acc) ( [], [] )
 
                                     Alias ty ->
@@ -3145,7 +3550,13 @@ reach defs used queue seen errors =
 {-| The named types a type needs codecs for, each with how it was reached (for
 errors), and what can't be saved.
 -}
-walk : Dict Key Def -> Dict Key (List Bool) -> String -> Ty -> ( List ( Key, String ), List String ) -> ( List ( Key, String ), List String )
+walk :
+    Dict Key Def
+    -> Dict Key (List Bool)
+    -> String
+    -> Ty
+    -> ( List ( Key, String ), List String )
+    -> ( List ( Key, String ), List String )
 walk defs used path ty ( found, errors ) =
     case ty of
         TVar _ ->
@@ -3377,10 +3788,22 @@ writeStubs ctx m stubs =
         function stub =
             case stub.kind of
                 Encode ->
-                    stub.name ++ " : " ++ renderSig stub ++ "\n" ++ stub.name ++ " =\n    " ++ unwrap (encFn ctx m 1 stub.ty)
+                    stub.name
+                        ++ " : "
+                        ++ renderSig stub
+                        ++ "\n"
+                        ++ stub.name
+                        ++ " =\n    "
+                        ++ unwrap (encFn ctx m 1 stub.ty)
 
                 Decode ->
-                    stub.name ++ " : " ++ renderSig stub ++ "\n" ++ stub.name ++ " =\n    " ++ unwrap (decFn ctx m self 1 stub.ty)
+                    stub.name
+                        ++ " : "
+                        ++ renderSig stub
+                        ++ "\n"
+                        ++ stub.name
+                        ++ " =\n    "
+                        ++ unwrap (decFn ctx m self 1 stub.ty)
 
                 Unknown ->
                     ""
@@ -3422,7 +3845,9 @@ signatureText m decl =
                             Syntax.range (Syntax.value sig).typeAnnotation
 
                         lines =
-                            String.lines m.source |> List.drop (range.start.row - 1) |> List.take (range.end.row - range.start.row + 1)
+                            String.lines m.source
+                                |> List.drop (range.start.row - 1)
+                                |> List.take (range.end.row - range.start.row + 1)
                     in
                     case lines of
                         [ one ] ->
@@ -3608,7 +4033,11 @@ addToModule splits m defs =
                    )
                 |> (if
                         String.contains (piecesModule ++ ".") joined
-                            && not (List.any (\i -> Syntax.value (Syntax.value i).moduleName == [ piecesModule ]) m.file.imports)
+                            && not
+                                (List.any
+                                    (\i -> Syntax.value (Syntax.value i).moduleName == [ piecesModule ])
+                                    m.file.imports
+                                )
                     then
                         addImportAfter m ("import " ++ piecesModule)
 
@@ -3682,7 +4111,10 @@ addImportAfter m line lines =
                             (Syntax.range m.file.moduleDefinition).end.row
 
                         firstDecl =
-                            m.file.declarations |> List.map (Syntax.range >> .start >> .row) |> List.minimum |> Maybe.withDefault 1000000000
+                            m.file.declarations
+                                |> List.map (Syntax.range >> .start >> .row)
+                                |> List.minimum
+                                |> Maybe.withDefault 1000000000
                     in
                     m.file.comments
                         |> List.filter
@@ -3762,13 +4194,24 @@ encoder ctx m def =
                                         "        "
                                             ++ String.join " " (ctor :: vars)
                                             ++ " ->\n            "
-                                            ++ layoutList 12 ("Wire." ++ customEncoder variants ++ " " ++ String.fromInt (tagOf variants ctor)) (List.map2 (encApply ctx m 1) tys vars)
+                                            ++ layoutList
+                                                12
+                                                ("Wire."
+                                                    ++ customEncoder variants
+                                                    ++ " "
+                                                    ++ String.fromInt (tagOf variants ctor)
+                                                )
+                                                (List.map2 (encApply ctx m 1) tys vars)
                                     )
                                     variants
                                 )
 
                 Alias (TRecord fields) ->
-                    "    " ++ layoutList 4 "Wire.encodeRecord" (List.map (\( f, t ) -> encApply ctx m 1 t ("w3_v." ++ f)) (byName fields))
+                    "    "
+                        ++ layoutList
+                            4
+                            "Wire.encodeRecord"
+                            (List.map (\( f, t ) -> encApply ctx m 1 t ("w3_v." ++ f)) (byName fields))
 
                 Alias ty ->
                     "    " ++ encApply ctx m 1 ty "w3_v"
@@ -3884,7 +4327,10 @@ piecesOf defs =
                         Set.empty
 
                     else
-                        List.foldl (\ty acc -> Set.union (mentionedOutsideLargeData ty) acc) Set.empty (bodyTypes def.body)
+                        List.foldl
+                            (\ty acc -> Set.union (mentionedOutsideLargeData ty) acc)
+                            Set.empty
+                            (bodyTypes def.body)
                 )
                 defs
 
@@ -3892,7 +4338,10 @@ piecesOf defs =
         mentionedBy =
             Dict.foldl
                 (\key keys acc ->
-                    Set.foldl (\k -> Dict.update k (\by -> Just (Set.insert key (Maybe.withDefault Set.empty by)))) acc keys
+                    Set.foldl
+                        (\k -> Dict.update k (\by -> Just (Set.insert key (Maybe.withDefault Set.empty by))))
+                        acc
+                        keys
                 )
                 Dict.empty
                 mentions
@@ -4148,13 +4597,26 @@ splitVariant ctx m variants ( ctor, tys ) =
                                     List.map (\( ( i, _ ), ty ) -> encApply ctx m 1 ty (var i)) small
                             in
                             if index == 0 then
-                                "Pieces.fixed (Wire." ++ customEncoder variants ++ " " ++ String.fromInt (tagOf variants ctor) ++ " [ " ++ String.join ", " encoded ++ " ])"
+                                "Pieces.fixed (Wire."
+                                    ++ customEncoder variants
+                                    ++ " "
+                                    ++ String.fromInt (tagOf variants ctor)
+                                    ++ " [ "
+                                    ++ String.join ", " encoded
+                                    ++ " ])"
 
                             else
                                 "Pieces.fixed (Wire.encodeRecord [ " ++ String.join ", " encoded ++ " ])"
 
                         BigPart ( ( i, _ ), ty ) ->
-                            "Pieces.argument w3_old " ++ String.fromInt index ++ " " ++ getter i ++ " (" ++ splitterFor ctx m 16 ty ++ ") " ++ var i
+                            "Pieces.argument w3_old "
+                                ++ String.fromInt index
+                                ++ " "
+                                ++ getter i
+                                ++ " ("
+                                ++ splitterFor ctx m 16 ty
+                                ++ ") "
+                                ++ var i
                 )
                 (case parts of
                     (SmallParts _) :: _ ->
@@ -4203,11 +4665,22 @@ splitRecord ctx m indent old value fields =
                     case part of
                         SmallParts small ->
                             "Pieces.fixed (Wire.encodeRecord [ "
-                                ++ String.join ", " (List.map (\( ( f, _ ), ty ) -> encApply ctx m 1 ty (value ++ "." ++ f)) small)
+                                ++ String.join
+                                    ", "
+                                    (List.map (\( ( f, _ ), ty ) -> encApply ctx m 1 ty (value ++ "." ++ f)) small)
                                 ++ " ])"
 
                         BigPart ( ( f, _ ), ty ) ->
-                            "Pieces.field " ++ old ++ " " ++ String.fromInt index ++ " ." ++ f ++ " (" ++ splitterFor ctx m (indent + 4) ty ++ ") " ++ value
+                            "Pieces.field "
+                                ++ old
+                                ++ " "
+                                ++ String.fromInt index
+                                ++ " ."
+                                ++ f
+                                ++ " ("
+                                ++ splitterFor ctx m (indent + 4) ty
+                                ++ ") "
+                                ++ value
                 )
         )
 
@@ -4292,7 +4765,12 @@ splitterFor ctx m indent ty =
 
                     ( _, [] ) ->
                         if Dict.member key ctx.defs && not (isUnsaved key || isInOnePiece key) then
-                            "Pieces.splitter " ++ unchanged ++ " " ++ encoderArgument (encFn ctx m 1 ty) ++ " " ++ qualify m (Tuple.first key) (splitterName (Tuple.second key))
+                            "Pieces.splitter "
+                                ++ unchanged
+                                ++ " "
+                                ++ encoderArgument (encFn ctx m 1 ty)
+                                ++ " "
+                                ++ qualify m (Tuple.first key) (splitterName (Tuple.second key))
 
                         else
                             leaf
@@ -4376,7 +4854,10 @@ encFn ctx m depth ty =
             "Wire.encodeUnit"
 
         TTuple items ->
-            "(Wire.encodeTuple" ++ String.fromInt (List.length items) ++ String.concat (List.map (\t -> " " ++ encFn ctx m depth t) items) ++ ")"
+            "(Wire.encodeTuple"
+                ++ String.fromInt (List.length items)
+                ++ String.concat (List.map (\t -> " " ++ encFn ctx m depth t) items)
+                ++ ")"
 
         TRecord fields ->
             let
@@ -4407,7 +4888,9 @@ encFn ctx m depth ty =
                             ( builtinCodec ctx b.encode, dataArgs ctx.used key args )
 
                         Nothing ->
-                            ( qualify m (Tuple.first key) (codecPrefix ctx ++ "encode_" ++ Tuple.second key), dataArgs ctx.used key args )
+                            ( qualify m (Tuple.first key) (codecPrefix ctx ++ "encode_" ++ Tuple.second key)
+                            , dataArgs ctx.used key args
+                            )
             in
             if List.isEmpty argCodecs then
                 fn
@@ -4425,7 +4908,9 @@ encRecord ctx m depth fields v =
         "Wire.encodeRecord []"
 
     else
-        "Wire.encodeRecord [ " ++ String.join ", " (List.map (\( f, t ) -> encApply ctx m depth t (v ++ "." ++ f)) (byName fields)) ++ " ]"
+        "Wire.encodeRecord [ "
+            ++ String.join ", " (List.map (\( f, t ) -> encApply ctx m depth t (v ++ "." ++ f)) (byName fields))
+            ++ " ]"
 
 
 encApply : Ctx -> Module -> Int -> Ty -> String -> String
@@ -4646,7 +5131,10 @@ decFn ctx m self depth ty =
             "Wire.decodeUnit"
 
         TTuple items ->
-            "(Wire.decodeTuple" ++ String.fromInt (List.length items) ++ String.concat (List.map (\t -> " " ++ decFn ctx m self depth t) items) ++ ")"
+            "(Wire.decodeTuple"
+                ++ String.fromInt (List.length items)
+                ++ String.concat (List.map (\t -> " " ++ decFn ctx m self depth t) items)
+                ++ ")"
 
         TRecord fields ->
             "(" ++ String.join " " (decRecord ctx m self depth fields) ++ ")"
@@ -4693,7 +5181,9 @@ decFn ctx m self depth ty =
                             ( builtinCodec ctx b.decode, dataArgs ctx.used key args )
 
                         Nothing ->
-                            ( qualify m (Tuple.first key) (codecPrefix ctx ++ "decode_" ++ Tuple.second key), dataArgs ctx.used key args )
+                            ( qualify m (Tuple.first key) (codecPrefix ctx ++ "decode_" ++ Tuple.second key)
+                            , dataArgs ctx.used key args
+                            )
 
                 call =
                     if List.isEmpty argCodecs then
@@ -4767,7 +5257,12 @@ fields and variants in order: `rootShape` keeps them in the source's order, and 
 text mustn't change (snapshots keep a hash of it); `rootStructure` sorts them, as
 Wire3 saves them (`byName`).
 -}
-shapeWith : Dict Key (List Bool) -> (Key -> String) -> (List ( String, String ) -> List ( String, String )) -> Def -> String
+shapeWith :
+    Dict Key (List Bool)
+    -> (Key -> String)
+    -> (List ( String, String ) -> List ( String, String ))
+    -> Def
+    -> String
 shapeWith used name order def =
     let
         vars =
@@ -4785,7 +5280,13 @@ shapeWith used name order def =
                     "(" ++ String.join "," (List.map tyShape items) ++ ")"
 
                 TRecord fields ->
-                    "{" ++ String.join "," (order (List.map (\( f, t ) -> ( f, f ++ ":" ++ tyShape t )) fields) |> List.map Tuple.second) ++ "}"
+                    "{"
+                        ++ String.join
+                            ","
+                            (order (List.map (\( f, t ) -> ( f, f ++ ":" ++ tyShape t )) fields)
+                                |> List.map Tuple.second
+                            )
+                        ++ "}"
 
                 TNamed key args ->
                     name key
@@ -4805,7 +5306,11 @@ shapeWith used name order def =
             tyShape ty
 
         Custom variants ->
-            String.join "|" (order (List.map (\( c, tys ) -> ( c, String.join " " (c :: List.map tyShape tys) )) variants) |> List.map Tuple.second)
+            String.join
+                "|"
+                (order (List.map (\( c, tys ) -> ( c, String.join " " (c :: List.map tyShape tys) )) variants)
+                    |> List.map Tuple.second
+                )
 
 
 {-| What the root type's data is made of, with no type names in it: the types it is
@@ -4835,7 +5340,11 @@ rootStructure defs used key =
     "structure;"
         ++ String.join ";"
             (List.indexedMap
-                (\i k -> String.fromInt i ++ "=" ++ (Dict.get k defs |> Maybe.map (shapeWith used name byName) |> Maybe.withDefault "?"))
+                (\i k ->
+                    String.fromInt i
+                        ++ "="
+                        ++ (Dict.get k defs |> Maybe.map (shapeWith used name byName) |> Maybe.withDefault "?")
+                )
                 order
             )
 
@@ -4859,7 +5368,12 @@ structureOrder defs used queue seen found =
                         structureOrder defs used rest seen found
 
                     Just def ->
-                        structureOrder defs used (rest ++ structureRefs defs used def.body) (Set.insert key seen) (key :: found)
+                        structureOrder
+                            defs
+                            used
+                            (rest ++ structureRefs defs used def.body)
+                            (Set.insert key seen)
+                            (key :: found)
 
 
 structureRefs : Dict Key Def -> Dict Key (List Bool) -> Body -> List Key
@@ -4914,7 +5428,9 @@ messageTypes files roots =
 
                     defs : Dict Key Def
                     defs =
-                        written |> Dict.filter (\_ def -> not (isAlias def)) |> Dict.map (\_ def -> { def | body = bodyWithoutAliases written def.body })
+                        written
+                            |> Dict.filter (\_ def -> not (isAlias def))
+                            |> Dict.map (\_ def -> { def | body = bodyWithoutAliases written def.body })
 
                     used : Dict Key (List Bool)
                     used =
@@ -4926,7 +5442,8 @@ messageTypes files roots =
 
                     missing : List String
                     missing =
-                        List.filter (\key -> not (Dict.member key defs)) keys |> List.map (\key -> "there is no type " ++ keyName key ++ " in the source files")
+                        List.filter (\key -> not (Dict.member key defs)) keys
+                            |> List.map (\key -> "there is no type " ++ keyName key ++ " in the source files")
 
                     ( _, errors ) =
                         reach defs used (List.map (\key -> ( key, keyName key )) keys) Set.empty []
@@ -4943,7 +5460,19 @@ messageTypes files roots =
                     [] ->
                         order
                             |> List.filterMap
-                                (\key -> Dict.get key defs |> Maybe.map (\def -> keyName key ++ " = " ++ shapeWith used (\k -> Dict.get k index |> Maybe.withDefault (keyName k)) byName def))
+                                (\key ->
+                                    Dict.get key defs
+                                        |> Maybe.map
+                                            (\def ->
+                                                keyName key
+                                                    ++ " = "
+                                                    ++ shapeWith
+                                                        used
+                                                        (\k -> Dict.get k index |> Maybe.withDefault (keyName k))
+                                                        byName
+                                                        def
+                                            )
+                                )
                             |> Ok
 
                     problems ->
@@ -5041,7 +5570,9 @@ messageTypesProblem { ours, server } =
 
         differing : Maybe ( ( String, String ), ( String, String ) )
         differing =
-            List.map2 Tuple.pair ourTypes serverTypes |> List.filter (\( a, b ) -> Tuple.second a /= Tuple.second b) |> List.head
+            List.map2 Tuple.pair ourTypes serverTypes
+                |> List.filter (\( a, b ) -> Tuple.second a /= Tuple.second b)
+                |> List.head
     in
     case differing of
         Just ( ( ourName, our ), ( serverName, theirs ) ) ->
@@ -5147,7 +5678,10 @@ entryModule options configKey modelKey msgKey shapes =
                 ++ List.map migrationModule (List.filter (\k -> k > first) versions)
                 ++ (case shapes.local of
                         Just _ ->
-                            [ Tuple.first (localKey modelKey), Tuple.first (localNewKey modelKey), localMigrationModule ]
+                            [ Tuple.first (localKey modelKey)
+                            , Tuple.first (localNewKey modelKey)
+                            , localMigrationModule
+                            ]
 
                         Nothing ->
                             []
@@ -5168,8 +5702,18 @@ entryModule options configKey modelKey msgKey shapes =
 
             else
                 [ "        " ++ String.fromInt (k - 1) ++ " ->"
-                , "            Wire.fromBytes " ++ frozenModule (k - 1) ++ ".w3_decode_" ++ Tuple.second modelKey ++ " bytes"
-                , "                |> Maybe.map (\\old -> Wire.toBytes (" ++ frozenModule k ++ ".w3_encode_" ++ Tuple.second modelKey ++ " (" ++ migrationModule k ++ ".model old)))"
+                , "            Wire.fromBytes "
+                    ++ frozenModule (k - 1)
+                    ++ ".w3_decode_"
+                    ++ Tuple.second modelKey
+                    ++ " bytes"
+                , "                |> Maybe.map (\\old -> Wire.toBytes ("
+                    ++ frozenModule k
+                    ++ ".w3_encode_"
+                    ++ Tuple.second modelKey
+                    ++ " ("
+                    ++ migrationModule k
+                    ++ ".model old)))"
                 , ""
                 ]
 
@@ -5187,8 +5731,12 @@ entryModule options configKey modelKey msgKey shapes =
          ]
             ++ (if shapes.draft then
                     [ ""
-                    , "elmos-draft-build: the Model's types have changed since version " ++ String.fromInt (latest - 1) ++ ", and there's no"
-                    , "migration yet, so they are called version " ++ String.fromInt latest ++ " here. Only for trying things out:"
+                    , "elmos-draft-build: the Model's types have changed since version "
+                        ++ String.fromInt (latest - 1)
+                        ++ ", and there's no"
+                    , "migration yet, so they are called version "
+                        ++ String.fromInt latest
+                        ++ " here. Only for trying things out:"
                     , "`make run` gives it a copy of the data disk, and CI, `make check`, `make release` and"
                     , "`make usb` refuse to build it."
                     ]
@@ -5202,7 +5750,13 @@ entryModule options configKey modelKey msgKey shapes =
             ++ imports
             ++ [ ""
                , ""
-               , "main : Program () (Persist.Process " ++ modelType ++ " " ++ msgType ++ ") (Persist.Msg " ++ msgType ++ ")"
+               , "main : Program () (Persist.Process "
+                    ++ modelType
+                    ++ " "
+                    ++ msgType
+                    ++ ") (Persist.Msg "
+                    ++ msgType
+                    ++ ")"
                , "main ="
                , "    Persist.program " ++ keyName configKey ++ " codecs"
                , ""
@@ -5225,7 +5779,9 @@ entryModule options configKey modelKey msgKey shapes =
                , "    }"
                , ""
                , ""
-               , "{-| The shape of the Model of each version (" ++ String.join ", " (List.map frozenModel versions) ++ ")."
+               , "{-| The shape of the Model of each version ("
+                    ++ String.join ", " (List.map frozenModel versions)
+                    ++ ")."
                , "-}"
                , "versionShape : Int -> Maybe String"
                , "versionShape version ="
@@ -5255,8 +5811,18 @@ entryModule options configKey modelKey msgKey shapes =
                         , "-}"
                         , "migrateLocal : Bytes.Bytes -> Maybe Bytes.Bytes"
                         , "migrateLocal bytes ="
-                        , "    Wire.fromBytes " ++ Tuple.first (localKey modelKey) ++ ".w3_decode_" ++ Tuple.second modelKey ++ " bytes"
-                        , "        |> Maybe.map (\\old -> Wire.toBytes (" ++ Tuple.first (localNewKey modelKey) ++ ".w3_encode_" ++ Tuple.second modelKey ++ " (" ++ localMigrationModule ++ ".model old)))"
+                        , "    Wire.fromBytes "
+                            ++ Tuple.first (localKey modelKey)
+                            ++ ".w3_decode_"
+                            ++ Tuple.second modelKey
+                            ++ " bytes"
+                        , "        |> Maybe.map (\\old -> Wire.toBytes ("
+                            ++ Tuple.first (localNewKey modelKey)
+                            ++ ".w3_encode_"
+                            ++ Tuple.second modelKey
+                            ++ " ("
+                            ++ localMigrationModule
+                            ++ ".model old)))"
                         , ""
                         ]
 
@@ -5364,7 +5930,10 @@ unfreezeAny : String -> String
 unfreezeAny moduleName =
     case String.split "." moduleName of
         "Evergreen" :: v :: rest ->
-            if (String.startsWith "V" v && String.toInt (String.dropLeft 1 v) /= Nothing) || ((v == "Local" || v == "LocalNew") && rest /= []) then
+            if
+                (String.startsWith "V" v && String.toInt (String.dropLeft 1 v) /= Nothing)
+                    || ((v == "Local" || v == "LocalNew") && rest /= [])
+            then
                 String.join "." rest
 
             else
@@ -5382,7 +5951,14 @@ isFrozen moduleName =
 {-| Err when the build must stop; otherwise the warnings to show (a draft build's).
 The types having changed since the newest version stops it unless `options.draft`.
 -}
-versionCheck : Options -> Dict String Module -> Dict Key Def -> Dict Key (List Bool) -> Key -> List Int -> Result (List String) (List String)
+versionCheck :
+    Options
+    -> Dict String Module
+    -> Dict Key Def
+    -> Dict Key (List Bool)
+    -> Key
+    -> List Int
+    -> Result (List String) (List String)
 versionCheck options modules defs used modelKey versions =
     case ( versionErrors modules versions, List.maximum versions ) of
         ( [], Just latest ) ->
@@ -5424,12 +6000,28 @@ versionErrors modules versions =
                         []
 
                     else
-                        [ "elm/src/Evergreen has versions " ++ String.join ", " (List.map String.fromInt versions) ++ ", but they must be " ++ String.fromInt first ++ " to " ++ String.fromInt latest ++ " with none missing." ]
+                        [ "elm/src/Evergreen has versions "
+                            ++ String.join ", " (List.map String.fromInt versions)
+                            ++ ", but they must be "
+                            ++ String.fromInt first
+                            ++ " to "
+                            ++ String.fromInt latest
+                            ++ " with none missing."
+                        ]
 
                 missingMigrations =
                     List.range (first + 1) latest
                         |> List.filter (\k -> not (Dict.member (migrationModule k) modules))
-                        |> List.map (\k -> "there's no migration to version " ++ String.fromInt k ++ ": " ++ migrationModule k ++ " (elm/src/Evergreen/Migrate/V" ++ String.fromInt k ++ ".elm) is missing.")
+                        |> List.map
+                            (\k ->
+                                "there's no migration to version "
+                                    ++ String.fromInt k
+                                    ++ ": "
+                                    ++ migrationModule k
+                                    ++ " (elm/src/Evergreen/Migrate/V"
+                                    ++ String.fromInt k
+                                    ++ ".elm) is missing."
+                            )
             in
             gaps ++ missingMigrations
 
@@ -5517,7 +6109,15 @@ freeze options version files =
             withModules options Dict.empty files (freezeWith original.modules version) |> Tuple.second
 
 
-freezeWith : Dict String Module -> Maybe Int -> Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) (List SourceFile)
+freezeWith :
+    Dict String Module
+    -> Maybe Int
+    -> Options
+    -> Dict String Module
+    -> Key
+    -> Key
+    -> Key
+    -> Result (List String) (List SourceFile)
 freezeWith original givenVersion _ modules modelKey _ _ =
     let
         defs =
@@ -5565,7 +6165,13 @@ freezeWith original givenVersion _ modules modelKey _ _ =
             original
                 |> Dict.values
                 |> List.filter (\m -> not (isFrozen m.name))
-                |> List.concatMap (\m -> Dict.keys m.types |> List.filterMap (unsavedValue m) |> List.filter (not << startsUpper) |> List.map (Tuple.pair m.name))
+                |> List.concatMap
+                    (\m ->
+                        Dict.keys m.types
+                            |> List.filterMap (unsavedValue m)
+                            |> List.filter (not << startsUpper)
+                            |> List.map (Tuple.pair m.name)
+                    )
 
         writesMigration =
             List.member (version - 1) versions && not (Dict.member (migrationModule version) modules)
@@ -5574,7 +6180,11 @@ freezeWith original givenVersion _ modules modelKey _ _ =
             Freeze.freeze version
                 program
                 earlier
-                { modules = rootModules, names = modelKey :: unsavedRoots, always = [ Tuple.first modelKey ], startingValues = writesMigration || List.any (.source >> isUnfinished defs modelKey) rootModules }
+                { modules = rootModules
+                , names = modelKey :: unsavedRoots
+                , always = [ Tuple.first modelKey ]
+                , startingValues = writesMigration || List.any (.source >> isUnfinished defs modelKey) rootModules
+                }
 
         migration =
             if writesMigration then
@@ -5590,10 +6200,20 @@ freezeWith original givenVersion _ modules modelKey _ _ =
         Err (List.reverse reachErrors)
 
     else if version <= latest then
-        Err [ "version " ++ String.fromInt version ++ " can't be frozen: elm/src/Evergreen already has version " ++ String.fromInt latest ++ "." ]
+        Err
+            [ "version "
+                ++ String.fromInt version
+                ++ " can't be frozen: elm/src/Evergreen already has version "
+                ++ String.fromInt latest
+                ++ "."
+            ]
 
     else if latest > 0 && version == latest + 1 && List.isEmpty (changeErrors defs used modelKey latest) then
-        Err [ "the Model's types are the same as version " ++ String.fromInt latest ++ "'s, so there's nothing to freeze." ]
+        Err
+            [ "the Model's types are the same as version "
+                ++ String.fromInt latest
+                ++ "'s, so there's nothing to freeze."
+            ]
 
     else
         Ok (frozen.files ++ frozen.roots ++ migration)
@@ -5624,7 +6244,13 @@ freezeLocal options running program =
             original
                 |> Dict.values
                 |> List.filter (\m -> not (isFrozen m.name))
-                |> List.concatMap (\m -> Dict.keys m.types |> List.filterMap (unsavedValue m) |> List.filter (not << startsUpper) |> List.map (Tuple.pair m.name))
+                |> List.concatMap
+                    (\m ->
+                        Dict.keys m.types
+                            |> List.filterMap (unsavedValue m)
+                            |> List.filter (not << startsUpper)
+                            |> List.map (Tuple.pair m.name)
+                    )
 
         programSources original =
             original
@@ -5669,7 +6295,15 @@ freezeLocal options running program =
                             reach defs (usedParams defs) [ ( modelKey, keyName modelKey ) ] Set.empty []
                     in
                     if List.isEmpty reachErrors then
-                        Ok (Freeze.freezeLocal (programSources runningOriginal.modules) { modules = [], names = modelKey :: unsavedRootsOf runningOriginal.modules, always = [ Tuple.first modelKey ], startingValues = False })
+                        Ok
+                            (Freeze.freezeLocal
+                                (programSources runningOriginal.modules)
+                                { modules = []
+                                , names = modelKey :: unsavedRootsOf runningOriginal.modules
+                                , always = [ Tuple.first modelKey ]
+                                , startingValues = False
+                                }
+                            )
 
                     else
                         Err (List.reverse reachErrors)
@@ -5698,7 +6332,15 @@ freezeLocal options running program =
                                             , Freeze.freezeLocalNew
                                                 (programSources programOriginal.modules)
                                                 (List.map toFreezeSource (Dict.values localParsed.modules))
-                                                { modules = rootModules, names = modelKey :: unsavedRootsOf programOriginal.modules, always = [ Tuple.first modelKey ], startingValues = List.isEmpty existingMigration || List.any (.source >> isUnfinished (allDefs programModules) modelKey) rootModules }
+                                                { modules = rootModules
+                                                , names = modelKey :: unsavedRootsOf programOriginal.modules
+                                                , always = [ Tuple.first modelKey ]
+                                                , startingValues =
+                                                    List.isEmpty existingMigration
+                                                        || List.any
+                                                            (.source >> isUnfinished (allDefs programModules) modelKey)
+                                                            rootModules
+                                                }
                                             )
                                     )
                                     |> Tuple.second
@@ -5713,7 +6355,18 @@ freezeLocal options running program =
                                                             defs =
                                                                 allDefs modules
                                                         in
-                                                        Ok (local.files ++ new.files ++ [ localMigrationFile defs (usedParams defs) modelKey new.homes newApps (startsIn new.files) ])
+                                                        Ok
+                                                            (local.files
+                                                                ++ new.files
+                                                                ++ [ localMigrationFile
+                                                                        defs
+                                                                        (usedParams defs)
+                                                                        modelKey
+                                                                        new.homes
+                                                                        newApps
+                                                                        (startsIn new.files)
+                                                                   ]
+                                                            )
                                                     )
                                                     |> Tuple.second
 
@@ -5732,11 +6385,24 @@ localMigrationPath =
 those frozen as Evergreen.LocalNew (where each module is: `newHomes`). `newApps` and `starts`
 are `Mig`'s.
 -}
-localMigrationFile : Dict Key Def -> Dict Key (List Bool) -> Key -> Dict String String -> Set String -> Starts -> SourceFile
+localMigrationFile :
+    Dict Key Def
+    -> Dict Key (List Bool)
+    -> Key
+    -> Dict String String
+    -> Set String
+    -> Starts
+    -> SourceFile
 localMigrationFile defs used modelKey newHomes newApps starts =
     let
         renames =
-            renamesOf defs used (typesOf defs used (localKey modelKey)) (typesOf defs used modelKey) (localKey modelKey) modelKey
+            renamesOf
+                defs
+                used
+                (typesOf defs used (localKey modelKey))
+                (typesOf defs used modelKey)
+                (localKey modelKey)
+                modelKey
 
         mig =
             { defs = defs
@@ -5775,7 +6441,11 @@ localMigrationFile defs used modelKey newHomes newApps starts =
     { path = localMigrationPath
     , source =
         String.join "\n"
-            ([ "module " ++ localMigrationModule ++ " exposing (" ++ String.join ", " ("model" :: largeDataMigrations defs used modelKey body) ++ ")"
+            ([ "module "
+                ++ localMigrationModule
+                ++ " exposing ("
+                ++ String.join ", " ("model" :: largeDataMigrations defs used modelKey body)
+                ++ ")"
              , ""
              , "{-| How the running build's Model becomes this build's (" ++ changes ++ ")."
              , ""
@@ -6083,25 +6753,45 @@ migrationFile defs used modelKey old newHomes starts =
     { path = String.replace "." "/" name ++ ".elm"
     , source =
         String.join "\n"
-            ([ "module " ++ name ++ " exposing (" ++ String.join ", " ("model" :: largeDataMigrations defs used modelKey body) ++ ")"
+            ([ "module "
+                ++ name
+                ++ " exposing ("
+                ++ String.join ", " ("model" :: largeDataMigrations defs used modelKey body)
+                ++ ")"
              , ""
-             , "{-| How a Model saved by version " ++ String.fromInt old ++ " becomes one of version " ++ String.fromInt mig.new ++ " (" ++ changes ++ ")."
+             , "{-| How a Model saved by version "
+                ++ String.fromInt old
+                ++ " becomes one of version "
+                ++ String.fromInt mig.new
+                ++ " ("
+                ++ changes
+                ++ ")."
              , ""
              , "tools/wire (`make migration`) wrote this. Where it couldn't tell what to do, it"
              , "wrote `Unimplemented`, which doesn't compile: replace each one. Where there's a guess"
              , "after it, check that, and delete the word and its comment. The rest is"
              , "yours to change too; it's only ever written once. Starting values of the types that"
              , "changed or are new, such as an app's `init : Model`, are there to use, as"
-             , "`Evergreen.V" ++ String.fromInt mig.new ++ ".<Module>.init`; `make migration` drops the unused ones once this is filled in."
+             , "`Evergreen.V"
+                ++ String.fromInt mig.new
+                ++ ".<Module>.init`; `make migration` drops the unused ones once this is filled in."
              ]
                 ++ (if List.isEmpty shared then
                         []
 
                     else
                         [ ""
-                        , "Version " ++ String.fromInt mig.new ++ " shares the modules that didn't change with earlier versions, so"
-                        , "their types are the same types and are passed on as they are: " ++ String.join ", " shared ++ "."
-                        , "A function of version " ++ String.fromInt mig.new ++ " can still be called as `Evergreen.V" ++ String.fromInt mig.new ++ ".<Module>.<name>`:"
+                        , "Version "
+                            ++ String.fromInt mig.new
+                            ++ " shares the modules that didn't change with earlier versions, so"
+                        , "their types are the same types and are passed on as they are: "
+                            ++ String.join ", " shared
+                            ++ "."
+                        , "A function of version "
+                            ++ String.fromInt mig.new
+                            ++ " can still be called as `Evergreen.V"
+                            ++ String.fromInt mig.new
+                            ++ ".<Module>.<name>`:"
                         , "`make migration` then names the module it's in, or copies it if no earlier copy has it."
                         ]
                    )
@@ -6181,7 +6871,10 @@ The types are those the two frozen versions' Models are made of, so only their m
 parsed.
 
 -}
-migrationOf : { migration : String, model : String, types : List String } -> List SourceFile -> Result MigrationProblem { path : String, source : String, added : List String, moved : Maybe Moved }
+migrationOf :
+    { migration : String, model : String, types : List String }
+    -> List SourceFile
+    -> Result MigrationProblem { path : String, source : String, added : List String, moved : Maybe Moved }
 migrationOf { migration, model, types } files =
     let
         byPath =
@@ -6211,7 +6904,13 @@ migrationOf { migration, model, types } files =
             parseImported byPath [ Tuple.first oldModel, Tuple.first newModel ] Dict.empty
                 |> Result.andThen
                     (\parsed ->
-                        parseModulesWith parsed "" (List.map (\( filePath, ( source, _ ) ) -> { path = filePath, source = source }) (Dict.toList parsed))
+                        parseModulesWith
+                            parsed
+                            ""
+                            (List.map
+                                (\( filePath, ( source, _ ) ) -> { path = filePath, source = source })
+                                (Dict.toList parsed)
+                            )
                             |> Result.mapError (String.join "\n")
                     )
                 |> Result.mapError (\text -> { text = text, renames = [] })
@@ -6232,7 +6931,20 @@ migrationOf { migration, model, types } files =
                                 { oldModel = oldModel
                                 , newModel = newModel
                                 , newLabel = toFrozen.newLabel
-                                , starts = startsIn (List.filter (\f -> String.startsWith (String.dropRight (String.length ".elm") (modulePath (toFrozen.new "")) ++ "/") f.path) files)
+                                , starts =
+                                    startsIn
+                                        (List.filter
+                                            (\f ->
+                                                String.startsWith
+                                                    (String.dropRight
+                                                        (String.length ".elm")
+                                                        (modulePath (toFrozen.new ""))
+                                                        ++ "/"
+                                                    )
+                                                    f.path
+                                            )
+                                            files
+                                        )
                                 }
                                 frozen
                                 types
@@ -6240,7 +6952,12 @@ migrationOf { migration, model, types } files =
                     )
 
 
-addMigrationFunctions : { oldModel : Key, newModel : Key, newLabel : String, starts : Starts } -> Dict Key Def -> List String -> SourceFile -> Result MigrationProblem { path : String, source : String, added : List String, moved : Maybe Moved }
+addMigrationFunctions :
+    { oldModel : Key, newModel : Key, newLabel : String, starts : Starts }
+    -> Dict Key Def
+    -> List String
+    -> SourceFile
+    -> Result MigrationProblem { path : String, source : String, added : List String, moved : Maybe Moved }
 addMigrationFunctions { oldModel, newModel, newLabel, starts } frozen types file =
     let
         frozenUsed =
@@ -6259,7 +6976,12 @@ addMigrationFunctions { oldModel, newModel, newLabel, starts } frozen types file
                 |> List.filterMap
                     (\( ( moduleName, name ), key ) ->
                         Dict.get key frozen
-                            |> Maybe.map (\def -> ( ( moduleName, name ), { def | moduleName = moduleName, body = mapBody unfreezeTy def.body } ))
+                            |> Maybe.map
+                                (\def ->
+                                    ( ( moduleName, name )
+                                    , { def | moduleName = moduleName, body = mapBody unfreezeTy def.body }
+                                    )
+                                )
                     )
                 |> Dict.fromList
 
@@ -6332,11 +7054,23 @@ addMigrationFunctions { oldModel, newModel, newLabel, starts } frozen types file
                     plain (migrateName newRoot ++ " is in the migration already.")
 
                 ( False, Nothing ) ->
-                    plain (keyName oldRoot ++ " and " ++ keyName newRoot ++ " don't have as many type variables, so there's no telling which is which: write " ++ migrateName newRoot ++ " by hand.")
+                    plain
+                        (keyName oldRoot
+                            ++ " and "
+                            ++ keyName newRoot
+                            ++ " don't have as many type variables, so there's no telling which is which: write "
+                            ++ migrateName newRoot
+                            ++ " by hand."
+                        )
 
                 ( False, Just ( _, newDef ) ) ->
                     if List.isEmpty newDef.generics && Just (oldKey newRoot) == Dict.get newRoot news then
-                        plain (keyName newRoot ++ " didn't change: both versions have " ++ keyName (oldKey newRoot) ++ ", so pass it on as it is.")
+                        plain
+                            (keyName newRoot
+                                ++ " didn't change: both versions have "
+                                ++ keyName (oldKey newRoot)
+                                ++ ", so pass it on as it is."
+                            )
 
                     else
                         let
@@ -6346,7 +7080,15 @@ addMigrationFunctions { oldModel, newModel, newLabel, starts } frozen types file
                         Ok
                             { path = file.path
                             , source =
-                                addImports (importsIn body (List.map Tuple.first (Dict.keys frozen) ++ startModules starts ++ packageModules)) file.source
+                                addImports
+                                    (importsIn
+                                        body
+                                        (List.map Tuple.first (Dict.keys frozen)
+                                            ++ startModules starts
+                                            ++ packageModules
+                                        )
+                                    )
+                                    file.source
                                     |> String.trimRight
                                     |> (\source -> source ++ "\n\n\n" ++ body ++ "\n")
                             , added = functionNames body |> Set.toList
@@ -6381,7 +7123,12 @@ addMigrationFunctions { oldModel, newModel, newLabel, starts } frozen types file
         -- The types of `candidates` that `key` may be another name of: those with the same
         -- structure, or else of the same name. `same` is the one with both, if there's only one,
         -- or else the only one of the same name (a guess).
-        alike : Key -> String -> (Key -> String) -> List Key -> { how : String, found : List Key, same : Maybe { key : Key, guessed : Bool } }
+        alike :
+            Key
+            -> String
+            -> (Key -> String)
+            -> List Key
+            -> { how : String, found : List Key, same : Maybe { key : Key, guessed : Bool } }
         alike key wanted structureOf candidates =
             case List.filter (\other -> structureOf other == wanted) candidates of
                 [] ->
@@ -6417,7 +7164,14 @@ addMigrationFunctions { oldModel, newModel, newLabel, starts } frozen types file
         renamedTo : Key -> List { oldRoot : Key, newRoot : Key, guessed : Bool }
         renamedTo new =
             Dict.get new renames
-                |> Maybe.map (\renamed -> [ { oldRoot = Tuple.mapFirst unfreezeAny renamed.old, newRoot = new, guessed = not renamed.sure } ])
+                |> Maybe.map
+                    (\renamed ->
+                        [ { oldRoot = Tuple.mapFirst unfreezeAny renamed.old
+                          , newRoot = new
+                          , guessed = not renamed.sure
+                          }
+                        ]
+                    )
                 |> Maybe.withDefault []
     in
     (case types of
@@ -6444,7 +7198,12 @@ addMigrationFunctions { oldModel, newModel, newLabel, starts } frozen types file
 
                             ( Nothing, _ ) ->
                                 Err
-                                    { text = keyName new ++ " isn't in the old version. If it had another name there, give that first, then " ++ keyName new ++ "." ++ how
+                                    { text =
+                                        keyName new
+                                            ++ " isn't in the old version. If it had another name there, give that first, then "
+                                            ++ keyName new
+                                            ++ "."
+                                            ++ how
                                     , renames = List.map (\old -> ( keyName old, keyName new )) found
                                     }
 
@@ -6453,7 +7212,13 @@ addMigrationFunctions { oldModel, newModel, newLabel, starts } frozen types file
                         { how, found, same } =
                             alike old (oldStructure old) newStructure (Dict.keys (Dict.diff news olds))
                     in
-                    case ( same, Dict.keys renames |> List.concatMap renamedTo |> List.filter (\renamed -> renamed.oldRoot == old) ) of
+                    case
+                        ( same
+                        , Dict.keys renames
+                            |> List.concatMap renamedTo
+                            |> List.filter (\renamed -> renamed.oldRoot == old)
+                        )
+                    of
                         ( _, [ renamed ] ) ->
                             Ok renamed
 
@@ -6462,7 +7227,12 @@ addMigrationFunctions { oldModel, newModel, newLabel, starts } frozen types file
 
                         ( Nothing, _ ) ->
                             Err
-                                { text = keyName old ++ " isn't in " ++ newLabel ++ ". If it has another name there, give that after it." ++ how
+                                { text =
+                                    keyName old
+                                        ++ " isn't in "
+                                        ++ newLabel
+                                        ++ ". If it has another name there, give that after it."
+                                        ++ how
                                 , renames = List.map (\new -> ( keyName old, keyName new )) found
                                 }
 
@@ -6504,7 +7274,11 @@ findType name types =
 
         near ( m, n ) =
             (n == typeName)
-                && (moduleName == "" || String.startsWith (moduleName ++ ".") m || String.endsWith ("." ++ moduleName) m)
+                && (moduleName
+                        == ""
+                        || String.startsWith (moduleName ++ ".") m
+                        || String.endsWith ("." ++ moduleName) m
+                   )
     in
     case List.filter (\key -> key == ( moduleName, typeName ) || migrateName key == name) keys of
         exact :: _ ->
@@ -6621,7 +7395,10 @@ addImports wanted source =
 
                         Nothing ->
                             -- The first line after the imports that starts something else.
-                            if String.startsWith "import " (List.head out |> Maybe.withDefault "") && not (String.startsWith " " line) then
+                            if
+                                String.startsWith "import " (List.head out |> Maybe.withDefault "")
+                                    && not (String.startsWith " " line)
+                            then
                                 if List.any (\later -> imported later /= Nothing) rest then
                                     go left rest (line :: out)
 
@@ -6645,7 +7422,10 @@ frozenModels migration =
         String.toInt (String.dropLeft (String.length "Evergreen.Migrate.V") migration)
             |> Maybe.map
                 (\version ->
-                    { old = frozenModuleName (version - 1), new = frozenModuleName version, newLabel = "version " ++ String.fromInt version }
+                    { old = frozenModuleName (version - 1)
+                    , new = frozenModuleName version
+                    , newLabel = "version " ++ String.fromInt version
+                    }
                 )
 
     else
@@ -6669,7 +7449,9 @@ parseImported byPath queue parsed =
 
                         Ok ( _, file ) ->
                             parseImported byPath
-                                (List.map (Syntax.value >> .moduleName >> Syntax.value >> String.join ".") file.imports ++ rest)
+                                (List.map (Syntax.value >> .moduleName >> Syntax.value >> String.join ".") file.imports
+                                    ++ rest
+                                )
                                 (Dict.insert sourceFile.path ( sourceFile.source, file ) parsed)
 
                 _ ->
@@ -6772,7 +7554,11 @@ migrationFunction mig key =
             case wrapperOf mig.defs (TNamed key []) of
                 Just ( ctor, inside ) ->
                     ( String.join "\n"
-                        [ migrateName key ++ " : " ++ guess (keyName key ++ " is new in " ++ mig.newLabel) (renderTy packageRef False inside) ++ " -> " ++ keyName (homeKey mig.newHome key)
+                        [ migrateName key
+                            ++ " : "
+                            ++ guess (keyName key ++ " is new in " ++ mig.newLabel) (renderTy packageRef False inside)
+                            ++ " -> "
+                            ++ keyName (homeKey mig.newHome key)
                         , migrateName key ++ " old ="
                         , "    " ++ mig.newHome (Tuple.first key) ++ "." ++ ctor ++ " old"
                         ]
@@ -6807,7 +7593,9 @@ migrationFunction mig key =
                         ++ " : "
                         ++ String.concat (List.map (\g -> "(old_" ++ g ++ " -> new_" ++ g ++ ") -> ") mappedVars)
                         ++ (if Set.member key mig.guessedOld then
-                                guess (keyName key ++ " is new in " ++ mig.newLabel) (wrapIf (not (List.isEmpty newDef.generics)) oldType)
+                                guess
+                                    (keyName key ++ " is new in " ++ mig.newLabel)
+                                    (wrapIf (not (List.isEmpty newDef.generics)) oldType)
 
                             else
                                 wrapIf (not (List.isEmpty newDef.generics)) oldType
@@ -6844,29 +7632,62 @@ migrationFunction mig key =
                                                     List.indexedMap (\i _ -> "w3_x" ++ String.fromInt i) oldArgs
 
                                                 pattern =
-                                                    String.join " " ((Tuple.first (mig.oldKey key) ++ "." ++ ctor) :: vars)
+                                                    String.join
+                                                        " "
+                                                        ((Tuple.first (mig.oldKey key) ++ "." ++ ctor) :: vars)
                                             in
                                             case List.filter (\( c, _ ) -> c == ctor) newVariants of
                                                 [ ( _, newArgs ) ] ->
                                                     if List.length newArgs == List.length oldArgs then
                                                         let
                                                             converted =
-                                                                List.map3 (\o n v -> conv env 1 o n v) oldArgs newArgs vars
+                                                                List.map3
+                                                                    (\o n v -> conv env 1 o n v)
+                                                                    oldArgs
+                                                                    newArgs
+                                                                    vars
                                                         in
                                                         ( "        "
                                                             ++ pattern
                                                             ++ " ->\n            "
-                                                            ++ String.join " " ((mig.newHome (Tuple.first key) ++ "." ++ ctor) :: List.map (Tuple.first >> .expr >> wrapArg) converted)
-                                                        , List.foldl (\( _, n ) acc -> Set.union n acc) Set.empty converted
+                                                            ++ String.join
+                                                                " "
+                                                                ((mig.newHome (Tuple.first key) ++ "." ++ ctor)
+                                                                    :: List.map
+                                                                        (Tuple.first >> .expr >> wrapArg)
+                                                                        converted
+                                                                )
+                                                        , List.foldl
+                                                            (\( _, n ) acc -> Set.union n acc)
+                                                            Set.empty
+                                                            converted
                                                         )
 
                                                     else
-                                                        changedArguments env key newVariants ctor (List.map2 Tuple.pair vars oldArgs) newArgs
-                                                            |> Tuple.mapFirst (\code -> "        " ++ pattern ++ " ->\n            " ++ code)
+                                                        changedArguments
+                                                            env
+                                                            key
+                                                            newVariants
+                                                            ctor
+                                                            (List.map2 Tuple.pair vars oldArgs)
+                                                            newArgs
+                                                            |> Tuple.mapFirst
+                                                                (\code ->
+                                                                    "        " ++ pattern ++ " ->\n            " ++ code
+                                                                )
 
                                                 _ ->
-                                                    goneVariant env key oldVariants newVariants ctor (List.map2 Tuple.pair vars oldArgs)
-                                                        |> Tuple.mapFirst (\code -> "        " ++ pattern ++ " ->\n            " ++ code)
+                                                    goneVariant
+                                                        env
+                                                        key
+                                                        oldVariants
+                                                        newVariants
+                                                        ctor
+                                                        (List.map2 Tuple.pair vars oldArgs)
+                                                        |> Tuple.mapFirst
+                                                            (\code ->
+                                                                "        " ++ pattern ++ " ->\n            " ++ code
+                                                            )
                                         )
                                         oldVariants
                             in
@@ -6902,7 +7723,10 @@ wrapIf cond s =
 -}
 wrapArg : String -> String
 wrapArg expr =
-    if String.contains " " expr && not (String.startsWith "(" expr && String.endsWith ")" expr && balanced (String.slice 1 -1 expr)) then
+    if
+        String.contains " " expr
+            && not (String.startsWith "(" expr && String.endsWith ")" expr && balanced (String.slice 1 -1 expr))
+    then
         "(" ++ expr ++ ")"
 
     else
@@ -6992,7 +7816,14 @@ bodyOrName key def =
 ones, without those that went or with starting values for those that came, if there's only one
 way to.
 -}
-changedArguments : Env -> Key -> List ( String, List Ty ) -> String -> List ( String, Ty ) -> List Ty -> ( String, Set Key )
+changedArguments :
+    Env
+    -> Key
+    -> List ( String, List Ty )
+    -> String
+    -> List ( String, Ty )
+    -> List Ty
+    -> ( String, Set Key )
 changedArguments env key newVariants ctor oldArgs newArgs =
     let
         why =
@@ -7046,7 +7877,14 @@ changedArguments env key newVariants ctor oldArgs newArgs =
 name, or a type of the program's in it, or is the only one that came as this is the only one
 that went.
 -}
-goneVariant : Env -> Key -> List ( String, List Ty ) -> List ( String, List Ty ) -> String -> List ( String, Ty ) -> ( String, Set Key )
+goneVariant :
+    Env
+    -> Key
+    -> List ( String, List Ty )
+    -> List ( String, List Ty )
+    -> String
+    -> List ( String, Ty )
+    -> ( String, Set Key )
 goneVariant env key oldVariants newVariants ctor args =
     let
         why =
@@ -7095,7 +7933,9 @@ goneVariant env key oldVariants newVariants ctor args =
 
 guessVariant : Env -> Key -> String -> String -> List ( String, Set Key ) -> ( String, Set Key )
 guessVariant env key why ctor args =
-    ( guess why (String.join " " ((env.mig.newHome (Tuple.first key) ++ "." ++ ctor) :: List.map (Tuple.first >> wrapArg) args))
+    ( guess
+        why
+        (String.join " " ((env.mig.newHome (Tuple.first key) ++ "." ++ ctor) :: List.map (Tuple.first >> wrapArg) args))
     , List.foldl (Tuple.second >> Set.union) Set.empty args
     )
 
@@ -7107,7 +7947,9 @@ anyId : Env -> Key -> List ( String, List Ty ) -> String -> ( String, Set Key )
 anyId env key newVariants why =
     case ( Tuple.second key, List.filter (Tuple.second >> List.isEmpty) newVariants ) of
         ( "UiId", ( c, _ ) :: _ ) ->
-            ( hole (why ++ ". Any id will do, such as:") ++ " " ++ env.mig.newHome (Tuple.first key) ++ "." ++ c, Set.empty )
+            ( hole (why ++ ". Any id will do, such as:") ++ " " ++ env.mig.newHome (Tuple.first key) ++ "." ++ c
+            , Set.empty
+            )
 
         _ ->
             ( hole why, Set.empty )
@@ -7188,7 +8030,14 @@ type alias Conv =
 
 {-| `recordKey` is the type the record is, if it has a name.
 -}
-convRecordFields : Env -> Maybe Key -> Int -> List ( String, Ty ) -> List ( String, Ty ) -> String -> { fields : List String, needs : Set Key, same : Bool }
+convRecordFields :
+    Env
+    -> Maybe Key
+    -> Int
+    -> List ( String, Ty )
+    -> List ( String, Ty )
+    -> String
+    -> { fields : List String, needs : Set Key, same : Bool }
 convRecordFields env recordKey depth oldFields newFields value =
     let
         olds =
@@ -7201,8 +8050,12 @@ convRecordFields env recordKey depth oldFields newFields value =
         -- the program's own, or have a similar name.
         goneFieldsFor ( f, newTy ) =
             oldFields
-                |> List.filter (\( gone, oldTy ) -> not (Dict.member gone news) && (hasOwnType oldTy || similarNames gone f))
-                |> List.filterMap (\( gone, oldTy ) -> sureConv env depth oldTy newTy (value ++ "." ++ gone) |> Maybe.map (Tuple.pair gone))
+                |> List.filter
+                    (\( gone, oldTy ) -> not (Dict.member gone news) && (hasOwnType oldTy || similarNames gone f))
+                |> List.filterMap
+                    (\( gone, oldTy ) ->
+                        sureConv env depth oldTy newTy (value ++ "." ++ gone) |> Maybe.map (Tuple.pair gone)
+                    )
 
         renamedFrom =
             newFields
@@ -7234,10 +8087,19 @@ convRecordFields env recordKey depth oldFields newFields value =
                 (\( f, newTy ) ->
                     case ( Dict.get f olds, renamedField f ) of
                         ( Just oldTy, _ ) ->
-                            conv env depth oldTy newTy (value ++ "." ++ f) |> Tuple.mapFirst (\c -> ( f ++ " = " ++ c.expr, c.same ))
+                            conv env depth oldTy newTy (value ++ "." ++ f)
+                                |> Tuple.mapFirst (\c -> ( f ++ " = " ++ c.expr, c.same ))
 
                         ( Nothing, Just ( gone, ( expr, needs ) ) ) ->
-                            ( ( f ++ " = " ++ guess (f ++ " is new in " ++ env.mig.newLabel ++ " and " ++ gone ++ " is gone") expr, False ), needs )
+                            ( ( f
+                                    ++ " = "
+                                    ++ guess
+                                        (f ++ " is new in " ++ env.mig.newLabel ++ " and " ++ gone ++ " is gone")
+                                        expr
+                              , False
+                              )
+                            , needs
+                            )
 
                         ( Nothing, Nothing ) ->
                             ( ( f ++ " = " ++ newField env recordKey f newTy, False ), Set.empty )
@@ -7326,7 +8188,9 @@ startsIn : List { path : String, source : String } -> Starts
 startsIn files =
     let
         modules =
-            List.map (\file -> ( String.replace "/" "." (String.dropRight (String.length ".elm") file.path), file.source )) files
+            List.map
+                (\file -> ( String.replace "/" "." (String.dropRight (String.length ".elm") file.path), file.source ))
+                files
 
         names =
             List.map Tuple.first modules |> Set.fromList
@@ -7339,16 +8203,29 @@ startsIn files =
                 signature :: ((definition :: rest) as others) ->
                     case String.words signature of
                         [ name, ":", tipe ] ->
-                            if definition == name ++ " =" && not (String.startsWith " " signature) && startsUpper tipe then
+                            if
+                                definition
+                                    == name
+                                    ++ " ="
+                                    && not (String.startsWith " " signature)
+                                    && startsUpper tipe
+                            then
                                 let
                                     ( typeModule, typeName ) =
-                                        splitName tipe |> Maybe.withDefault ( moduleName, tipe ) |> Tuple.mapFirst unfreezeAny
+                                        splitName tipe
+                                            |> Maybe.withDefault ( moduleName, tipe )
+                                            |> Tuple.mapFirst unfreezeAny
                                 in
                                 values moduleName
                                     declared
                                     rest
                                     (if String.startsWith (unfreezeAny moduleName ++ ".") (typeModule ++ ".") then
-                                        ( ( typeModule, typeName ), { name = moduleName ++ "." ++ name, fields = recordFields moduleName declared rest } ) :: out
+                                        ( ( typeModule, typeName )
+                                        , { name = moduleName ++ "." ++ name
+                                          , fields = recordFields moduleName declared rest
+                                          }
+                                        )
+                                            :: out
 
                                      else
                                         out
@@ -7385,11 +8262,19 @@ startsIn files =
                                     declared
                                     rest
                                     (Dict.insert (String.slice 6 at line)
-                                        (if List.head rest |> Maybe.map (String.startsWith "     ") |> Maybe.withDefault False then
+                                        (if
+                                            List.head rest
+                                                |> Maybe.map (String.startsWith "     ")
+                                                |> Maybe.withDefault False
+                                         then
                                             Nothing
 
                                          else
-                                            elsewhere names moduleName declared (String.trim (String.dropLeft (at + 2) line))
+                                            elsewhere
+                                                names
+                                                moduleName
+                                                declared
+                                                (String.trim (String.dropLeft (at + 2) line))
                                         )
                                         out
                                     )
@@ -7408,7 +8293,9 @@ startsIn files =
     in
     { values =
         List.concatMap ofModule modules
-            |> List.foldl (\( key, start ) -> Dict.update key (\others -> Just (start :: Maybe.withDefault [] others))) Dict.empty
+            |> List.foldl
+                (\( key, start ) -> Dict.update key (\others -> Just (start :: Maybe.withDefault [] others)))
+                Dict.empty
     , modules = names
     }
 
@@ -7467,7 +8354,13 @@ elsewhere frozenModules moduleName declared text =
                 inside =
                     String.filter (\c -> not (String.contains (String.fromChar c) "()[],")) w
             in
-            if inside == "" || String.toFloat inside /= Nothing || List.member inside [ "True", "False", "Nothing", "Just" ] then
+            if
+                inside
+                    == ""
+                    || String.toFloat inside
+                    /= Nothing
+                    || List.member inside [ "True", "False", "Nothing", "Just" ]
+            then
                 Just w
 
             else if Set.member inside declared then
@@ -7538,7 +8431,12 @@ startOf mig depth ty =
 
             TRecord fields ->
                 all (List.map Tuple.second fields)
-                    |> Maybe.map (\starts -> "{ " ++ String.join ", " (List.map2 (\( f, _ ) start -> f ++ " = " ++ start) fields starts) ++ " }")
+                    |> Maybe.map
+                        (\starts ->
+                            "{ "
+                                ++ String.join ", " (List.map2 (\( f, _ ) start -> f ++ " = " ++ start) fields starts)
+                                ++ " }"
+                        )
 
             TNamed key _ ->
                 case ( normalise key, Dict.get key mig.defs ) of
@@ -7658,7 +8556,13 @@ renamesOf defs used olds news oldRoot newRoot =
                 |> Dict.keys
                 |> List.filterMap
                     (\new ->
-                        case Dict.toList gone |> List.filter (\( old, home ) -> Tuple.second old == Tuple.second new && structure home == structure new) of
+                        case
+                            Dict.toList gone
+                                |> List.filter
+                                    (\( old, home ) ->
+                                        Tuple.second old == Tuple.second new && structure home == structure new
+                                    )
+                        of
                             [ ( _, home ) ] ->
                                 Just ( new, home )
 
@@ -7671,7 +8575,12 @@ renamesOf defs used olds news oldRoot newRoot =
         |> Dict.map (\new old -> { old = old, sure = Dict.member new moved || structure old == structure new })
 
 
-renamesFrom : { defs : Dict Key Def, olds : Dict Key Key, news : Dict Key Key } -> List ( Ty, Ty ) -> Set Key -> Dict Key Key -> Dict Key Key
+renamesFrom :
+    { defs : Dict Key Def, olds : Dict Key Key, news : Dict Key Key }
+    -> List ( Ty, Ty )
+    -> Set Key
+    -> Dict Key Key
+    -> Dict Key Key
 renamesFrom versions queue seen found =
     case queue of
         [] ->
@@ -7702,7 +8611,12 @@ renamesFrom versions queue seen found =
 {-| The pairs of types in a pair of types that are in the same place in the two versions, and
 their names (old, new) if they're the same type.
 -}
-comparePair : { defs : Dict Key Def, olds : Dict Key Key, news : Dict Key Key } -> Set Key -> Dict Key Key -> ( Ty, Ty ) -> { more : List ( Ty, Ty ), same : Maybe ( Key, Key ) }
+comparePair :
+    { defs : Dict Key Def, olds : Dict Key Key, news : Dict Key Key }
+    -> Set Key
+    -> Dict Key Key
+    -> ( Ty, Ty )
+    -> { more : List ( Ty, Ty ), same : Maybe ( Key, Key ) }
 comparePair versions seen found ( oldTy, newTy ) =
     let
         only more =
@@ -7736,7 +8650,13 @@ comparePair versions seen found ( oldTy, newTy ) =
                         expanded ()
 
                 Just ( oldDef, newDef ) ->
-                    if Dict.get newKey versions.olds == Just oldKey || Dict.get newKey found == Just oldKey || (isGone && inCommon oldKey oldDef newKey newDef) then
+                    if
+                        Dict.get newKey versions.olds
+                            == Just oldKey
+                            || Dict.get newKey found
+                            == Just oldKey
+                            || (isGone && inCommon oldKey oldDef newKey newDef)
+                    then
                         if Set.member newKey seen then
                             only args
 
@@ -7803,7 +8723,10 @@ inCommon oldKey old newKey new =
     (List.length old.generics == List.length new.generics)
         && (case ( old.body, new.body ) of
                 ( Custom olds, Custom news ) ->
-                    Tuple.second oldKey == Tuple.second newKey || share olds news || (List.length olds == 1 && List.length news == 1)
+                    Tuple.second oldKey
+                        == Tuple.second newKey
+                        || share olds news
+                        || (List.length olds == 1 && List.length news == 1)
 
                 ( Alias (TRecord olds), Alias (TRecord news) ) ->
                     Tuple.second oldKey == Tuple.second newKey || share olds news
@@ -7848,7 +8771,10 @@ convFn env depth oldTy newTy =
     if c.same then
         ( "identity", True, needs )
 
-    else if String.endsWith (" " ++ v) c.expr && not (String.contains v (String.dropRight (String.length v) c.expr)) then
+    else if
+        String.endsWith (" " ++ v) c.expr
+            && not (String.contains v (String.dropRight (String.length v) c.expr))
+    then
         -- `\\x -> f x` is `f`.
         ( wrapArg (String.dropRight (String.length v + 1) c.expr), False, needs )
 
@@ -7920,7 +8846,13 @@ conv env depth oldTy newTy value =
 
                 else
                     changedConv
-                        ("(\\( " ++ String.join ", " vars ++ " ) -> ( " ++ String.join ", " (List.map (Tuple.first >> .expr) parts) ++ " )) " ++ value)
+                        ("(\\( "
+                            ++ String.join ", " vars
+                            ++ " ) -> ( "
+                            ++ String.join ", " (List.map (Tuple.first >> .expr) parts)
+                            ++ " )) "
+                            ++ value
+                        )
                         (List.foldl (\( _, n ) acc -> Set.union n acc) Set.empty parts)
 
         ( TRecord olds, TRecord news ) ->
@@ -8007,13 +8939,37 @@ guessConv env depth oldTy newTy value =
                 |> Maybe.andThen
                     (\( ctor, inside ) ->
                         sureConv env (depth + 1) inside newTy v
-                            |> Maybe.map (Tuple.mapFirst (\expr -> "(\\(" ++ oldVariant oldTy ctor ++ " " ++ v ++ ") -> " ++ expr ++ ") " ++ wrapArg value))
+                            |> Maybe.map
+                                (Tuple.mapFirst
+                                    (\expr ->
+                                        "(\\("
+                                            ++ oldVariant oldTy ctor
+                                            ++ " "
+                                            ++ v
+                                            ++ ") -> "
+                                            ++ expr
+                                            ++ ") "
+                                            ++ wrapArg value
+                                    )
+                                )
                     )
 
         through container old =
             let
                 ( c, needs ) =
-                    conv env depth (TNamed ( container, container ) old) newTy ("(" ++ container ++ ".fromList (" ++ String.dropLeft (String.length "Seq") container ++ ".toList " ++ value ++ "))")
+                    conv
+                        env
+                        depth
+                        (TNamed ( container, container ) old)
+                        newTy
+                        ("("
+                            ++ container
+                            ++ ".fromList ("
+                            ++ String.dropLeft (String.length "Seq") container
+                            ++ ".toList "
+                            ++ value
+                            ++ "))"
+                        )
             in
             Just ( c.expr, needs )
     in
@@ -8175,7 +9131,13 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
                         |> List.filter (\( flag, _, _ ) -> flag)
                         |> List.map (\( _, o, n ) -> convFn env depth o n)
             in
-            if homeKey mig.newHome newKey == oldKey && List.all (\( o, n ) -> convFn env depth o n |> (\( _, isSame, _ ) -> isSame)) (List.map2 Tuple.pair oldArgs newArgs) then
+            if
+                homeKey mig.newHome newKey
+                    == oldKey
+                    && List.all
+                        (\( o, n ) -> convFn env depth o n |> (\( _, isSame, _ ) -> isSame))
+                        (List.map2 Tuple.pair oldArgs newArgs)
+            then
                 -- The new version shares the old one's copy of the type, and every argument
                 -- (saved or not, like Ui.LazyCache's id) is the same: it's the same type.
                 Just (sameConv value)
@@ -8249,7 +9211,18 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
                     -- when it didn't change): every key is converted, in order.
                     Just
                         (changedConv
-                            ("SeqDict.fromList (List.map (\\( " ++ pair ++ "_k, " ++ pair ++ "_v ) -> ( " ++ applyFn fk (pair ++ "_k") ++ ", " ++ applyFn f (pair ++ "_v") ++ " )) (SeqDict.toList " ++ value ++ "))")
+                            ("SeqDict.fromList (List.map (\\( "
+                                ++ pair
+                                ++ "_k, "
+                                ++ pair
+                                ++ "_v ) -> ( "
+                                ++ applyFn fk (pair ++ "_k")
+                                ++ ", "
+                                ++ applyFn f (pair ++ "_v")
+                                ++ " )) (SeqDict.toList "
+                                ++ value
+                                ++ "))"
+                            )
                             (Set.union needsK needs)
                         )
 
@@ -8273,7 +9246,22 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
                 else
                     Just
                         (changedConv
-                            ("Kv.fromList (Kv.foldUnordered (\\" ++ pair ++ "_k " ++ pair ++ "_v " ++ pair ++ "_acc -> ( " ++ applyFn fk (pair ++ "_k") ++ ", " ++ applyFn f (pair ++ "_v") ++ " ) :: " ++ pair ++ "_acc) [] " ++ value ++ ")")
+                            ("Kv.fromList (Kv.foldUnordered (\\"
+                                ++ pair
+                                ++ "_k "
+                                ++ pair
+                                ++ "_v "
+                                ++ pair
+                                ++ "_acc -> ( "
+                                ++ applyFn fk (pair ++ "_k")
+                                ++ ", "
+                                ++ applyFn f (pair ++ "_v")
+                                ++ " ) :: "
+                                ++ pair
+                                ++ "_acc) [] "
+                                ++ value
+                                ++ ")"
+                            )
                             (Set.union needsK needs)
                         )
 
@@ -8354,7 +9342,11 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
                     Just (sameConv value)
 
                 else
-                    Just (changedConv ("Result.mapError " ++ fe ++ " (Result.map " ++ fa ++ " " ++ value ++ ")") (Set.union needsE needsA))
+                    Just
+                        (changedConv
+                            ("Result.mapError " ++ fe ++ " (Result.map " ++ fa ++ " " ++ value ++ ")")
+                            (Set.union needsE needsA)
+                        )
 
             ( ( container, _ ), [ o ], [ n ] ) ->
                 if List.member container [ "List", "Array", "Maybe" ] then
@@ -8460,7 +9452,11 @@ inspectionsOf ctx modules =
 
         values : Set Key
         values =
-            inspectReach ctx isOpaque (List.concatMap (.ty >> namedIn) (List.filter (\stub -> not (isRead stub)) found)) Set.empty
+            inspectReach
+                ctx
+                isOpaque
+                (List.concatMap (.ty >> namedIn) (List.filter (\stub -> not (isRead stub)) found))
+                Set.empty
 
         isRead : { a | placeholder : String } -> Bool
         isRead stub =
@@ -8468,7 +9464,9 @@ inspectionsOf ctx modules =
 
         reread : Set Key
         reread =
-            List.filter (\stub -> stub.placeholder == "rereadByWire") found |> List.concatMap (.ty >> namedIn) |> List.foldl (changesReach ctx) Set.empty
+            List.filter (\stub -> stub.placeholder == "rereadByWire") found
+                |> List.concatMap (.ty >> namedIn)
+                |> List.foldl (changesReach ctx) Set.empty
 
         read : Set Key
         read =
@@ -8476,14 +9474,19 @@ inspectionsOf ctx modules =
 
         changes : Set Key
         changes =
-            List.filter (\stub -> stub.placeholder == "changesByWire") found |> List.concatMap (.ty >> namedIn) |> List.foldl (changesReach ctx) Set.empty
+            List.filter (\stub -> stub.placeholder == "changesByWire") found
+                |> List.concatMap (.ty >> namedIn)
+                |> List.foldl (changesReach ctx) Set.empty
 
         functions : Set Key -> (Module -> Def -> InspectFunction) -> List ( String, InspectFunction )
         functions keys write =
             Set.toList keys
                 |> List.filterMap
                     (\(( moduleName, _ ) as key) ->
-                        Maybe.map2 (\m def -> ( moduleName, write m def )) (Dict.get moduleName modules) (Dict.get key ctx.defs)
+                        Maybe.map2
+                            (\m def -> ( moduleName, write m def ))
+                            (Dict.get moduleName modules)
+                            (Dict.get key ctx.defs)
                     )
     in
     { stubs =
@@ -8519,7 +9522,11 @@ inspectionsOf ctx modules =
             ++ functions changes (changesFunction ctx)
             ++ functions read (readFunction ctx)
             ++ functions reread (rereadFunction ctx)
-            |> List.foldl (\( moduleName, function ) -> Dict.update moduleName (\others -> Just (Maybe.withDefault [] others ++ [ function ]))) Dict.empty
+            |> List.foldl
+                (\( moduleName, function ) ->
+                    Dict.update moduleName (\others -> Just (Maybe.withDefault [] others ++ [ function ]))
+                )
+                Dict.empty
     }
 
 
@@ -8531,7 +9538,11 @@ inspectStub m declaration =
         FunctionDeclaration f ->
             case ( f.signature, Syntax.value (Syntax.value f.declaration).expression ) of
                 ( Just signature, FunctionOrValue [ "Inspect" ] name ) ->
-                    case ( List.member name [ "byWire", "changesByWire", "readByWire", "rereadByWire" ], Syntax.value (Syntax.value signature).typeAnnotation ) of
+                    case
+                        ( List.member name [ "byWire", "changesByWire", "readByWire", "rereadByWire" ]
+                        , Syntax.value (Syntax.value signature).typeAnnotation
+                        )
+                    of
                         ( True, FunctionTypeAnnotation argument result ) ->
                             Just
                                 { module_ = m
@@ -8567,7 +9578,11 @@ inspectReach ctx isLeftOut queue seen =
         key :: others ->
             case ( Set.member key seen || isLeftOut key, Dict.get key ctx.defs ) of
                 ( False, Just def ) ->
-                    inspectReach ctx isLeftOut (List.concatMap namedIn (bodyTypes def.body) ++ others) (Set.insert key seen)
+                    inspectReach
+                        ctx
+                        isLeftOut
+                        (List.concatMap namedIn (bodyTypes def.body) ++ others)
+                        (Set.insert key seen)
 
                 _ ->
                     inspectReach ctx isLeftOut others seen
@@ -8658,7 +9673,13 @@ changesFunction ctx m def =
                                 ++ ")"
 
                         _ ->
-                            "[ Inspect.changed " ++ stringLiteral fieldName ++ " " ++ inspectLazy ctx m 1 ty before ++ " " ++ inspectLazy ctx m 1 ty after ++ " ]"
+                            "[ Inspect.changed "
+                                ++ stringLiteral fieldName
+                                ++ " "
+                                ++ inspectLazy ctx m 1 ty before
+                                ++ " "
+                                ++ inspectLazy ctx m 1 ty after
+                                ++ " ]"
             in
             if mentionsAny ctx.pieces.opaque ty then
                 difference
@@ -8706,7 +9727,10 @@ inspectFunction ctx m def =
                                     "        "
                                         ++ String.join " " (ctor :: vars)
                                         ++ " ->\n            "
-                                        ++ layoutList 12 ("Inspect.VariantValue " ++ stringLiteral ctor) (List.map2 (inspectLazy ctx m 1) tys vars)
+                                        ++ layoutList
+                                            12
+                                            ("Inspect.VariantValue " ++ stringLiteral ctor)
+                                            (List.map2 (inspectLazy ctx m 1) tys vars)
                                 )
                                 variants
                             )
@@ -8734,7 +9758,14 @@ inspectFunction ctx m def =
 inspectRecord : Ctx -> Module -> Int -> List ( String, Ty ) -> String -> String
 inspectRecord ctx m depth fields v =
     "Inspect.RecordValue [ "
-        ++ String.join ", " (List.map (\( name, ty ) -> "( " ++ stringLiteral name ++ ", " ++ inspectLazy ctx m depth ty (v ++ "." ++ name) ++ " )") fields)
+        ++ String.join
+            ", "
+            (List.map
+                (\( name, ty ) ->
+                    "( " ++ stringLiteral name ++ ", " ++ inspectLazy ctx m depth ty (v ++ "." ++ name) ++ " )"
+                )
+                fields
+            )
         ++ " ]"
 
 
@@ -8767,7 +9798,11 @@ inspectFn ctx m depth ty =
                 vars =
                     List.indexedMap (\i _ -> "w3_t" ++ String.fromInt depth ++ "_" ++ String.fromInt i) items
             in
-            "(\\( " ++ String.join ", " vars ++ " ) -> Inspect.TupleValue [ " ++ String.join ", " (List.map2 (inspectLazy ctx m (depth + 1)) items vars) ++ " ])"
+            "(\\( "
+                ++ String.join ", " vars
+                ++ " ) -> Inspect.TupleValue [ "
+                ++ String.join ", " (List.map2 (inspectLazy ctx m (depth + 1)) items vars)
+                ++ " ])"
 
         TRecord fields ->
             let
@@ -8819,7 +9854,11 @@ readFunction ctx m def =
 
         header : String -> String
         header value =
-            name ++ String.concat (List.map (\g -> " (Inspect.Read w3_read_" ++ g ++ ")") (usedOf ctx def)) ++ " " ++ value ++ " =\n"
+            name
+                ++ String.concat (List.map (\g -> " (Inspect.Read w3_read_" ++ g ++ ")") (usedOf ctx def))
+                ++ " "
+                ++ value
+                ++ " =\n"
 
         variant : ( String, List Ty ) -> String
         variant ( ctor, tys ) =
@@ -8831,7 +9870,9 @@ readFunction ctx m def =
             "        "
                 ++ layoutList 8 ("Inspect.VariantValue " ++ stringLiteral ctor) vars
                 ++ " ->\n            "
-                ++ readAll (\values -> String.join " " (ctor :: values)) (List.map2 (\ty var -> "(" ++ readFn ctx m 1 ty ++ " " ++ var ++ ")") tys vars)
+                ++ readAll
+                    (\values -> String.join " " (ctor :: values))
+                    (List.map2 (\ty var -> "(" ++ readFn ctx m 1 ty ++ " " ++ var ++ ")") tys vars)
     in
     { name = name
     , code =
@@ -8852,7 +9893,10 @@ readFunction ctx m def =
 
 readVariants : String -> List String -> String
 readVariants header variants =
-    header ++ "    case Inspect.force w3_v of\n" ++ String.join "\n\n" variants ++ "\n\n        _ ->\n            Nothing"
+    header
+        ++ "    case Inspect.force w3_v of\n"
+        ++ String.join "\n\n" variants
+        ++ "\n\n        _ ->\n            Nothing"
 
 
 {-| A function that makes a record of the Model again: those of its fields that changed, and of the records in it.
@@ -8877,11 +9921,25 @@ rereadFunction ctx m def =
 
                 changed : String -> String
                 changed reader =
-                    "(Inspect.rereadField " ++ stringLiteral fieldName ++ " w3_path " ++ before ++ " (Inspect.Read " ++ reader ++ ") w3_d)"
+                    "(Inspect.rereadField "
+                        ++ stringLiteral fieldName
+                        ++ " w3_path "
+                        ++ before
+                        ++ " (Inspect.Read "
+                        ++ reader
+                        ++ ") w3_d)"
             in
             case ( ty, changedFields ctx ty ) of
                 ( TNamed key _, Just _ ) ->
-                    changed ("(" ++ qualify m (Tuple.first key) ("w3_reread_" ++ Tuple.second key) ++ " (" ++ stringLiteral fieldName ++ " :: w3_path) " ++ before ++ ")")
+                    changed
+                        ("("
+                            ++ qualify m (Tuple.first key) ("w3_reread_" ++ Tuple.second key)
+                            ++ " ("
+                            ++ stringLiteral fieldName
+                            ++ " :: w3_path) "
+                            ++ before
+                            ++ ")"
+                        )
 
                 ( TNamed key _, Nothing ) ->
                     if isUnsaved key then
@@ -8971,7 +10029,18 @@ readFn ctx m depth ty =
                 ++ value
                 ++ " in "
                 ++ readAll (recordOf fields)
-                    (List.map (\( name, item ) -> "(Inspect.readField " ++ stringLiteral name ++ " " ++ readBox ctx m (depth + 1) item ++ " " ++ found ++ ")") fields)
+                    (List.map
+                        (\( name, item ) ->
+                            "(Inspect.readField "
+                                ++ stringLiteral name
+                                ++ " "
+                                ++ readBox ctx m (depth + 1) item
+                                ++ " "
+                                ++ found
+                                ++ ")"
+                        )
+                        fields
+                    )
                 ++ ")"
 
         TNamed key args ->
@@ -9525,7 +10594,9 @@ treeFunction env def =
                                 qualified ctor ++ " ->\n            ModelTree.noChild i"
 
                             else
-                                pattern ( ctor, args ) ++ " ->\n            " ++ indexExpr 12 (List.indexedMap (argTree ctor args) args)
+                                pattern ( ctor, args )
+                                    ++ " ->\n            "
+                                    ++ indexExpr 12 (List.indexedMap (argTree ctor args) args)
                            )
 
                 argsFunction =
@@ -9552,7 +10623,9 @@ treeFunction env def =
                             ++ chooseName
                             ++ params
                             ++ " put "
-                            ++ indexCases 4 (List.map (\( ctor, _ ) -> "ModelTree.apply put " ++ qualified ctor) nullary)
+                            ++ indexCases
+                                4
+                                (List.map (\( ctor, _ ) -> "ModelTree.apply put " ++ qualified ctor) nullary)
             in
             head
                 ++ "    case value of\n"
@@ -9651,7 +10724,10 @@ treeExpr env depth ty =
             "ModelTree.unit"
 
         TTuple items ->
-            "(ModelTree.tuple" ++ String.fromInt (List.length items) ++ String.concat (List.map (\t -> " " ++ treeExpr env depth t) items) ++ ")"
+            "(ModelTree.tuple"
+                ++ String.fromInt (List.length items)
+                ++ String.concat (List.map (\t -> " " ++ treeExpr env depth t) items)
+                ++ ")"
 
         TRecord [] ->
             "(\\_ _ -> ModelTree.record [])"

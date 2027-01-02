@@ -93,7 +93,9 @@ pattern, and an empty `Src.BadSyntax` where it ends as its expression.
 -}
 badBranch : String -> A.Region -> ( Src.C1 ( Src.C2 Src.Pattern, Src.C1 Src.Expr ), A.Position )
 badBranch text ((A.Region _ end) as region) =
-    ( ( [], ( ( ( [], [] ), A.At region (Src.PBadSyntax text) ), ( [], A.At (A.Region end end) (Src.BadSyntax "") ) ) ), end )
+    ( ( [], ( ( ( [], [] ), A.At region (Src.PBadSyntax text) ), ( [], A.At (A.Region end end) (Src.BadSyntax "") ) ) )
+    , end
+    )
 
 
 
@@ -231,7 +233,12 @@ list start =
                                 (\( ( postEntryComments, entry ), end ) ->
                                     Space.checkIndent end E.ListIndentEnd
                                         |> P.andThen (\_ -> Space.eolAfter end postEntryComments)
-                                        |> P.andThen (\( eol, trailing ) -> P.loop (chompListEnd start) ( trailing, [ ( ( [], comments, eol ), entry ) ] ))
+                                        |> P.andThen
+                                            (\( eol, trailing ) ->
+                                                P.loop
+                                                    (chompListEnd start)
+                                                    ( trailing, [ ( ( [], comments, eol ), entry ) ] )
+                                            )
                                 )
                         , P.word1 ']' E.ListOpen
                             |> P.andThen (\_ -> P.addEnd start (Src.List [] comments))
@@ -247,7 +254,10 @@ after a comma, or the closing `]`.
 `trailingComments` are the comments after the latest entry.
 
 -}
-chompListEnd : A.Position -> Src.C1 (List (Src.C2Eol Src.Expr)) -> P.Parser E.List_ (P.Step (Src.C1 (List (Src.C2Eol Src.Expr))) Src.Expr)
+chompListEnd :
+    A.Position
+    -> Src.C1 (List (Src.C2Eol Src.Expr))
+    -> P.Parser E.List_ (P.Step (Src.C1 (List (Src.C2Eol Src.Expr))) Src.Expr)
 chompListEnd start ( trailingComments, entries ) =
     P.oneOf E.ListEnd
         [ P.word1 ',' E.ListEnd
@@ -259,7 +269,13 @@ chompListEnd start ( trailingComments, entries ) =
                             (\( ( preComments, entry ), end ) ->
                                 Space.checkIndent end E.ListIndentEnd
                                     |> P.andThen (\_ -> Space.eolAfter end preComments)
-                                    |> P.map (\( eol, trailing ) -> P.Loop ( trailing, ( ( trailingComments, postComments, eol ), entry ) :: entries ))
+                                    |> P.map
+                                        (\( eol, trailing ) ->
+                                            P.Loop
+                                                ( trailing
+                                                , ( ( trailingComments, postComments, eol ), entry ) :: entries
+                                                )
+                                        )
                             )
                 )
         , P.word1 ']' E.ListEnd
@@ -300,7 +316,15 @@ tuple ((A.Position row col) as start) =
                                                     |> P.andThen
                                                         (\( ( postEntryComments, entry ), end ) ->
                                                             Space.checkIndent end E.TupleIndentEnd
-                                                                |> P.andThen (\_ -> chompTupleEnd start ( ( preEntryComments, postEntryComments ), entry ) [])
+                                                                |> P.andThen
+                                                                    (\_ ->
+                                                                        chompTupleEnd
+                                                                            start
+                                                                            ( ( preEntryComments, postEntryComments )
+                                                                            , entry
+                                                                            )
+                                                                            []
+                                                                    )
                                                         )
 
                                             else
@@ -311,7 +335,8 @@ tuple ((A.Position row col) as start) =
                                                                 if op == "-" then
                                                                     P.oneOf E.TupleOperatorClose
                                                                         [ P.word1 ')' E.TupleOperatorClose
-                                                                            |> P.andThen (\_ -> P.addEnd start (Src.Op op))
+                                                                            |> P.andThen
+                                                                                (\_ -> P.addEnd start (Src.Op op))
                                                                         , P.specialize E.TupleExpr
                                                                             (term
                                                                                 |> P.andThen
@@ -322,11 +347,20 @@ tuple ((A.Position row col) as start) =
                                                                                                     let
                                                                                                         exprStart : A.Position
                                                                                                         exprStart =
-                                                                                                            A.Position row (col + 2)
+                                                                                                            A.Position
+                                                                                                                row
+                                                                                                                (col
+                                                                                                                    + 2
+                                                                                                                )
 
                                                                                                         expr : A.Located Src.Expr_
                                                                                                         expr =
-                                                                                                            A.at exprStart end (Src.Negate negatedExpr)
+                                                                                                            A.at
+                                                                                                                exprStart
+                                                                                                                end
+                                                                                                                (Src.Negate
+                                                                                                                    negatedExpr
+                                                                                                                )
                                                                                                     in
                                                                                                     chompExprEnd
                                                                                                         exprStart
@@ -343,8 +377,20 @@ tuple ((A.Position row col) as start) =
                                                                             )
                                                                             |> P.andThen
                                                                                 (\( ( postEntryComments, entry ), end ) ->
-                                                                                    Space.checkIndent end E.TupleIndentEnd
-                                                                                        |> P.andThen (\_ -> chompTupleEnd start ( ( preEntryComments, postEntryComments ), entry ) [])
+                                                                                    Space.checkIndent
+                                                                                        end
+                                                                                        E.TupleIndentEnd
+                                                                                        |> P.andThen
+                                                                                            (\_ ->
+                                                                                                chompTupleEnd
+                                                                                                    start
+                                                                                                    ( ( preEntryComments
+                                                                                                      , postEntryComments
+                                                                                                      )
+                                                                                                    , entry
+                                                                                                    )
+                                                                                                    []
+                                                                                            )
                                                                                 )
                                                                         ]
 
@@ -358,7 +404,17 @@ tuple ((A.Position row col) as start) =
                                                         |> P.andThen
                                                             (\( ( postEntryComments, entry ), end ) ->
                                                                 Space.checkIndent end E.TupleIndentEnd
-                                                                    |> P.andThen (\_ -> chompTupleEnd start ( ( preEntryComments, postEntryComments ), entry ) [])
+                                                                    |> P.andThen
+                                                                        (\_ ->
+                                                                            chompTupleEnd
+                                                                                start
+                                                                                ( ( preEntryComments
+                                                                                  , postEntryComments
+                                                                                  )
+                                                                                , entry
+                                                                                )
+                                                                                []
+                                                                        )
                                                             )
                                                     ]
                                         )
@@ -387,7 +443,15 @@ chompTupleEnd start firstExpr revExprs =
                                     |> P.andThen
                                         (\( ( postEntryComments, entry ), end ) ->
                                             Space.checkIndent end E.TupleIndentEnd
-                                                |> P.andThen (\_ -> chompTupleEnd start firstExpr (( ( preEntryComments, postEntryComments ), entry ) :: revExprs))
+                                                |> P.andThen
+                                                    (\_ ->
+                                                        chompTupleEnd
+                                                            start
+                                                            firstExpr
+                                                            (( ( preEntryComments, postEntryComments ), entry )
+                                                                :: revExprs
+                                                            )
+                                                    )
                                         )
                             )
                 )
@@ -434,7 +498,12 @@ record start =
                                             (\postStarterNameComments ->
                                                 P.oneOf E.RecordEquals
                                                     [ P.word1 '|' E.RecordEquals
-                                                        |> P.andThen (\_ -> Space.chompAndCheckIndent E.RecordSpace E.RecordIndentField)
+                                                        |> P.andThen
+                                                            (\_ ->
+                                                                Space.chompAndCheckIndent
+                                                                    E.RecordSpace
+                                                                    E.RecordIndentField
+                                                            )
                                                         |> P.andThen
                                                             (\postPipeComments ->
                                                                 chompField [] postPipeComments
@@ -447,29 +516,66 @@ record start =
                                                                             let
                                                                                 starterExpr : Src.Expr
                                                                                 starterExpr =
-                                                                                    A.At starterPosition (Src.Var Src.LowVar starterName)
+                                                                                    A.At
+                                                                                        starterPosition
+                                                                                        (Src.Var Src.LowVar starterName)
                                                                             in
-                                                                            P.addEnd start (Src.Update ( ( preStarterNameComments, postStarterNameComments ), starterExpr ) ( trailingComments, ( firstField, moreFields ) ))
+                                                                            P.addEnd
+                                                                                start
+                                                                                (Src.Update
+                                                                                    ( ( preStarterNameComments
+                                                                                      , postStarterNameComments
+                                                                                      )
+                                                                                    , starterExpr
+                                                                                    )
+                                                                                    ( trailingComments
+                                                                                    , ( firstField, moreFields )
+                                                                                    )
+                                                                                )
                                                                         )
                                                             )
                                                     , P.word1 '=' E.RecordEquals
-                                                        |> P.andThen (\_ -> Space.chompAndCheckIndent E.RecordSpace E.RecordIndentExpr)
+                                                        |> P.andThen
+                                                            (\_ ->
+                                                                Space.chompAndCheckIndent
+                                                                    E.RecordSpace
+                                                                    E.RecordIndentExpr
+                                                            )
                                                         |> P.andThen
                                                             (\preValueComments ->
                                                                 P.specialize E.RecordExpr expression
                                                                     |> P.andThen
                                                                         (\( ( postValueComments, value ), end ) ->
                                                                             Space.checkIndent end E.RecordIndentEnd
-                                                                                |> P.andThen (\_ -> Space.eolAfter end postValueComments)
+                                                                                |> P.andThen
+                                                                                    (\_ ->
+                                                                                        Space.eolAfter
+                                                                                            end
+                                                                                            postValueComments
+                                                                                    )
                                                                                 |> P.andThen
                                                                                     (\( eol, trailing ) ->
                                                                                         chompFields trailing
-                                                                                            [ ( ( [], preStarterNameComments, eol )
-                                                                                              , ( ( postStarterNameComments, starter ), ( preValueComments, value ) )
+                                                                                            [ ( ( []
+                                                                                                , preStarterNameComments
+                                                                                                , eol
+                                                                                                )
+                                                                                              , ( ( postStarterNameComments
+                                                                                                  , starter
+                                                                                                  )
+                                                                                                , ( preValueComments
+                                                                                                  , value
+                                                                                                  )
+                                                                                                )
                                                                                               )
                                                                                             ]
                                                                                     )
-                                                                                |> P.andThen (\fields -> P.addEnd start (Src.Record fields))
+                                                                                |> P.andThen
+                                                                                    (\fields ->
+                                                                                        P.addEnd
+                                                                                            start
+                                                                                            (Src.Record fields)
+                                                                                    )
                                                                         )
                                                             )
                                                     ]
@@ -541,7 +647,11 @@ chompField preCommaComents postCommaComments =
                                                         |> P.map
                                                             (\( eol, trailing ) ->
                                                                 ( trailing
-                                                                , ( ( preCommaComents, postCommaComments, eol ), ( ( preEqualSignComments, key ), ( postEqualSignComments, value ) ) )
+                                                                , ( ( preCommaComents, postCommaComments, eol )
+                                                                  , ( ( preEqualSignComments, key )
+                                                                    , ( postEqualSignComments, value )
+                                                                    )
+                                                                  )
                                                                 )
                                                             )
                                                 )
@@ -683,7 +793,12 @@ chompExprEnd start (State { ops, expr, args, end }) comments =
                                                                                     let
                                                                                         arg : Src.C1 (A.Located Src.Expr_)
                                                                                         arg =
-                                                                                            ( comments, A.at opStart newEnd (Src.Negate negatedExpr) )
+                                                                                            ( comments
+                                                                                            , A.at
+                                                                                                opStart
+                                                                                                newEnd
+                                                                                                (Src.Negate negatedExpr)
+                                                                                            )
                                                                                     in
                                                                                     chompExprEnd
                                                                                         start
@@ -717,9 +832,20 @@ chompExprEnd start (State { ops, expr, args, end }) comments =
                                                                                 |> P.andThen
                                                                                     (\trailingComments ->
                                                                                         let
-                                                                                            newOps : List ( Src.Expr, Src.C2 (A.Located Name.Name) )
+                                                                                            newOps :
+                                                                                                List
+                                                                                                    ( Src.Expr
+                                                                                                    , Src.C2 (A.Located Name.Name)
+                                                                                                    )
                                                                                             newOps =
-                                                                                                ( toCall expr args, ( ( comments, postOpComments ), op ) ) :: ops
+                                                                                                ( toCall expr args
+                                                                                                , ( ( comments
+                                                                                                    , postOpComments
+                                                                                                    )
+                                                                                                  , op
+                                                                                                  )
+                                                                                                )
+                                                                                                    :: ops
                                                                                         in
                                                                                         chompExprEnd
                                                                                             start
@@ -746,9 +872,16 @@ chompExprEnd start (State { ops, expr, args, end }) comments =
                                                                 let
                                                                     finalExpr : Src.Expr_
                                                                     finalExpr =
-                                                                        toBinops ops ( toCall expr args, ( ( comments, postOpComments ), op ) ) newLast
+                                                                        toBinops
+                                                                            ops
+                                                                            ( toCall expr args
+                                                                            , ( ( comments, postOpComments ), op )
+                                                                            )
+                                                                            newLast
                                                                 in
-                                                                ( ( trailingComments, A.at start newEnd finalExpr ), newEnd )
+                                                                ( ( trailingComments, A.at start newEnd finalExpr )
+                                                                , newEnd
+                                                                )
                                                             )
                                                     ]
                                         )
@@ -773,7 +906,11 @@ chompExprEnd start (State { ops, expr, args, end }) comments =
 operators are `olderOps`, newest first, then `newestOp`, and whose last operand
 is `final`.
 -}
-toBinops : List ( Src.Expr, Src.C2 (A.Located Name.Name) ) -> ( Src.Expr, Src.C2 (A.Located Name.Name) ) -> Src.Expr -> Src.Expr_
+toBinops :
+    List ( Src.Expr, Src.C2 (A.Located Name.Name) )
+    -> ( Src.Expr, Src.C2 (A.Located Name.Name) )
+    -> Src.Expr
+    -> Src.Expr_
 toBinops olderOps newestOp final =
     case List.reverse olderOps of
         [] ->
@@ -836,7 +973,11 @@ a `then` branch and an `else` branch.
 first `if`.
 
 -}
-chompIfEnd : A.Position -> Src.FComments -> List (Src.C1 ( Src.C2 Src.Expr, Src.C2 Src.Expr )) -> Space.Parser E.If (Src.C1 Src.Expr)
+chompIfEnd :
+    A.Position
+    -> Src.FComments
+    -> List (Src.C1 ( Src.C2 Src.Expr, Src.C2 Src.Expr ))
+    -> Space.Parser E.If (Src.C1 Src.Expr)
 chompIfEnd start comments branches =
     Space.chompAndCheckIndent E.IfSpace E.IfIndentCondition
         |> P.andThen (\preConditionComments -> chompIfCondition start comments branches preConditionComments)
@@ -858,7 +999,17 @@ chompIfCondition start comments branches preConditionComments =
                 Space.checkIndent condEnd E.IfIndentThen
                     |> P.andThen (\_ -> Keyword.then_ E.IfThen)
                     |> P.andThen (\_ -> Space.chompAndCheckIndent E.IfSpace E.IfIndentThenBranch)
-                    |> P.andThen (\preThenBranchComments -> chompIfThen start comments branches preConditionComments postConditionComments condition preThenBranchComments)
+                    |> P.andThen
+                        (\preThenBranchComments ->
+                            chompIfThen
+                                start
+                                comments
+                                branches
+                                preConditionComments
+                                postConditionComments
+                                condition
+                                preThenBranchComments
+                        )
             )
 
 
@@ -1022,15 +1173,26 @@ chompFunctionBody start trailingComments revArgs =
         |> P.andThen
             (\preComments ->
                 P.specialize E.FuncBody expression
-                    |> P.map (\( ( afterBodyComments, body ), end ) -> ( afterBodyComments, ( preComments, body ), end ))
+                    |> P.map
+                        (\( ( afterBodyComments, body ), end ) -> ( afterBodyComments, ( preComments, body ), end ))
             )
-        |> P.map (\( afterBodyComments, body, end ) -> buildFunctionExpr start trailingComments revArgs afterBodyComments body end)
+        |> P.map
+            (\( afterBodyComments, body, end ) ->
+                buildFunctionExpr start trailingComments revArgs afterBodyComments body end
+            )
 
 
 {-| Returns the `Src.Lambda` with the arguments in `revArgs` put back into source
 order, spanning from `start` to `end`, the end of its body.
 -}
-buildFunctionExpr : A.Position -> Src.FComments -> List (Src.C1 Src.Pattern) -> Src.FComments -> Src.C1 Src.Expr -> A.Position -> ( Src.C1 Src.Expr, A.Position )
+buildFunctionExpr :
+    A.Position
+    -> Src.FComments
+    -> List (Src.C1 Src.Pattern)
+    -> Src.FComments
+    -> Src.C1 Src.Expr
+    -> A.Position
+    -> ( Src.C1 Src.Expr, A.Position )
 buildFunctionExpr start trailingComments revArgs afterBodyComments body end =
     let
         funcExpr : Src.Expr_
@@ -1054,7 +1216,8 @@ chompArgs trailingComments revArgs =
             |> P.andThen
                 (\arg ->
                     Space.chompAndCheckIndent E.FuncSpace E.FuncIndentArrow
-                        |> P.andThen (\postArgComments -> chompArgs postArgComments (( trailingComments, arg ) :: revArgs))
+                        |> P.andThen
+                            (\postArgComments -> chompArgs postArgComments (( trailingComments, arg ) :: revArgs))
                 )
         , P.word2 '-' '>' E.FuncArrow
             |> P.map (\_ -> ( trailingComments, revArgs ))
@@ -1090,7 +1253,13 @@ chompCaseExpr start preExprComments =
 {-| Produces a parser for the `of` keyword after the examined expression and the
 branches after it.
 -}
-chompCaseOf : A.Position -> Src.FComments -> Src.FComments -> Src.Expr -> A.Position -> Space.Parser E.Case (Src.C1 Src.Expr)
+chompCaseOf :
+    A.Position
+    -> Src.FComments
+    -> Src.FComments
+    -> Src.Expr
+    -> A.Position
+    -> Space.Parser E.Case (Src.C1 Src.Expr)
 chompCaseOf start preExprComments postExprComments expr exprEnd =
     Space.checkIndent exprEnd E.CaseIndentOf
         |> P.andThen (\_ -> P.getPosition)
@@ -1102,7 +1271,10 @@ chompCaseOf start preExprComments postExprComments expr exprEnd =
                 in
                 Keyword.of_ E.CaseOf
                     |> P.andThen (\_ -> Space.chompAndCheckIndent E.CaseSpace E.CaseIndentPattern)
-                    |> P.andThen (\comments -> chompCaseBranches start (ofRow > caseRow) preExprComments postExprComments expr comments)
+                    |> P.andThen
+                        (\comments ->
+                            chompCaseBranches start (ofRow > caseRow) preExprComments postExprComments expr comments
+                        )
             )
 
 
@@ -1110,7 +1282,14 @@ chompCaseOf start preExprComments postExprComments expr exprEnd =
 column of the first branch's pattern, so that every later branch must start in
 that column.
 -}
-chompCaseBranches : A.Position -> Bool -> Src.FComments -> Src.FComments -> Src.Expr -> Src.FComments -> Space.Parser E.Case (Src.C1 Src.Expr)
+chompCaseBranches :
+    A.Position
+    -> Bool
+    -> Src.FComments
+    -> Src.FComments
+    -> Src.Expr
+    -> Src.FComments
+    -> Space.Parser E.Case (Src.C1 Src.Expr)
 chompCaseBranches start multiline preExprComments postExprComments expr comments =
     P.withIndent
         (P.recoverConsumed badBranch (chompBranch comments)
@@ -1126,9 +1305,21 @@ chompCaseBranches start multiline preExprComments postExprComments expr comments
 spanning from `start` to the end of the last branch. `multiline` tells whether
 a line break came between `case` and `of`.
 -}
-buildCaseExpr : A.Position -> Bool -> Src.FComments -> Src.FComments -> Src.Expr -> ( Src.C1 (List ( Src.C2 Src.Pattern, Src.C1 Src.Expr )), A.Position ) -> ( Src.C1 Src.Expr, A.Position )
+buildCaseExpr :
+    A.Position
+    -> Bool
+    -> Src.FComments
+    -> Src.FComments
+    -> Src.Expr
+    -> ( Src.C1 (List ( Src.C2 Src.Pattern, Src.C1 Src.Expr )), A.Position )
+    -> ( Src.C1 Src.Expr, A.Position )
 buildCaseExpr start multiline preExprComments postExprComments expr ( ( branchesTrailingComments, branches ), end ) =
-    ( ( branchesTrailingComments, A.at start end (Src.Case (Src.ForceMultiline multiline) ( ( preExprComments, postExprComments ), expr ) branches) )
+    ( ( branchesTrailingComments
+      , A.at
+            start
+            end
+            (Src.Case (Src.ForceMultiline multiline) ( ( preExprComments, postExprComments ), expr ) branches)
+      )
     , end
     )
 
@@ -1140,23 +1331,39 @@ a term.
 chompBranch : Src.FComments -> Space.Parser E.Case (Src.C1 ( Src.C2 Src.Pattern, Src.C1 Src.Expr ))
 chompBranch prePatternComments =
     P.specialize E.CasePattern Pattern.expression
-        |> P.andThen (\( ( postPatternComments, pattern ), patternEnd ) -> chompBranchArrow prePatternComments postPatternComments pattern patternEnd)
+        |> P.andThen
+            (\( ( postPatternComments, pattern ), patternEnd ) ->
+                chompBranchArrow prePatternComments postPatternComments pattern patternEnd
+            )
 
 
 {-| Produces a parser for the `->` after a branch's pattern and the expression
 after it.
 -}
-chompBranchArrow : Src.FComments -> Src.FComments -> Src.Pattern -> A.Position -> Space.Parser E.Case (Src.C1 ( Src.C2 Src.Pattern, Src.C1 Src.Expr ))
+chompBranchArrow :
+    Src.FComments
+    -> Src.FComments
+    -> Src.Pattern
+    -> A.Position
+    -> Space.Parser E.Case (Src.C1 ( Src.C2 Src.Pattern, Src.C1 Src.Expr ))
 chompBranchArrow prePatternComments postPatternComments pattern patternEnd =
     Space.checkIndent patternEnd E.CaseIndentArrow
         |> P.andThen (\_ -> P.word2 '-' '>' E.CaseArrow)
         |> P.andThen (\_ -> Space.chompAndCheckIndent E.CaseSpace E.CaseIndentBranch)
-        |> P.andThen (\preBranchExprComments -> chompBranchExpr prePatternComments postPatternComments pattern preBranchExprComments)
+        |> P.andThen
+            (\preBranchExprComments ->
+                chompBranchExpr prePatternComments postPatternComments pattern preBranchExprComments
+            )
 
 
 {-| Produces a parser for the expression of a `case` branch.
 -}
-chompBranchExpr : Src.FComments -> Src.FComments -> Src.Pattern -> Src.FComments -> Space.Parser E.Case (Src.C1 ( Src.C2 Src.Pattern, Src.C1 Src.Expr ))
+chompBranchExpr :
+    Src.FComments
+    -> Src.FComments
+    -> Src.Pattern
+    -> Src.FComments
+    -> Space.Parser E.Case (Src.C1 ( Src.C2 Src.Pattern, Src.C1 Src.Expr ))
 chompBranchExpr prePatternComments postPatternComments pattern preBranchExprComments =
     P.specialize E.CaseBranch recoveringExpression
         |> P.map (buildBranchResult prePatternComments postPatternComments pattern preBranchExprComments)
@@ -1166,7 +1373,13 @@ chompBranchExpr prePatternComments postPatternComments pattern preBranchExprComm
 comments around them, paired with the comments after the expression and the
 position where it ends.
 -}
-buildBranchResult : Src.FComments -> Src.FComments -> Src.Pattern -> Src.FComments -> ( Src.C1 Src.Expr, A.Position ) -> ( Src.C1 ( Src.C2 Src.Pattern, Src.C1 Src.Expr ), A.Position )
+buildBranchResult :
+    Src.FComments
+    -> Src.FComments
+    -> Src.Pattern
+    -> Src.FComments
+    -> ( Src.C1 Src.Expr, A.Position )
+    -> ( Src.C1 ( Src.C2 Src.Pattern, Src.C1 Src.Expr ), A.Position )
 buildBranchResult prePatternComments postPatternComments pattern preBranchExprComments ( ( trailingComments, branchExpr ), end ) =
     ( ( trailingComments
       , ( ( ( prePatternComments, postPatternComments ), pattern )
@@ -1186,7 +1399,11 @@ latest branch, which go with the next branch if there is one and with the
 whole list otherwise.
 
 -}
-chompCaseEnd : Src.FComments -> List ( Src.C2 Src.Pattern, Src.C1 Src.Expr ) -> A.Position -> Space.Parser E.Case (Src.C1 (List ( Src.C2 Src.Pattern, Src.C1 Src.Expr )))
+chompCaseEnd :
+    Src.FComments
+    -> List ( Src.C2 Src.Pattern, Src.C1 Src.Expr )
+    -> A.Position
+    -> Space.Parser E.Case (Src.C1 (List ( Src.C2 Src.Pattern, Src.C1 Src.Expr )))
 chompCaseEnd prePatternComments branches end =
     P.oneOfWithFallback
         [ Space.checkAligned E.CasePatternAlignment
@@ -1227,7 +1444,10 @@ chompLetFirstDef : Src.FComments -> Space.Parser E.Let (List (Src.C2 (A.Located 
 chompLetFirstDef preDefComments =
     P.withIndent <|
         (P.recoverConsumed badDefinition chompLetDef
-            |> P.andThen (\( ( postDefComments, def ), end ) -> chompLetDefs [ ( ( preDefComments, postDefComments ), def ) ] end)
+            |> P.andThen
+                (\( ( postDefComments, def ), end ) ->
+                    chompLetDefs [ ( ( preDefComments, postDefComments ), def ) ] end
+                )
         )
 
 
@@ -1253,7 +1473,12 @@ chompLetBody start defs bodyComments =
 {-| Returns the `Src.Let` built from `defs` and the body, spanning from `start`
 to the end of the body.
 -}
-buildLetExpr : A.Position -> List (Src.C2 (A.Located Src.Def)) -> Src.FComments -> ( Src.C1 Src.Expr, A.Position ) -> ( Src.C1 Src.Expr, A.Position )
+buildLetExpr :
+    A.Position
+    -> List (Src.C2 (A.Located Src.Def))
+    -> Src.FComments
+    -> ( Src.C1 Src.Expr, A.Position )
+    -> ( Src.C1 Src.Expr, A.Position )
 buildLetExpr start defs bodyComments ( ( trailingComments, body ), end ) =
     ( ( trailingComments, A.at start end (Src.Let defs bodyComments body) ), end )
 
@@ -1272,7 +1497,10 @@ chompLetDefs revDefs end =
     P.oneOfWithFallback
         [ Space.checkAligned E.LetDefAlignment
             |> P.andThen (\_ -> P.recoverConsumed badDefinition chompLetDef)
-            |> P.andThen (\( ( postDefComments, def ), newEnd ) -> chompLetDefs (( ( [], postDefComments ), def ) :: revDefs) newEnd)
+            |> P.andThen
+                (\( ( postDefComments, def ), newEnd ) ->
+                    chompLetDefs (( ( [], postDefComments ), def ) :: revDefs) newEnd
+                )
         ]
         ( List.reverse revDefs, end )
 
@@ -1320,13 +1548,21 @@ chompDefinitionBody ((A.At (A.Region start _) name) as aname) =
 definition it annotates, or otherwise the arguments and body of an unannotated
 definition.
 -}
-chompDefinitionEqualsOrType : A.Position -> Name.Name -> A.Located Name.Name -> Src.FComments -> Space.Parser E.Def (Src.C1 (A.Located Src.Def))
+chompDefinitionEqualsOrType :
+    A.Position
+    -> Name.Name
+    -> A.Located Name.Name
+    -> Src.FComments
+    -> Space.Parser E.Def (Src.C1 (A.Located Src.Def))
 chompDefinitionEqualsOrType start name aname postNameComments =
     P.oneOf E.DefEquals
         [ P.word1 ':' E.DefEquals
             |> P.andThen (\_ -> Space.chompAndCheckIndent E.DefSpace E.DefIndentType)
             |> P.andThen (\preTypeComments -> P.specialize E.DefType (Type.expression preTypeComments))
-            |> P.andThen (\( ( ( preTipeComments, postTipeComments, _ ), tipe ), _ ) -> chompDefinitionAfterType start name postNameComments preTipeComments postTipeComments tipe)
+            |> P.andThen
+                (\( ( ( preTipeComments, postTipeComments, _ ), tipe ), _ ) ->
+                    chompDefinitionAfterType start name postNameComments preTipeComments postTipeComments tipe
+                )
         , chompDefArgsAndBody start aname Nothing postNameComments []
         ]
 
@@ -1338,17 +1574,32 @@ The definition must start in the same column as the annotation and repeat the
 name; a different name fails with `E.DefNameMatch`.
 
 -}
-chompDefinitionAfterType : A.Position -> Name.Name -> Src.FComments -> Src.FComments -> Src.FComments -> Src.Type -> Space.Parser E.Def (Src.C1 (A.Located Src.Def))
+chompDefinitionAfterType :
+    A.Position
+    -> Name.Name
+    -> Src.FComments
+    -> Src.FComments
+    -> Src.FComments
+    -> Src.Type
+    -> Space.Parser E.Def (Src.C1 (A.Located Src.Def))
 chompDefinitionAfterType start name postNameComments preTipeComments postTipeComments tipe =
     Space.checkAligned E.DefAlignment
         |> P.andThen (\_ -> Var.matchingLower E.DefNameRepeat E.DefNameMatch name)
-        |> P.andThen (\defName -> chompDefinitionWithType start defName postNameComments preTipeComments postTipeComments tipe)
+        |> P.andThen
+            (\defName -> chompDefinitionWithType start defName postNameComments preTipeComments postTipeComments tipe)
 
 
 {-| Produces a parser for the arguments and body of a definition whose name
 `defName` has been read after its annotation, attaching the annotation to it.
 -}
-chompDefinitionWithType : A.Position -> A.Located Name.Name -> Src.FComments -> Src.FComments -> Src.FComments -> Src.Type -> Space.Parser E.Def (Src.C1 (A.Located Src.Def))
+chompDefinitionWithType :
+    A.Position
+    -> A.Located Name.Name
+    -> Src.FComments
+    -> Src.FComments
+    -> Src.FComments
+    -> Src.Type
+    -> Space.Parser E.Def (Src.C1 (A.Located Src.Def))
 chompDefinitionWithType start defName postNameComments preTipeComments postTipeComments tipe =
     Space.chompAndCheckIndent E.DefSpace E.DefIndentEquals
         |> P.andThen
@@ -1384,7 +1635,10 @@ chompDefArgsAndBody start name tipe trailingComments revArgs =
             |> P.andThen
                 (\arg ->
                     Space.chompAndCheckIndent E.DefSpace E.DefIndentEquals
-                        |> P.andThen (\comments -> chompDefArgsAndBody start name tipe comments (( trailingComments, arg ) :: revArgs))
+                        |> P.andThen
+                            (\comments ->
+                                chompDefArgsAndBody start name tipe comments (( trailingComments, arg ) :: revArgs)
+                            )
                 )
         , P.word1 '=' E.DefEquals
             |> P.andThen (\_ -> Space.chompAndCheckIndent E.DefSpace E.DefIndentBody)
@@ -1393,7 +1647,17 @@ chompDefArgsAndBody start name tipe trailingComments revArgs =
                     P.specialize E.DefBody recoveringExpression
                         |> P.map
                             (\( ( comments, body ), end ) ->
-                                ( ( comments, A.at start end (Src.Define name (List.reverse revArgs) ( trailingComments ++ preExpressionComments, body ) tipe) )
+                                ( ( comments
+                                  , A.at
+                                        start
+                                        end
+                                        (Src.Define
+                                            name
+                                            (List.reverse revArgs)
+                                            ( trailingComments ++ preExpressionComments, body )
+                                            tipe
+                                        )
+                                  )
                                 , end
                                 )
                             )
@@ -1441,12 +1705,18 @@ chompDestructBody : A.Position -> Src.Pattern -> Src.FComments -> Space.Parser E
 chompDestructBody start pattern preEqualSignComments =
     P.word1 '=' E.DestructEquals
         |> P.andThen (\_ -> Space.chompAndCheckIndent E.DestructSpace E.DestructIndentBody)
-        |> P.andThen (\preExpressionComments -> chompDestructExpr start pattern preEqualSignComments preExpressionComments)
+        |> P.andThen
+            (\preExpressionComments -> chompDestructExpr start pattern preEqualSignComments preExpressionComments)
 
 
 {-| Produces a parser for the value of a destructuring definition.
 -}
-chompDestructExpr : A.Position -> Src.Pattern -> Src.FComments -> Src.FComments -> Space.Parser E.Destruct (Src.C1 (A.Located Src.Def))
+chompDestructExpr :
+    A.Position
+    -> Src.Pattern
+    -> Src.FComments
+    -> Src.FComments
+    -> Space.Parser E.Destruct (Src.C1 (A.Located Src.Def))
 chompDestructExpr start pattern preEqualSignComments preExpressionComments =
     P.specialize E.DestructBody expression
         |> P.map (buildDestructDef start pattern preEqualSignComments preExpressionComments)
@@ -1456,7 +1726,13 @@ chompDestructExpr start pattern preEqualSignComments preExpressionComments =
 comments before and after the `=` together, spanning from `start` to the end of
 the value.
 -}
-buildDestructDef : A.Position -> Src.Pattern -> Src.FComments -> Src.FComments -> ( Src.C1 Src.Expr, A.Position ) -> ( Src.C1 (A.Located Src.Def), A.Position )
+buildDestructDef :
+    A.Position
+    -> Src.Pattern
+    -> Src.FComments
+    -> Src.FComments
+    -> ( Src.C1 Src.Expr, A.Position )
+    -> ( Src.C1 (A.Located Src.Def), A.Position )
 buildDestructDef start pattern preEqualSignComments preExpressionComments ( ( comments, expr ), end ) =
     ( ( comments, A.at start end (Src.Destruct pattern ( preEqualSignComments ++ preExpressionComments, expr )) )
     , end

@@ -316,17 +316,30 @@ suite =
         [ Test.test "a game downloaded from an address is in the list"
             (\() ->
                 downloaded rom
-                    |> (\model -> ( List.map (\game -> ( game.title, game.address )) model.games, model.notice, model.address ))
-                    |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], GameBoy.Downloaded "my-game", "example.com/my-game.gb" )
+                    |> (\model ->
+                            ( List.map (\game -> ( game.title, game.address )) model.games
+                            , model.notice
+                            , model.address
+                            )
+                       )
+                    |> Expect.equal
+                        ( [ ( "my-game", "https://example.com/my-game.gb" ) ]
+                        , GameBoy.Downloaded "my-game"
+                        , "example.com/my-game.gb"
+                        )
             )
-        , refuses "a web page isn't a game" (Bytes.Encode.encode (Bytes.Encode.string "<html></html>")) "it isn't a Game Boy game."
+        , refuses
+            "a web page isn't a game"
+            (Bytes.Encode.encode (Bytes.Encode.string "<html></html>"))
+            "it isn't a Game Boy game."
         , Test.test "Browse Archive opens the built-in collection without typing"
             (\() ->
                 GameBoy.init
                     |> click GameBoy.Types.DownloadAddressButton
                     |> .download
                     |> Maybe.map .address
-                    |> Expect.equal (Just "https://archive.org/download/game-boy-and-game-boy-color-complete-collection")
+                    |> Expect.equal
+                        (Just "https://archive.org/download/game-boy-and-game-boy-color-complete-collection")
             )
         , Test.test "an Archive item lists public .gb files and downloads the selected game"
             (\() ->
@@ -336,10 +349,19 @@ suite =
 
                     archiveList =
                         GameBoy.init
-                            |> GameBoy.onTextInput TestEvent.event GameBoy.Types.AddressInput "https://archive.org/download/demo/"
+                            |> GameBoy.onTextInput
+                                TestEvent.event
+                                GameBoy.Types.AddressInput
+                                "https://archive.org/download/demo/"
                             |> Tuple.first
                             |> click GameBoy.Types.DownloadAddressButton
-                            |> GameBoy.gotHttpRequest (GameBoy.RomRequest 0) (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string metadata)) })
+                            |> GameBoy.gotHttpRequest
+                                (GameBoy.RomRequest 0)
+                                (Ok
+                                    { status = 200
+                                    , body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string metadata))
+                                    }
+                                )
                             |> Tuple.first
                 in
                 archiveList
@@ -350,9 +372,15 @@ suite =
                     |> List.map .address
                     |> Expect.equal [ "https://archive.org/download/demo/Demo%20%231.gb" ]
             )
-        , refuses "a zip file" (Bytes.Encode.encode (Bytes.Encode.string "PK zipped")) "it is a zip file. The address has to be of the game itself (a .gb file)."
+        , refuses
+            "a zip file"
+            (Bytes.Encode.encode (Bytes.Encode.string "PK zipped"))
+            "it is a zip file. The address has to be of the game itself (a .gb file)."
         , refuses "a game for the Color only" (romWith [ ( 0x0143, 0xC0 ) ]) "it only works on a Game Boy Color."
-        , refuses "a cartridge elmboy doesn't know" (romWith [ ( 0x0147, 0xFC ) ]) "The emulator can't play this kind of cartridge."
+        , refuses
+            "a cartridge elmboy doesn't know"
+            (romWith [ ( 0x0147, 0xFC ) ])
+            "The emulator can't play this kind of cartridge."
         , Test.test "a cartridge that can rumble works"
             (\() ->
                 downloaded (romWith [ ( 0x0147, 0x1E ) ])
@@ -388,9 +416,12 @@ suite =
                                 List.map (\sound -> Time.posixToMillis sound.startAt) playing.sounds
                         in
                         Expect.all
-                            [ \() -> Maybe.map (\{ image } -> Array.length image.chunks) playing.screen |> Expect.equal (Just 25)
+                            [ \() ->
+                                Maybe.map (\{ image } -> Array.length image.chunks) playing.screen
+                                    |> Expect.equal (Just 25)
                             , \() -> List.length starts |> Expect.atLeast 5
-                            , \() -> List.map2 (-) starts (List.drop 1 starts) |> List.filter ((/=) 20) |> Expect.equal []
+                            , \() ->
+                                List.map2 (-) starts (List.drop 1 starts) |> List.filter ((/=) 20) |> Expect.equal []
                             ]
                             ()
 
@@ -410,7 +441,10 @@ suite =
             (\() ->
                 let
                     left =
-                        downloaded rom |> click (GameBoy.Types.PlayButton 0) |> frames 5 |> click GameBoy.Types.GamesButton
+                        downloaded rom
+                            |> click (GameBoy.Types.PlayButton 0)
+                            |> frames 5
+                            |> click GameBoy.Types.GamesButton
                 in
                 Expect.all
                     [ \() -> GameBoy.isRunning left |> Expect.equal False
@@ -426,7 +460,10 @@ suite =
             (\() ->
                 let
                     paused =
-                        downloaded rom |> click (GameBoy.Types.PlayButton 0) |> frames 30 |> click GameBoy.Types.PauseButton
+                        downloaded rom
+                            |> click (GameBoy.Types.PlayButton 0)
+                            |> frames 30
+                            |> click GameBoy.Types.PauseButton
 
                     screenOf model =
                         Maybe.andThen .screen model.playing
@@ -442,7 +479,8 @@ suite =
                     , \() -> screenOf brighter |> Expect.notEqual (screenOf paused)
                     , \() -> screenOf lessContrast |> Expect.notEqual (screenOf paused)
                     , \() -> slide GameBoy.Types.Brightness 0.52 brighter |> screenOf |> Expect.equal (screenOf paused)
-                    , \() -> slide GameBoy.Types.Contrast 0.52 lessContrast |> screenOf |> Expect.equal (screenOf paused)
+                    , \() ->
+                        slide GameBoy.Types.Contrast 0.52 lessContrast |> screenOf |> Expect.equal (screenOf paused)
                     ]
                     ()
             )
@@ -540,7 +578,23 @@ suite =
                     samples =
                         List.map2 Tuple.pair
                             (List.range 0x30 0x3F)
-                            [ 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF ]
+                            [ 0x01
+                            , 0x23
+                            , 0x45
+                            , 0x67
+                            , 0x89
+                            , 0xAB
+                            , 0xCD
+                            , 0xEF
+                            , 0x01
+                            , 0x23
+                            , 0x45
+                            , 0x67
+                            , 0x89
+                            , 0xAB
+                            , 0xCD
+                            , 0xEF
+                            ]
                             ++ [ ( 0x1A, 0x80 ), ( 0x1C, 0x20 ), ( 0x1D, 0x00 ), ( 0x1E, 0x84 ) ]
                             |> soundAfterWrites 10
                 in
@@ -572,7 +626,10 @@ suite =
             (\() ->
                 let
                     saved =
-                        downloaded rom |> click (GameBoy.Types.PlayButton 0) |> frames 5 |> click GameBoy.Types.SaveStateButton
+                        downloaded rom
+                            |> click (GameBoy.Types.PlayButton 0)
+                            |> frames 5
+                            |> click GameBoy.Types.SaveStateButton
 
                     machine model =
                         Maybe.map .machine model.playing
@@ -581,12 +638,17 @@ suite =
                         saved |> frames 5
 
                     loadedAgain =
-                        later |> click GameBoy.Types.GamesButton |> click (GameBoy.Types.PlayButton 0) |> key (Keyboard.Character "l")
+                        later
+                            |> click GameBoy.Types.GamesButton
+                            |> click (GameBoy.Types.PlayButton 0)
+                            |> key (Keyboard.Character "l")
                 in
                 Expect.all
                     [ \() -> machine later |> Expect.notEqual (machine saved)
                     , \() -> machine loadedAgain |> Expect.equal (machine saved)
-                    , \() -> Maybe.map .stateNotice loadedAgain.playing |> Expect.equal (Just (GameBoy.StateLoaded GameBoy.Types.Slot1))
+                    , \() ->
+                        Maybe.map .stateNotice loadedAgain.playing
+                            |> Expect.equal (Just (GameBoy.StateLoaded GameBoy.Types.Slot1))
                     ]
                     ()
             )
@@ -637,7 +699,9 @@ suite =
                                   , authors = [ "Jaensche" ]
                                   , license = Just "GPL-3.0-only"
                                   , address = "https://hh3.gbdev.io/static/database-gb/entries/pocket-dragster/PocketDragster.gb"
-                                  , picture = Just "https://hh3.gbdev.io/static/database-gb/entries/pocket-dragster/shots/title%231.png"
+                                  , picture =
+                                        Just
+                                            "https://hh3.gbdev.io/static/database-gb/entries/pocket-dragster/shots/title%231.png"
                                   }
                                 , { title = "Max Pirate"
                                   , authors = [ "Lemmy Hawkins" ]
@@ -701,7 +765,11 @@ suite =
                     start =
                         GameBoy.gotHttpRequest
                             (GameBoy.CatalogueRequest 1)
-                            (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string manyGames)) })
+                            (Ok
+                                { status = 200
+                                , body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string manyGames))
+                                }
+                            )
                             { init | catalogue = GameBoy.LoadingPage 1 [] }
 
                     init =
@@ -733,7 +801,11 @@ suite =
             (\() ->
                 [ GameBoy.CatalogueRequest 2, GameBoy.RomRequest 7, GameBoy.PictureRequest 9 ]
                     |> List.map (\id -> GameBoy.stringToRequestId (String.split "_" (GameBoy.requestIdToString id)))
-                    |> Expect.equal [ Just (GameBoy.CatalogueRequest 2), Just (GameBoy.RomRequest 7), Just (GameBoy.PictureRequest 9) ]
+                    |> Expect.equal
+                        [ Just (GameBoy.CatalogueRequest 2)
+                        , Just (GameBoy.RomRequest 7)
+                        , Just (GameBoy.PictureRequest 9)
+                        ]
             )
         , Test.test "addresses"
             (\() ->

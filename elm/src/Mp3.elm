@@ -181,7 +181,9 @@ sampleRates =
 
 headerAt : Int -> Bytes -> Maybe Header
 headerAt pos bytes =
-    Bytes.Decode.decode (Bytes.Decode.map2 (\_ word -> word) (Bytes.Decode.bytes pos) (Bytes.Decode.unsignedInt32 Bytes.BE)) bytes
+    Bytes.Decode.decode
+        (Bytes.Decode.map2 (\_ word -> word) (Bytes.Decode.bytes pos) (Bytes.Decode.unsignedInt32 Bytes.BE))
+        bytes
         |> Maybe.andThen parseHeader
 
 
@@ -252,7 +254,11 @@ search read like pos end buffer0 =
                     after =
                         bufferAt read (pos + header.size) buffer
                 in
-                if headerAt (pos + header.size - after.from) after.bytes |> Maybe.andThen (sameKind (Just header)) |> (/=) Nothing then
+                if
+                    headerAt (pos + header.size - after.from) after.bytes
+                        |> Maybe.andThen (sameKind (Just header))
+                        |> (/=) Nothing
+                then
                     Just { at = pos, header = header, buffer = buffer }
 
                 else
@@ -422,9 +428,17 @@ readTag header frame =
                         -- The parts there may be before the encoder's name: how many
                         -- frames, how many bytes, a table of where to seek to, and a quality.
                         Bytes.Decode.bytes
-                            (4 * Bitwise.and 1 flags + 2 * Bitwise.and 2 flags + 25 * Bitwise.and 4 flags + Bitwise.shiftRightBy 1 (Bitwise.and 8 flags))
+                            (4
+                                * Bitwise.and 1 flags
+                                + 2
+                                * Bitwise.and 2 flags
+                                + 25
+                                * Bitwise.and 4 flags
+                                + Bitwise.shiftRightBy 1 (Bitwise.and 8 flags)
+                            )
                     )
-                |> Bytes.Decode.andThen (\_ -> Bytes.Decode.map2 Tuple.pair Bytes.Decode.unsignedInt8 (Bytes.Decode.bytes 20))
+                |> Bytes.Decode.andThen
+                    (\_ -> Bytes.Decode.map2 Tuple.pair Bytes.Decode.unsignedInt8 (Bytes.Decode.bytes 20))
                 |> Bytes.Decode.andThen
                     (\( name, _ ) ->
                         Bytes.Decode.map2
@@ -613,7 +627,12 @@ decodeFrames stepsLeft read to decoder =
 
 {-| A frame's header, side information (which says how the rest is coded) and main data.
 -}
-nextFrame : Read -> Maybe Header -> Int -> Buffer -> Maybe { header : Header, side : Bytes, main : Bytes, end : Int, buffer : Buffer }
+nextFrame :
+    Read
+    -> Maybe Header
+    -> Int
+    -> Buffer
+    -> Maybe { header : Header, side : Bytes, main : Bytes, end : Int, buffer : Buffer }
 nextFrame read like pos buffer =
     findFrame read like pos buffer
         |> Maybe.andThen
@@ -649,7 +668,9 @@ nextFrame read like pos buffer =
                 in
                 Bytes.Decode.decode
                     (Bytes.Decode.map3
-                        (\_ sideBytes main -> { header = found.header, side = sideBytes, main = main, end = end, buffer = whole })
+                        (\_ sideBytes main ->
+                            { header = found.header, side = sideBytes, main = main, end = end, buffer = whole }
+                        )
                         (Bytes.Decode.bytes sideAt)
                         (Bytes.Decode.bytes side)
                         (Bytes.Decode.bytes (max 0 (min (end - whole.from) (Bytes.width whole.bytes) - sideAt - side)))
@@ -681,7 +702,13 @@ dropBytes count bytes =
         bytes
 
     else
-        Bytes.Decode.decode (Bytes.Decode.map2 (\_ rest -> rest) (Bytes.Decode.bytes count) (Bytes.Decode.bytes (Bytes.width bytes - count))) bytes
+        Bytes.Decode.decode
+            (Bytes.Decode.map2
+                (\_ rest -> rest)
+                (Bytes.Decode.bytes count)
+                (Bytes.Decode.bytes (Bytes.width bytes - count))
+            )
+            bytes
             |> Maybe.withDefault noBytes
 
 
@@ -725,9 +752,22 @@ next read (Decoder decoder) =
                                 List.map (\_ -> ( silentSpectrum, silentSpectrum )) side.granules
 
                             else
-                                readGranules header words (8 * Bytes.width all) (8 * start) side.granules FlatArray.empty FlatArray.empty []
+                                readGranules
+                                    header
+                                    words
+                                    (8 * Bytes.width all)
+                                    (8 * start)
+                                    side.granules
+                                    FlatArray.empty
+                                    FlatArray.empty
+                                    []
 
-                        go : List ( Spectrum, Spectrum ) -> Channel -> Channel -> List (FlatArray Float) -> ( FlatArray Float, Decoder )
+                        go :
+                            List ( Spectrum, Spectrum )
+                            -> Channel
+                            -> Channel
+                            -> List (FlatArray Float)
+                            -> ( FlatArray Float, Decoder )
                         go granules left right done =
                             case granules of
                                 ( leftSpectrum, rightSpectrum ) :: rest ->
@@ -1058,7 +1098,11 @@ partBands header part =
         let
             short : List Int -> List Band
             short widths =
-                List.concatMap (\width -> [ { width = width, window = 0 }, { width = width, window = 1 }, { width = width, window = 2 } ]) widths
+                List.concatMap
+                    (\width ->
+                        [ { width = width, window = 0 }, { width = width, window = 1 }, { width = width, window = 2 } ]
+                    )
+                    widths
         in
         if part.mixed then
             List.take (mixedLongBands header) long ++ short (List.drop 3 (bandWidths header.rate shortBands))
@@ -1159,7 +1203,10 @@ readScaleFactors header intensityRight part words before pos =
                         ( done ++ factors, end )
 
                 ( all, after ) =
-                    List.foldl group ( [], pos ) [ ( 0, 6, firstBits ), ( 1, 5, firstBits ), ( 2, 5, secondBits ), ( 3, 5, secondBits ) ]
+                    List.foldl
+                        group
+                        ( [], pos )
+                        [ ( 0, 6, firstBits ), ( 1, 5, firstBits ), ( 2, 5, secondBits ), ( 3, 5, secondBits ) ]
             in
             result part.preflag ( all, [], after )
 
@@ -1179,7 +1226,13 @@ readScaleFactors header intensityRight part words before pos =
                         ( 3, [ half // 36, modBy 36 half // 6, modBy 6 half, 0 ] )
 
                     else if half < 244 then
-                        ( 4, [ Bitwise.and 3 ((half - 180) // 16), Bitwise.and 3 ((half - 180) // 4), Bitwise.and 3 (half - 180), 0 ] )
+                        ( 4
+                        , [ Bitwise.and 3 ((half - 180) // 16)
+                          , Bitwise.and 3 ((half - 180) // 4)
+                          , Bitwise.and 3 (half - 180)
+                          , 0
+                          ]
+                        )
 
                     else
                         ( 5, [ (half - 244) // 3, modBy 3 (half - 244), 0, 0 ] )
@@ -1276,7 +1329,16 @@ silentSpectrum =
     { lines = FlatArray.empty, used = 0, blockType = 0, longBlocks = 32 }
 
 
-readGranules : Header -> FlatArray Int -> Int -> Int -> List ( Part, Part ) -> FlatArray Int -> FlatArray Int -> List ( Spectrum, Spectrum ) -> List ( Spectrum, Spectrum )
+readGranules :
+    Header
+    -> FlatArray Int
+    -> Int
+    -> Int
+    -> List ( Part, Part )
+    -> FlatArray Int
+    -> FlatArray Int
+    -> List ( Spectrum, Spectrum )
+    -> List ( Spectrum, Spectrum )
 readGranules header words total pos parts leftBefore rightBefore done =
     case parts of
         ( leftPart, rightPart ) :: rest ->
@@ -1289,7 +1351,15 @@ readGranules header words total pos parts leftBefore rightBefore done =
                     pos + leftPart.bits
             in
             if header.channels == 1 then
-                readGranules header words total rightPos rest leftFactors.factors rightBefore (( finishLines header leftPart left, silentSpectrum ) :: done)
+                readGranules
+                    header
+                    words
+                    total
+                    rightPos
+                    rest
+                    leftFactors.factors
+                    rightBefore
+                    (( finishLines header leftPart left, silentSpectrum ) :: done)
 
             else
                 let
@@ -1409,7 +1479,12 @@ readPairs words table escape end state =
 
     else if FlatArray.isEmpty table.entries then
         -- Table 0: no bits, all zeros.
-        readPairs words table escape end { state | index = state.index + 2, left = state.left - 2, lines = 0 :: 0 :: state.lines }
+        readPairs
+            words
+            table
+            escape
+            end
+            { state | index = state.index + 2, left = state.left - 2, lines = 0 :: 0 :: state.lines }
 
     else
         let
@@ -1442,7 +1517,10 @@ readPairs words table escape end state =
             , left = state.left - 2
             , gain = state.gain
             , bands = state.bands
-            , lines = readValue words escape second secondAt state.gain :: readValue words escape first firstAt state.gain :: state.lines
+            , lines =
+                readValue words escape second secondAt state.gain
+                    :: readValue words escape first firstAt state.gain
+                    :: state.lines
             }
 
 
@@ -1550,7 +1628,12 @@ readQuads stepsLeft words countTable end state =
                                     :: ready.lines
                         }
             in
-            readQuads (stepsLeft - 1) words countTable end ({ state | pos = signsAt } |> one 8 |> one 4 |> one 2 |> one 1)
+            readQuads
+                (stepsLeft - 1)
+                words
+                countTable
+                end
+                ({ state | pos = signsAt } |> one 8 |> one 4 |> one 2 |> one 1)
 
 
 nextBand : Lines -> Lines
@@ -1571,7 +1654,10 @@ nextBand state =
 -}
 ones : Int -> Int
 ones value =
-    Bitwise.and 1 value + Bitwise.and 1 (Bitwise.shiftRightBy 1 value) + Bitwise.and 1 (Bitwise.shiftRightBy 2 value) + Bitwise.and 1 (Bitwise.shiftRightBy 3 value)
+    Bitwise.and 1 value
+        + Bitwise.and 1 (Bitwise.shiftRightBy 1 value)
+        + Bitwise.and 1 (Bitwise.shiftRightBy 2 value)
+        + Bitwise.and 1 (Bitwise.shiftRightBy 3 value)
 
 
 
@@ -1614,7 +1700,9 @@ stereo header part factors left right =
                     )
         in
         if header.midSide then
-            ( mix (\mid side -> (mid + side) * sqrtHalf) Tuple.first, mix (\mid side -> (mid - side) * sqrtHalf) Tuple.second )
+            ( mix (\mid side -> (mid + side) * sqrtHalf) Tuple.first
+            , mix (\mid side -> (mid - side) * sqrtHalf) Tuple.second
+            )
 
         else
             ( mix (\l _ -> l) Tuple.first, mix (\_ r -> r) Tuple.second )
@@ -1653,7 +1741,9 @@ intensityShares header part factors bands right =
                     , start + band.width
                     , { index = index
                       , window = band.window
-                      , any = FlatArray.slice start (start + band.width) right |> FlatArray.foldl (\x any -> any || x /= 0) False
+                      , any =
+                            FlatArray.slice start (start + band.width) right
+                                |> FlatArray.foldl (\x any -> any || x /= 0) False
                       }
                         :: done
                     )
@@ -1717,7 +1807,11 @@ intensityShares header part factors bands right =
 
         -- Down from the last band: in each short block, and in the long ones, until one that
         -- has lines.
-        go : List { index : Int, window : Int, any : Bool } -> { long : Bool, first : Bool, second : Bool, third : Bool } -> List ( Float, Float ) -> List ( Float, Float )
+        go :
+            List { index : Int, window : Int, any : Bool }
+            -> { long : Bool, first : Bool, second : Bool, third : Bool }
+            -> List ( Float, Float )
+            -> List ( Float, Float )
         go rest found done =
             case rest of
                 band :: lower ->
@@ -1735,7 +1829,9 @@ intensityShares header part factors bands right =
                                     { found | third = found.third || band.any }
 
                                 _ ->
-                                    { found | long = found.long || found.first || found.second || found.third || band.any }
+                                    { found
+                                        | long = found.long || found.first || found.second || found.third || band.any
+                                    }
 
                         reached : Bool
                         reached =
@@ -1851,7 +1947,10 @@ smooth lines i =
         number i lines * number inBand smoothKeep + number (i - 2 * inBand - 1) lines * number inBand smoothMix
 
     else if inBand >= 10 && i < 558 then
-        number i lines * number (17 - inBand) smoothKeep - number (i + 35 - 2 * inBand) lines * number (17 - inBand) smoothMix
+        number i lines
+            * number (17 - inBand) smoothKeep
+            - number (i + 35 - 2 * inBand) lines
+            * number (17 - inBand) smoothMix
 
     else
         number i lines
@@ -1886,7 +1985,9 @@ blockOrder header part =
                         List.range start (start + band.width - 1) ++ go (start + band.width) rest
 
                     else
-                        List.concatMap (\i -> [ start + i, start + band.width + i, start + 2 * band.width + i ]) (List.range 0 (band.width - 1))
+                        List.concatMap
+                            (\i -> [ start + i, start + band.width + i, start + 2 * band.width + i ])
+                            (List.range 0 (band.width - 1))
                             ++ go (start + 3 * band.width) (List.drop 2 rest)
 
                 [] ->
@@ -1904,7 +2005,10 @@ shortOrders =
             List.foldl
                 (\width ( start, done ) ->
                     ( start + 3 * width
-                    , List.foldl (\i acc -> (start + 2 * width + i) :: (start + width + i) :: (start + i) :: acc) done (List.range 0 (width - 1))
+                    , List.foldl
+                        (\i acc -> (start + 2 * width + i) :: (start + width + i) :: (start + i) :: acc)
+                        done
+                        (List.range 0 (width - 1))
                     )
                 )
                 ( 0, [] )
@@ -2368,8 +2472,24 @@ cosines bands time done =
         odd : Sixteen
         odd =
             cosineSixteen
-                { a = difference 0, b = difference 1, c = difference 2, d = difference 3, e = difference 4, f = difference 5, g = difference 6, h = difference 7 }
-                { a = difference 8, b = difference 9, c = difference 10, d = difference 11, e = difference 12, f = difference 13, g = difference 14, h = difference 15 }
+                { a = difference 0
+                , b = difference 1
+                , c = difference 2
+                , d = difference 3
+                , e = difference 4
+                , f = difference 5
+                , g = difference 6
+                , h = difference 7
+                }
+                { a = difference 8
+                , b = difference 9
+                , c = difference 10
+                , d = difference 11
+                , e = difference 12
+                , f = difference 13
+                , g = difference 14
+                , h = difference 15
+                }
 
         -- `evens` has numbers 0, 4, 8... of the 32 and `odds` 2, 6, 10...
         ee : Eight
@@ -2444,8 +2564,26 @@ cosineSixteen x y =
                 ((x.g - y.b) * number 22 halfSecants)
                 ((x.h - y.a) * number 23 halfSecants)
     in
-    { evens = cosineEight (x.a + y.h) (x.b + y.g) (x.c + y.f) (x.d + y.e) (x.e + y.d) (x.f + y.c) (x.g + y.b) (x.h + y.a)
-    , odds = { a = odd.a + odd.b, b = odd.b + odd.c, c = odd.c + odd.d, d = odd.d + odd.e, e = odd.e + odd.f, f = odd.f + odd.g, g = odd.g + odd.h, h = odd.h }
+    { evens =
+        cosineEight
+            (x.a + y.h)
+            (x.b + y.g)
+            (x.c + y.f)
+            (x.d + y.e)
+            (x.e + y.d)
+            (x.f + y.c)
+            (x.g + y.b)
+            (x.h + y.a)
+    , odds =
+        { a = odd.a + odd.b
+        , b = odd.b + odd.c
+        , c = odd.c + odd.d
+        , d = odd.d + odd.e
+        , e = odd.e + odd.f
+        , f = odd.f + odd.g
+        , g = odd.g + odd.h
+        , h = odd.h
+        }
     }
 
 
@@ -2952,7 +3090,8 @@ escapeBits index =
 
 escapes : FlatArray Int
 escapes =
-    FlatArray.fromList [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 8, 10, 13, 4, 5, 6, 7, 8, 9, 11, 13 ]
+    FlatArray.fromList
+        [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 8, 10, 13, 4, 5, 6, 7, 8, 9, 11, 13 ]
 
 
 {-| The codes of four values of 0 or 1 at a time, for each 6 bits.

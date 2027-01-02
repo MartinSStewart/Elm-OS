@@ -335,7 +335,15 @@ first.
 tail position, so Elm compiles it to a loop.
 
 -}
-consSpineGo : A.Region -> Can.Pattern -> Can.Pattern -> E.PExpected Type -> State -> List ConsFrame -> IO.State -> ( IO.State, ( State, List ConsFrame ) )
+consSpineGo :
+    A.Region
+    -> Can.Pattern
+    -> Can.Pattern
+    -> E.PExpected Type
+    -> State
+    -> List ConsFrame
+    -> IO.State
+    -> ( IO.State, ( State, List ConsFrame ) )
 consSpineGo region headPattern tailPattern expectation state frames s0 =
     let
         ( s1, entryVar ) =
@@ -471,9 +479,16 @@ addTupleWithIds region a b cs expectation state =
                                                     let
                                                         tupleCon : Type.Constraint
                                                         tupleCon =
-                                                            Type.CPattern region E.PTuple (Type.TupleN aType bType (Maybe.map Type.VarN cVar)) expectation
+                                                            Type.CPattern
+                                                                region
+                                                                E.PTuple
+                                                                (Type.TupleN aType bType (Maybe.map Type.VarN cVar))
+                                                                expectation
                                                     in
-                                                    State headers (aVar :: bVar :: Maybe.toList cVar ++ vars) (tupleCon :: revCons)
+                                                    State
+                                                        headers
+                                                        (aVar :: bVar :: Maybe.toList cVar ++ vars)
+                                                        (tupleCon :: revCons)
                                                 )
                                     )
                         )
@@ -514,7 +529,16 @@ The same parameter variables are used for every argument's declared type, so
 two arguments that share a type parameter get the same type.
 
 -}
-addCtorWithIds : A.Region -> ModuleName.Canonical -> Name.Name -> List Name.Name -> Name.Name -> List Can.PatternCtorArg -> E.PExpected Type -> State -> IO State
+addCtorWithIds :
+    A.Region
+    -> ModuleName.Canonical
+    -> Name.Name
+    -> List Name.Name
+    -> Name.Name
+    -> List Can.PatternCtorArg
+    -> E.PExpected Type
+    -> State
+    -> IO State
 addCtorWithIds region home typeName typeVarNames ctorName args expectation state =
     IO.traverseList (\name -> IO.map (Tuple.pair name) (Type.nameToFlex name)) typeVarNames
         |> IO.andThen

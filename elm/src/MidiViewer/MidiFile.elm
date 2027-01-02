@@ -99,7 +99,8 @@ decodeHeader =
                 else
                     Bytes.Decode.map3 Header uint16 uint16 uint16
                         -- Quietly eat any extra bytes in a non-standard size chunk.
-                        |> Bytes.Decode.andThen (\header -> Bytes.Decode.bytes (chunkSize - 6) |> Bytes.Decode.map (\_ -> header))
+                        |> Bytes.Decode.andThen
+                            (\header -> Bytes.Decode.bytes (chunkSize - 6) |> Bytes.Decode.map (\_ -> header))
             )
 
 
@@ -163,13 +164,17 @@ trackStep state =
                                 -- SysEx: skipped, and it cancels running status.
                                 varInt
                                     |> Bytes.Decode.andThen Bytes.Decode.bytes
-                                    |> Bytes.Decode.map (\_ -> Bytes.Decode.Loop { state | tick = tick, status = Nothing })
+                                    |> Bytes.Decode.map
+                                        (\_ -> Bytes.Decode.Loop { state | tick = tick, status = Nothing })
 
                             else if byte == 0xFF then
                                 Bytes.Decode.map2
                                     Tuple.pair
                                     Bytes.Decode.unsignedInt8
-                                    (varInt |> Bytes.Decode.andThen (\length -> decodeRepeat length Bytes.Decode.unsignedInt8))
+                                    (varInt
+                                        |> Bytes.Decode.andThen
+                                            (\length -> decodeRepeat length Bytes.Decode.unsignedInt8)
+                                    )
                                     |> Bytes.Decode.map
                                         (\( metaType, payload ) ->
                                             case ( metaType, payload ) of

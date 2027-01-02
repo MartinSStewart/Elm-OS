@@ -95,7 +95,16 @@ type Next
     | Match (List ( Interpreter.Types.Pattern, Interpreter.Types.Expression )) Interpreter.Types.Scope Next
     | FieldOf String Next
     | UpdateFields (List ( String, Interpreter.Types.Expression )) Interpreter.Types.Scope Next
-    | FieldsLeft (Dict String Interpreter.Types.Value) String (List ( String, Interpreter.Types.Expression )) Interpreter.Types.Scope Next
+    | FieldsLeft
+        (Dict String Interpreter.Types.Value)
+        String
+        (List
+            ( String
+            , Interpreter.Types.Expression
+            )
+        )
+        Interpreter.Types.Scope
+        Next
     | ItemsLeft IsList (List Interpreter.Types.Expression) Interpreter.Types.Scope (List Interpreter.Types.Value) Next
     | KeepGlobal String Next
     | Looping Loop Next
@@ -107,7 +116,11 @@ type Next
 `left`: what is left to call it with, and what it gave so far, the last first.
 -}
 type alias Loop =
-    { kind : Interpreter.Types.Loop, function : Interpreter.Types.Value, left : List (List Interpreter.Types.Value), done : List Interpreter.Types.Value }
+    { kind : Interpreter.Types.Loop
+    , function : Interpreter.Types.Value
+    , left : List (List Interpreter.Types.Value)
+    , done : List Interpreter.Types.Value
+    }
 
 
 type IsList
@@ -128,7 +141,13 @@ type Pause
     | SawInner Interpreter.Types.Code Interpreter.Types.Value (List Interpreter.Types.Value) Next
     | FoundCall Interpreter.Types.Value (List Interpreter.Types.Value) Next
     | FoundResult Int Interpreter.Types.Value Next
-    | CallsProgram (List Inspect.Value -> Maybe Inspect.Value) Interpreter.Types.Value (List Interpreter.Types.Value) Next
+    | CallsProgram
+        (List Inspect.Value
+         -> Maybe Inspect.Value
+        )
+        Interpreter.Types.Value
+        (List Interpreter.Types.Value)
+        Next
     | Ended Interpreter.Types.Value
     | Failed String
 
@@ -149,7 +168,14 @@ mostInner =
 -}
 call : Interpreter.Program.Program -> Call -> Machine
 call program { function, arguments } =
-    { program = program, status = Running (Apply function arguments Done), steps = 0, opened = nothingSeen, home = Nothing, wanted = Nothing, found = Dict.empty }
+    { program = program
+    , status = Running (Apply function arguments Done)
+    , steps = 0
+    , opened = nothingSeen
+    , home = Nothing
+    , wanted = Nothing
+    , found = Dict.empty
+    }
 
 
 {-| Runs the call, keeping the calls of the function with this name, such as "Paint.onClick", or
@@ -200,7 +226,11 @@ open program { function, arguments } =
 
 {-| A top-level value, worked out here and now: for small ones.
 -}
-valueOf : String -> String -> Interpreter.Program.Program -> Maybe ( Interpreter.Program.Program, Interpreter.Types.Value )
+valueOf :
+    String
+    -> String
+    -> Interpreter.Program.Program
+    -> Maybe ( Interpreter.Program.Program, Interpreter.Types.Value )
 valueOf module_ name program =
     let
         go : Int -> Machine -> Maybe ( Interpreter.Program.Program, Interpreter.Types.Value )
@@ -291,28 +321,53 @@ advance budget machine =
                         in
                         case Interpreter.Program.global module_ name machine.program of
                             Interpreter.Program.Known program value ->
-                                advance (min (budget - 1) (leftAfter program)) { after | program = program, status = Running (Give value next) }
+                                advance
+                                    (min (budget - 1) (leftAfter program))
+                                    { after | program = program, status = Running (Give value next) }
 
                             Interpreter.Program.ToEvaluate program body ->
                                 advance (min (budget - 1) (leftAfter program))
                                     { after
                                         | program = program
-                                        , status = Running (Evaluate body { locals = Dict.empty, isOpened = False } (KeepGlobal (module_ ++ "." ++ name) next))
+                                        , status =
+                                            Running
+                                                (Evaluate
+                                                    body
+                                                    { locals = Dict.empty, isOpened = False }
+                                                    (KeepGlobal (module_ ++ "." ++ name) next)
+                                                )
                                     }
 
                             Interpreter.Program.Missing problem ->
                                 { after | status = Stuck problem }
 
                     StoreGlobal name value next ->
-                        advance (min (budget - 1) left) { after | program = Interpreter.Program.store name value machine.program, status = Running (Give value next) }
+                        advance
+                            (min (budget - 1) left)
+                            { after
+                                | program = Interpreter.Program.store name value machine.program
+                                , status = Running (Give value next)
+                            }
 
                     SawValue key value next ->
-                        advance (min (budget - 1) left) { after | opened = { opened | values = Dict.insert key value opened.values }, status = Running (Give value next) }
+                        advance
+                            (min (budget - 1) left)
+                            { after
+                                | opened = { opened | values = Dict.insert key value opened.values }
+                                , status = Running (Give value next)
+                            }
 
                     SawCall key function arguments next ->
                         advance (min (budget - 1) left)
                             { after
-                                | opened = { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
+                                | opened =
+                                    { opened
+                                        | calls =
+                                            Dict.insert
+                                                key
+                                                { function = function, arguments = arguments }
+                                                opened.calls
+                                    }
                                 , status = Running (Apply function arguments next)
                             }
 
@@ -322,7 +377,13 @@ advance budget machine =
                                 | opened =
                                     case lastCall opened.values body of
                                         Just key ->
-                                            { opened | calls = Dict.insert key { function = function, arguments = arguments } opened.calls }
+                                            { opened
+                                                | calls =
+                                                    Dict.insert
+                                                        key
+                                                        { function = function, arguments = arguments }
+                                                        opened.calls
+                                            }
 
                                         Nothing ->
                                             opened
@@ -330,7 +391,12 @@ advance budget machine =
                             }
 
                     TookBranch key next ->
-                        advance (min (budget - 1) left) { after | opened = { opened | branches = Set.insert key opened.branches }, status = Running next }
+                        advance
+                            (min (budget - 1) left)
+                            { after
+                                | opened = { opened | branches = Set.insert key opened.branches }
+                                , status = Running next
+                            }
 
                     SawInner code function arguments next ->
                         let
@@ -350,13 +416,26 @@ advance budget machine =
                             { after
                                 | opened =
                                     if isHere && List.length before < mostInner then
-                                        { opened | inner = Dict.insert key ({ function = function, arguments = arguments } :: before) opened.inner }
+                                        { opened
+                                            | inner =
+                                                Dict.insert
+                                                    key
+                                                    ({ function = function, arguments = arguments } :: before)
+                                                    opened.inner
+                                        }
 
                                     else
                                         opened
                                 , status =
                                     -- The values in it are kept for its first call.
-                                    invoke (isHere && canOpen { function = function, arguments = arguments } && List.isEmpty before) function arguments next
+                                    invoke
+                                        (isHere
+                                            && canOpen { function = function, arguments = arguments }
+                                            && List.isEmpty before
+                                        )
+                                        function
+                                        arguments
+                                        next
                                         |> applied
                                         |> Running
                             }
@@ -369,20 +448,31 @@ advance budget machine =
                         in
                         advance (min (budget - 1) left)
                             { after
-                                | found = Dict.insert number { call = { function = function, arguments = arguments }, result = Nothing } machine.found
+                                | found =
+                                    Dict.insert
+                                        number
+                                        { call = { function = function, arguments = arguments }, result = Nothing }
+                                        machine.found
                                 , wanted =
                                     if number + 1 < mostFound then
                                         machine.wanted
 
                                     else
                                         Nothing
-                                , status = invoke False function arguments (GaveResult number next) |> applied |> Running
+                                , status =
+                                    invoke False function arguments (GaveResult number next)
+                                        |> applied
+                                        |> Running
                             }
 
                     FoundResult number value next ->
                         advance (min (budget - 1) left)
                             { after
-                                | found = Dict.update number (Maybe.map (\found -> { found | result = Just value })) machine.found
+                                | found =
+                                    Dict.update
+                                        number
+                                        (Maybe.map (\found -> { found | result = Just value }))
+                                        machine.found
                                 , status = Running (Give value next)
                             }
 
@@ -482,7 +572,11 @@ programCallSteps =
     100
 
 
-callInProgram : Inspect.Calls -> Interpreter.Types.Value -> List Interpreter.Types.Value -> Maybe (List Inspect.Value -> Maybe Inspect.Value)
+callInProgram :
+    Inspect.Calls
+    -> Interpreter.Types.Value
+    -> List Interpreter.Types.Value
+    -> Maybe (List Inspect.Value -> Maybe Inspect.Value)
 callInProgram calls function arguments =
     case function of
         Interpreter.Types.Function (Interpreter.Types.Closure { name, code }) [] ->
@@ -601,7 +695,12 @@ evaluate globals node scope next =
                     Paused (NeedsGlobal module_ name next)
 
         Interpreter.Types.Lambda code ->
-            Give (Interpreter.Types.Function (Interpreter.Types.Closure { name = "", code = code, scope = scope, siblings = [], loop = Nothing }) []) next
+            Give
+                (Interpreter.Types.Function
+                    (Interpreter.Types.Closure { name = "", code = code, scope = scope, siblings = [], loop = Nothing })
+                    []
+                )
+                next
 
         Interpreter.Types.Call called arguments ->
             let
@@ -676,7 +775,11 @@ evaluate globals node scope next =
 {-| What takes no steps to work out: names and fields. Nothing in the call that is looked at, where each
 value is kept.
 -}
-atOnce : Dict String Interpreter.Types.Value -> Interpreter.Types.Expression -> Interpreter.Types.Scope -> Maybe Interpreter.Types.Value
+atOnce :
+    Dict String Interpreter.Types.Value
+    -> Interpreter.Types.Expression
+    -> Interpreter.Types.Scope
+    -> Maybe Interpreter.Types.Value
 atOnce globals expression scope =
     if scope.isOpened then
         Nothing
@@ -734,13 +837,27 @@ withSiblings : List ( String, Interpreter.Types.Code ) -> Interpreter.Types.Scop
 withSiblings siblings scope =
     List.foldl
         (\( name, code ) locals ->
-            Dict.insert name (Interpreter.Types.Function (Interpreter.Types.Closure { name = name, code = code, scope = scope, siblings = siblings, loop = Nothing }) []) locals
+            Dict.insert
+                name
+                (Interpreter.Types.Function
+                    (Interpreter.Types.Closure
+                        { name = name, code = code, scope = scope, siblings = siblings, loop = Nothing }
+                    )
+                    []
+                )
+                locals
         )
         scope.locals
         siblings
 
 
-fieldsNext : Dict String Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> List ( String, Interpreter.Types.Expression ) -> Interpreter.Types.Scope -> Next -> State
+fieldsNext :
+    Dict String Interpreter.Types.Value
+    -> Dict String Interpreter.Types.Value
+    -> List ( String, Interpreter.Types.Expression )
+    -> Interpreter.Types.Scope
+    -> Next
+    -> State
 fieldsNext globals done fields scope next =
     case fields of
         ( name, value ) :: rest ->
@@ -755,7 +872,14 @@ fieldsNext globals done fields scope next =
             Give (Interpreter.Types.Record done) next
 
 
-itemsNext : Dict String Interpreter.Types.Value -> IsList -> List Interpreter.Types.Expression -> Interpreter.Types.Scope -> List Interpreter.Types.Value -> Next -> State
+itemsNext :
+    Dict String Interpreter.Types.Value
+    -> IsList
+    -> List Interpreter.Types.Expression
+    -> Interpreter.Types.Scope
+    -> List Interpreter.Types.Value
+    -> Next
+    -> State
 itemsNext globals kind items scope done next =
     case items of
         item :: rest ->
@@ -778,7 +902,15 @@ itemsNext globals kind items scope done next =
                 next
 
 
-argumentsNext : Dict String Interpreter.Types.Value -> Interpreter.Types.Value -> List Interpreter.Types.Expression -> Interpreter.Types.Scope -> List Interpreter.Types.Value -> Key -> Next -> State
+argumentsNext :
+    Dict String Interpreter.Types.Value
+    -> Interpreter.Types.Value
+    -> List Interpreter.Types.Expression
+    -> Interpreter.Types.Scope
+    -> List Interpreter.Types.Value
+    -> Key
+    -> Next
+    -> State
 argumentsNext globals function arguments scope done key next =
     case arguments of
         argument :: rest ->
@@ -946,7 +1078,12 @@ startLoop kind arguments next =
             case arguments of
                 [ function, first, items ] ->
                     itemsOf items
-                        |> Maybe.map (\found -> loopNext { kind = kind, function = function, left = inOrder found, done = [ first ] } next)
+                        |> Maybe.map
+                            (\found ->
+                                loopNext
+                                    { kind = kind, function = function, left = inOrder found, done = [ first ] }
+                                    next
+                            )
 
                 _ ->
                     Nothing
@@ -956,11 +1093,28 @@ startLoop kind arguments next =
             case arguments of
                 [ function, items ] ->
                     itemsOf items
-                        |> Maybe.map (\found -> loopNext { kind = kind, function = function, left = List.map List.singleton found, done = [] } next)
+                        |> Maybe.map
+                            (\found ->
+                                loopNext
+                                    { kind = kind
+                                    , function = function
+                                    , left = List.map List.singleton found
+                                    , done = []
+                                    }
+                                    next
+                            )
 
                 [ function, items, others ] ->
                     Maybe.map2
-                        (\found otherFound -> loopNext { kind = kind, function = function, left = List.map2 (\a b -> [ a, b ]) found otherFound, done = [] } next)
+                        (\found otherFound ->
+                            loopNext
+                                { kind = kind
+                                , function = function
+                                , left = List.map2 (\a b -> [ a, b ]) found otherFound
+                                , done = []
+                                }
+                                next
+                        )
                         (itemsOf items)
                         (itemsOf others)
 
@@ -1134,7 +1288,11 @@ type Matching
     | CantTell
 
 
-matching : Interpreter.Types.Value -> List ( Interpreter.Types.Pattern, Interpreter.Types.Expression ) -> Dict String Interpreter.Types.Value -> Matching
+matching :
+    Interpreter.Types.Value
+    -> List ( Interpreter.Types.Pattern, Interpreter.Types.Expression )
+    -> Dict String Interpreter.Types.Value
+    -> Matching
 matching value branches locals =
     case branches of
         ( pattern, body ) :: rest ->
@@ -1165,7 +1323,9 @@ needsUnavailable pattern value =
         inAny patterns values =
             List.map2 Tuple.pair patterns values
                 |> List.filter (\( inner, item ) -> bind inner item Dict.empty == Nothing)
-                |> (\misfits -> not (List.isEmpty misfits) && List.all (\( inner, item ) -> needsUnavailable inner item) misfits)
+                |> (\misfits ->
+                        not (List.isEmpty misfits) && List.all (\( inner, item ) -> needsUnavailable inner item) misfits
+                   )
     in
     case pattern of
         Interpreter.Types.Anything ->
@@ -1219,7 +1379,11 @@ needsUnavailable pattern value =
 {-| `bind` for a `let` or a function's argument, where the pattern always fits: what it names in a value that
 is gone is gone too.
 -}
-bindAlways : Interpreter.Types.Pattern -> Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+bindAlways :
+    Interpreter.Types.Pattern
+    -> Interpreter.Types.Value
+    -> Dict String Interpreter.Types.Value
+    -> Maybe (Dict String Interpreter.Types.Value)
 bindAlways pattern value locals =
     case bind pattern value locals of
         Just bound ->
@@ -1264,7 +1428,11 @@ namesIn pattern =
             []
 
 
-argumentsAlways : List Interpreter.Types.Pattern -> List Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+argumentsAlways :
+    List Interpreter.Types.Pattern
+    -> List Interpreter.Types.Value
+    -> Dict String Interpreter.Types.Value
+    -> Maybe (Dict String Interpreter.Types.Value)
 argumentsAlways patterns values locals =
     List.map2 Tuple.pair patterns values
         |> List.foldl (\( pattern, value ) found -> Maybe.andThen (bindAlways pattern value) found) (Just locals)
@@ -1272,7 +1440,11 @@ argumentsAlways patterns values locals =
 
 {-| The locals with those the pattern names, or Nothing if the value isn't like the pattern.
 -}
-bind : Interpreter.Types.Pattern -> Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+bind :
+    Interpreter.Types.Pattern
+    -> Interpreter.Types.Value
+    -> Dict String Interpreter.Types.Value
+    -> Maybe (Dict String Interpreter.Types.Value)
 bind pattern value locals =
     case pattern of
         Interpreter.Types.Anything ->
@@ -1331,7 +1503,11 @@ bind pattern value locals =
                 Nothing
 
 
-bindAll : List Interpreter.Types.Pattern -> List Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+bindAll :
+    List Interpreter.Types.Pattern
+    -> List Interpreter.Types.Value
+    -> Dict String Interpreter.Types.Value
+    -> Maybe (Dict String Interpreter.Types.Value)
 bindAll patterns values locals =
     case patterns of
         pattern :: restPatterns ->
@@ -1355,7 +1531,11 @@ bindAll patterns values locals =
                 Nothing
 
 
-bindFields : List String -> Interpreter.Types.Value -> Dict String Interpreter.Types.Value -> Maybe (Dict String Interpreter.Types.Value)
+bindFields :
+    List String
+    -> Interpreter.Types.Value
+    -> Dict String Interpreter.Types.Value
+    -> Maybe (Dict String Interpreter.Types.Value)
 bindFields fields value locals =
     case fields of
         field :: rest ->
@@ -1424,7 +1604,12 @@ invoke isOpened value new next =
                         let
                             run_ : () -> Result String State
                             run_ () =
-                                case argumentsAlways code.parameters now (withSiblings siblings { scope | isOpened = False }) of
+                                case
+                                    argumentsAlways
+                                        code.parameters
+                                        now
+                                        (withSiblings siblings { scope | isOpened = False })
+                                of
                                     Just locals ->
                                         Ok (Evaluate code.body { locals = locals, isOpened = isOpened } after)
 

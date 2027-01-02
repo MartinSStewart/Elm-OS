@@ -75,10 +75,33 @@ type Next
     | OrRight Evergreen.V59.Interpreter.Types.Expression Evergreen.V59.Interpreter.Types.Scope Next
     | Branch Evergreen.V59.Interpreter.Types.Expression Evergreen.V59.Interpreter.Types.Expression Evergreen.V59.Interpreter.Types.Scope Next
     | Bind Evergreen.V59.Interpreter.Types.Pattern (List Evergreen.V59.Interpreter.Types.LetPart) Evergreen.V59.Interpreter.Types.Expression Evergreen.V59.Interpreter.Types.Scope Next
-    | Match (List ( Evergreen.V59.Interpreter.Types.Pattern, Evergreen.V59.Interpreter.Types.Expression )) Evergreen.V59.Interpreter.Types.Scope Next
+    | Match
+        (List
+            ( Evergreen.V59.Interpreter.Types.Pattern
+            , Evergreen.V59.Interpreter.Types.Expression
+            )
+        )
+        Evergreen.V59.Interpreter.Types.Scope
+        Next
     | FieldOf String Next
-    | UpdateFields (List ( String, Evergreen.V59.Interpreter.Types.Expression )) Evergreen.V59.Interpreter.Types.Scope Next
-    | FieldsLeft (Dict String Evergreen.V59.Interpreter.Types.Value) String (List ( String, Evergreen.V59.Interpreter.Types.Expression )) Evergreen.V59.Interpreter.Types.Scope Next
+    | UpdateFields
+        (List
+            ( String
+            , Evergreen.V59.Interpreter.Types.Expression
+            )
+        )
+        Evergreen.V59.Interpreter.Types.Scope
+        Next
+    | FieldsLeft
+        (Dict String Evergreen.V59.Interpreter.Types.Value)
+        String
+        (List
+            ( String
+            , Evergreen.V59.Interpreter.Types.Expression
+            )
+        )
+        Evergreen.V59.Interpreter.Types.Scope
+        Next
     | ItemsLeft IsList (List Evergreen.V59.Interpreter.Types.Expression) Evergreen.V59.Interpreter.Types.Scope (List Evergreen.V59.Interpreter.Types.Value) Next
     | KeepGlobal String Next
 

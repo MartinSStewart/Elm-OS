@@ -211,7 +211,11 @@ solveGo env rank pools ((State _ sMark sErrors) as state) constraint cont s0 =
                                                         introduce rank pools vars
                                                             |> IO.andThen
                                                                 (\_ ->
-                                                                    Error.typeReplace expectation expectedType |> Error.BadExpr region category actualType |> addError state |> IO.pure |> cont
+                                                                    Error.typeReplace expectation expectedType
+                                                                        |> Error.BadExpr region category actualType
+                                                                        |> addError state
+                                                                        |> IO.pure
+                                                                        |> cont
                                                                 )
                                             )
                                 )
@@ -238,7 +242,14 @@ solveGo env rank pools ((State _ sMark sErrors) as state) constraint cont s0 =
                                                         introduce rank pools vars
                                                             |> IO.andThen
                                                                 (\_ ->
-                                                                    Error.typeReplace expectation expectedType |> Error.BadExpr region (Error.Local name) actualType |> addError state |> IO.pure |> cont
+                                                                    Error.typeReplace expectation expectedType
+                                                                        |> Error.BadExpr
+                                                                            region
+                                                                            (Error.Local name)
+                                                                            actualType
+                                                                        |> addError state
+                                                                        |> IO.pure
+                                                                        |> cont
                                                                 )
                                             )
                                 )
@@ -265,7 +276,14 @@ solveGo env rank pools ((State _ sMark sErrors) as state) constraint cont s0 =
                                                         introduce rank pools vars
                                                             |> IO.andThen
                                                                 (\_ ->
-                                                                    Error.typeReplace expectation expectedType |> Error.BadExpr region (Error.Foreign name) actualType |> addError state |> IO.pure |> cont
+                                                                    Error.typeReplace expectation expectedType
+                                                                        |> Error.BadExpr
+                                                                            region
+                                                                            (Error.Foreign name)
+                                                                            actualType
+                                                                        |> addError state
+                                                                        |> IO.pure
+                                                                        |> cont
                                                                 )
                                             )
                                 )
@@ -485,8 +503,11 @@ occurs state ( name, A.At region variable ) =
                                 UF.get variable
                                     |> IO.andThen
                                         (\props ->
-                                            UF.set variable (IO.makeDescriptor Vars.Error props.rank props.mark props.copy)
-                                                |> IO.map (\_ -> addError state (Error.InfiniteType region name errorType))
+                                            UF.set
+                                                variable
+                                                (IO.makeDescriptor Vars.Error props.rank props.mark props.copy)
+                                                |> IO.map
+                                                    (\_ -> addError state (Error.InfiniteType region name errorType))
                                         )
                             )
 
@@ -542,7 +563,10 @@ generalize youngMark visitMark youngRank pools =
                                                                         UF.get var
                                                                             |> IO.andThen
                                                                                 (\props ->
-                                                                                    MVector.modify pools ((::) var) props.rank
+                                                                                    MVector.modify
+                                                                                        pools
+                                                                                        ((::) var)
+                                                                                        props.rank
                                                                                 )
                                                                 )
                                                     )
@@ -565,11 +589,23 @@ generalize youngMark visitMark youngRank pools =
                                                                                         UF.get var
                                                                                             |> IO.andThen
                                                                                                 (\props ->
-                                                                                                    if props.rank < youngRank then
-                                                                                                        MVector.modify pools ((::) var) props.rank
+                                                                                                    if
+                                                                                                        props.rank
+                                                                                                            < youngRank
+                                                                                                    then
+                                                                                                        MVector.modify
+                                                                                                            pools
+                                                                                                            ((::) var)
+                                                                                                            props.rank
 
                                                                                                     else
-                                                                                                        IO.makeDescriptor props.content Type.noRank props.mark props.copy |> UF.set var
+                                                                                                        IO.makeDescriptor
+                                                                                                            props.content
+                                                                                                            Type.noRank
+                                                                                                            props.mark
+                                                                                                            props.copy
+                                                                                                            |> UF.set
+                                                                                                                var
                                                                                                 )
                                                                                 )
                                                             )
@@ -865,7 +901,9 @@ sharedAlias rank (ModuleName.Canonical package module_) name make state =
                         ( made, variable ) =
                             make Type.outermostRank state
                     in
-                    ( { made | aliases = Maybe.map (Dict.insert ( package, module_, name ) variable) made.aliases }, variable )
+                    ( { made | aliases = Maybe.map (Dict.insert ( package, module_, name ) variable) made.aliases }
+                    , variable
+                    )
 
         Nothing ->
             make rank state
@@ -1110,7 +1148,14 @@ makeCopyHelp maxRank pools variable =
                                                     -- avoid making multiple copies of the variable we are instantiating.
                                                     --
                                                     -- Need to do this before recursively copying to avoid looping.
-                                                    UF.set variable (IO.makeDescriptor props.content props.rank Type.noMark (Just copy))
+                                                    UF.set
+                                                        variable
+                                                        (IO.makeDescriptor
+                                                            props.content
+                                                            props.rank
+                                                            Type.noMark
+                                                            (Just copy)
+                                                        )
                                                         |> IO.andThen
                                                             (\_ ->
                                                                 -- Now we recursively copy the content of the variable.
@@ -1118,10 +1163,16 @@ makeCopyHelp maxRank pools variable =
                                                                 -- will not repeat this work or crawl this variable again.
                                                                 case props.content of
                                                                     Vars.Structure term ->
-                                                                        traverseFlatType (makeCopyHelp maxRank pools) term
+                                                                        traverseFlatType
+                                                                            (makeCopyHelp maxRank pools)
+                                                                            term
                                                                             |> IO.andThen
                                                                                 (\newTerm ->
-                                                                                    UF.set copy (makeDesc (Vars.Structure newTerm))
+                                                                                    UF.set
+                                                                                        copy
+                                                                                        (makeDesc
+                                                                                            (Vars.Structure newTerm)
+                                                                                        )
                                                                                         |> IO.map (\_ -> copy)
                                                                                 )
 
@@ -1132,22 +1183,42 @@ makeCopyHelp maxRank pools variable =
                                                                         IO.pure copy
 
                                                                     Vars.RigidVar name ->
-                                                                        UF.set copy (makeDesc (Vars.FlexVar (Just name)))
+                                                                        UF.set
+                                                                            copy
+                                                                            (makeDesc (Vars.FlexVar (Just name)))
                                                                             |> IO.map (\_ -> copy)
 
                                                                     Vars.RigidSuper super name ->
-                                                                        UF.set copy (makeDesc (Vars.FlexSuper super (Just name)))
+                                                                        UF.set
+                                                                            copy
+                                                                            (makeDesc
+                                                                                (Vars.FlexSuper super (Just name))
+                                                                            )
                                                                             |> IO.map (\_ -> copy)
 
                                                                     Vars.Alias home name args realType ->
-                                                                        IO.mapM (IO.traverseTuple (makeCopyHelp maxRank pools)) args
+                                                                        IO.mapM
+                                                                            (IO.traverseTuple
+                                                                                (makeCopyHelp maxRank pools)
+                                                                            )
+                                                                            args
                                                                             |> IO.andThen
                                                                                 (\newArgs ->
                                                                                     makeCopyHelp maxRank pools realType
                                                                                         |> IO.andThen
                                                                                             (\newRealType ->
-                                                                                                UF.set copy (makeDesc (Vars.Alias home name newArgs newRealType))
-                                                                                                    |> IO.map (\_ -> copy)
+                                                                                                UF.set
+                                                                                                    copy
+                                                                                                    (makeDesc
+                                                                                                        (Vars.Alias
+                                                                                                            home
+                                                                                                            name
+                                                                                                            newArgs
+                                                                                                            newRealType
+                                                                                                        )
+                                                                                                    )
+                                                                                                    |> IO.map
+                                                                                                        (\_ -> copy)
                                                                                             )
                                                                                 )
 

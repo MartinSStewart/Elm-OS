@@ -7,12 +7,10 @@ module Doom exposing
     , Notice(..)
     , OutMsg(..)
     , audio
-    , fullScreenView
     , gotDownload
     , gotWad
     , hasMouse
     , init
-    , isFullScreen
     , isRunning
     , onAppClose
     , onAppOpen
@@ -37,8 +35,9 @@ module Doom exposing
 The first page lists the games downloaded, and where to get more (Doom.Wads). The other page is the game being played,
 with a page over it to change the controls.
 
-The game can also cover the whole display (the Full screen button, or Alt+Enter), where it is as wide as the display:
-more of what is at the sides shows, and nothing is stretched. In the window it has the original's shape.
+The game can also fill its window (the Full frame button, or Alt+Enter), with no name and buttons round it. In a wide
+window the picture is then as wide as the window: more of what is at the sides shows, and nothing is stretched.
+Otherwise it has the original's shape.
 
 Each game is kept as it was left (Doom.Machine), so it goes on from there, also after a restart.
 
@@ -89,7 +88,7 @@ type alias Model =
       settings : ElmDoom.Config.Settings
     , bindings : ElmDoom.Config.Bindings
     , controls : Controls
-    , -- The game covers the whole display while it is played (`fullScreenView`), not just its window.
+    , -- The game fills its window while it is played (`fullFrameView`). Saved Models have this name for it.
       fullScreen : Bool
     , -- For how much longer the way out of that is shown over the game.
       fullScreenNotice : Duration
@@ -189,7 +188,7 @@ onAppOpen _ model =
 -}
 programStarted : Model -> Model
 programStarted model =
-    changeMachine Doom.Machine.wait { model | fullScreenNotice = fullScreenNoticeTime }
+    changeMachine Doom.Machine.wait { model | fullScreenNotice = fullFrameNoticeTime }
 
 
 {-| For keeping the Model of a moment ago: the machine is big, and no two are alike.
@@ -237,7 +236,9 @@ onClick event id before =
             case List.drop index model.games |> List.head of
                 Just game ->
                     if before.removing == Just game.address then
-                        ( { model | games = List.filter (\other -> other.address /= game.address) model.games }, NoOutMsg )
+                        ( { model | games = List.filter (\other -> other.address /= game.address) model.games }
+                        , NoOutMsg
+                        )
 
                     else
                         ( { model | removing = Just game.address }, NoOutMsg )
@@ -248,7 +249,9 @@ onClick event id before =
         Doom.Types.DownloadButton index ->
             case List.drop index Doom.Wads.offers |> List.head of
                 Just offer ->
-                    download { name = offer.name, address = offer.address, file = offer.file, patches = offer.patches } model
+                    download
+                        { name = offer.name, address = offer.address, file = offer.file, patches = offer.patches }
+                        model
 
                 Nothing ->
                     ( model, NoOutMsg )
@@ -302,11 +305,11 @@ onClick event id before =
 
         Doom.Types.FullScreenButton ->
             if model.fullScreen then
-                ( toggleFullScreen model, TakeFocus )
+                ( toggleFullFrame model, TakeFocus )
 
             else
-                -- A click that fills the screen is also one on the game: the mouse is its.
-                ( changeMachine Doom.Machine.takeMouse (toggleFullScreen model), TakeFocus )
+                -- A click that fills the window is also one on the game: the mouse is its.
+                ( changeMachine Doom.Machine.takeMouse (toggleFullFrame model), TakeFocus )
 
 
 {-| A key was pressed. The game gets its keys from `onLinuxKey`, and Enter downloads the address typed.
@@ -346,8 +349,8 @@ onTextInput _ id text model =
 {-| A key went down (or repeats) or up, by Linux's number for it, as the game also has a use for Ctrl, Shift, Alt and
 the F keys. Those that go down come only while the window has the focus, and all that go up, so no key stays pressed.
 
-Alt+Enter fills the screen and leaves it again, as in ports of Doom to today's computers. The game doesn't get that
-Enter.
+Alt+Enter goes to full frame and back, as it goes to full screen in ports of Doom to today's computers. The game
+doesn't get that Enter.
 
 -}
 onLinuxKey : { code : Int, isDown : Bool, isRepeat : Bool, alt : Bool } -> Model -> Model
@@ -363,7 +366,7 @@ onLinuxKey press model =
             model
 
         else
-            toggleFullScreen model
+            toggleFullFrame model
 
     else
         gameKey press.code press.isDown model
@@ -470,27 +473,20 @@ setBindings bindings model =
 -- PLAYING
 
 
-{-| How long the way out of full screen is shown after it was entered.
+{-| How long the way out of full frame is shown after it was entered.
 -}
-fullScreenNoticeTime : Duration
-fullScreenNoticeTime =
+fullFrameNoticeTime : Duration
+fullFrameNoticeTime =
     Duration.seconds 4
 
 
-toggleFullScreen : Model -> Model
-toggleFullScreen model =
+toggleFullFrame : Model -> Model
+toggleFullFrame model =
     if model.fullScreen then
         { model | fullScreen = False }
 
     else
-        { model | fullScreen = True, fullScreenNotice = fullScreenNoticeTime }
-
-
-{-| Whether the game is to cover the whole display, not just its window.
--}
-isFullScreen : Model -> Bool
-isFullScreen model =
-    model.fullScreen && model.playing /= Nothing && model.controls == ControlsClosed
+        { model | fullScreen = True, fullScreenNotice = fullFrameNoticeTime }
 
 
 playedGame : Model -> Maybe Game
@@ -542,16 +538,23 @@ isRunning model =
     Doom.Machine.isRunning (machineOf model) && model.controls == ControlsClosed
 
 
-{-| Each frame, while the window is open. The game waits while the window doesn't have the focus. `fullScreen` is the
-size of the display, if the game covers it.
+{-| Each frame, while the window is open. The game waits while the window doesn't have the focus.
 -}
-onFrame : { elapsed : Duration, now : Time.Posix, isFocused : Bool, fullScreen : Maybe (Coord Units.UiPixels) } -> Model -> Model
+onFrame :
+    { elapsed : Duration, now : Time.Posix, isFocused : Bool, windowSize : Coord Units.UiPixels }
+    -> Model
+    -> Model
 onFrame frame before =
     let
         model : Model
         model =
             if frame.isFocused && before.fullScreenNotice /= Quantity.zero then
-                { before | fullScreenNotice = Quantity.max Quantity.zero (Quantity.minus frame.elapsed before.fullScreenNotice) }
+                { before
+                    | fullScreenNotice =
+                        Quantity.max
+                            Quantity.zero
+                            (Quantity.minus frame.elapsed before.fullScreenNotice)
+                }
 
             else
                 before
@@ -565,7 +568,12 @@ onFrame frame before =
                             { elapsed = frame.elapsed
                             , now = frame.now
                             , wad = game.wad
-                            , columns = Maybe.map columnsFor frame.fullScreen |> Maybe.withDefault Doom.Screen.width
+                            , columns =
+                                if model.fullScreen then
+                                    columnsFor (insideBorder frame.windowSize)
+
+                                else
+                                    Doom.Screen.width
                             }
                             game.machine
                             game.sounds
@@ -587,7 +595,9 @@ onFrame frame before =
 -}
 wait : Time.Posix -> Model -> Model
 wait time model =
-    updatePlayed (\game -> { game | machine = Doom.Machine.wait game.machine, sounds = Doom.Sounds.wait time game.sounds }) model
+    updatePlayed
+        (\game -> { game | machine = Doom.Machine.wait game.machine, sounds = Doom.Sounds.wait time game.sounds })
+        model
 
 
 gotNews : Doom.Machine.News -> Model -> Model
@@ -661,7 +671,9 @@ download { name, address, file, patches } model =
 
     else
         ( { model
-            | download = Just { number = model.requestCount, name = name, address = address, file = file, patches = patches }
+            | download =
+                Just
+                    { number = model.requestCount, name = name, address = address, file = file, patches = patches }
             , requestCount = model.requestCount + 1
             , notice = NoNotice
           }
@@ -686,7 +698,12 @@ gotDownload number result model =
                         )
 
                     else
-                        ( failed wanted ("the website answered with error " ++ String.fromInt response.status ++ ".") model, [] )
+                        ( failed
+                            wanted
+                            ("the website answered with error " ++ String.fromInt response.status ++ ".")
+                            model
+                        , []
+                        )
 
                 Err error ->
                     ( failed wanted (Effect.httpErrorToString error ++ ".") model, [] )
@@ -731,7 +748,13 @@ gotWad number result model =
                         | download = Nothing
                         , notice = Downloaded wanted.name
                         , games =
-                            { name = wanted.name, address = wanted.address, wad = LargeData.set wad, saves = Dict.empty, machine = Doom.Machine.empty, sounds = Doom.Sounds.none }
+                            { name = wanted.name
+                            , address = wanted.address
+                            , wad = LargeData.set wad
+                            , saves = Dict.empty
+                            , machine = Doom.Machine.empty
+                            , sounds = Doom.Sounds.none
+                            }
                                 :: model.games
                     }
 
@@ -765,16 +788,20 @@ textInputStyle =
 
 view : Coord Units.UiPixels -> Model -> Ui.Element UiId
 view windowSize model =
-    App.smallWindow
-        { title = "Doom", size = windowSize }
-        (\size ->
-            case playedGame model of
-                Just game ->
-                    playingView model game size
+    if model.fullScreen && model.playing /= Nothing && model.controls == ControlsClosed then
+        fullFrameView windowSize model
 
-                Nothing ->
-                    gamesView model { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
-        )
+    else
+        App.smallWindow
+            { title = "Doom", size = windowSize }
+            (\size ->
+                case playedGame model of
+                    Just game ->
+                        playingView model game size
+
+                    Nothing ->
+                        gamesView model { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
+            )
 
 
 textButton : Doom.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId
@@ -785,7 +812,7 @@ textButton id label =
 playingView : Model -> Game -> Coord Units.UiPixels -> Ui.Element UiId
 playingView model game size =
     let
-        -- 320, but for a picture left from full screen.
+        -- 320, but for a picture left from full frame.
         columns : Int
         columns =
             Doom.Machine.pictureColumns game.machine
@@ -805,7 +832,7 @@ playingView model game size =
         [ Ui.rowFromRight
             gap
             [ Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Bold } game.name
-            , textButton Doom.Types.FullScreenButton "Full screen (Alt+Enter)"
+            , textButton Doom.Types.FullScreenButton "Full frame (Alt+Enter)"
             , Ui.selectableButton2
                 { id = UiId.Doom Doom.Types.ControlsButton, pad = Ui.padXY 6 0 }
                 (model.controls /= ControlsClosed)
@@ -828,12 +855,16 @@ playingView model game size =
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
 
-{-| The game over a whole display of this size (`isFullScreen`), with nothing round it. All of it is the game's, so a
-click anywhere on it gives the app the focus.
+{-| The game filling a window of this size, with nothing round it but the border, which shows whether it has the focus.
+All of it is the game's, so a click anywhere on it gives the app the focus.
 -}
-fullScreenView : Coord Units.UiPixels -> Model -> Ui.Element UiId
-fullScreenView size model =
+fullFrameView : Coord Units.UiPixels -> Model -> Ui.Element UiId
+fullFrameView windowSize model =
     let
+        size : Coord Units.UiPixels
+        size =
+            insideBorder windowSize
+
         picture : Coord Units.UiPixels
         picture =
             fittedPicture (Doom.Machine.pictureColumns (machineOf model)) size
@@ -842,27 +873,41 @@ fullScreenView size model =
         wayOut =
             Ui.el
                 { pad = Ui.padXY 4 4, style = Ui.FillOnly Color.fillColor }
-                (Ui.button { id = UiId.Doom Doom.Types.FullScreenButton, pad = Ui.padXY 6 0 } (Ui.text "Leave full screen (Alt+Enter)"))
+                (Ui.button
+                    { id = UiId.Doom Doom.Types.FullScreenButton, pad = Ui.padXY 6 0 }
+                    (Ui.text "Leave full frame (Alt+Enter)")
+                )
     in
-    Ui.inFront
-        [ ( Coord.origin, screenButton size (pictureView picture model) )
-        , -- Shown at first, and whenever the game doesn't need the whole screen: a menu, the pause sign, the title.
-          if model.fullScreenNotice /= Quantity.zero || not (Doom.Machine.isInPlay (machineOf model)) then
-            ( Coord.xy ((Coord.xRaw size - Coord.xRaw (Ui.size wayOut)) // 2) 4, wayOut )
+    Ui.center
+        { size = windowSize }
+        (Ui.inFront
+            [ ( Coord.origin, screenButton size (pictureView picture model) )
+            , -- Shown at first, and whenever the game doesn't need all of the window: a menu, the pause sign, the title.
+              if model.fullScreenNotice /= Quantity.zero || not (Doom.Machine.isInPlay (machineOf model)) then
+                ( Coord.xy ((Coord.xRaw size - Coord.xRaw (Ui.size wayOut)) // 2) 4, wayOut )
 
-          else
-            ( Coord.origin, Ui.empty )
-        ]
+              else
+                ( Coord.origin, Ui.empty )
+            ]
+        )
 
 
-{-| How wide a screen of Doom's has a display's shape, its pixels being 1.2 times taller than wide: 428 for 16:9.
+{-| A window's size without its border's pixel all round.
+-}
+insideBorder : Coord Units.UiPixels -> Coord Units.UiPixels
+insideBorder windowSize =
+    Coord.xy (Coord.xRaw windowSize - 2) (Coord.yRaw windowSize - 2)
+
+
+{-| How wide a screen of Doom's has this shape, its pixels being 1.2 times taller than wide: 428 for 16:9. Never
+narrower than the original.
 -}
 columnsFor : Coord Units.UiPixels -> Int
 columnsFor size =
     clamp Doom.Screen.width 640 ((240 * Coord.xRaw size // max 1 (Coord.yRaw size) + 2) // 4 * 4)
 
 
-{-| The biggest size on a display for a picture this many of Doom's pixels across. A display that is only a little off
+{-| The biggest size in a space for a picture this many of Doom's pixels across. A space that is only a little off
 the picture's shape is filled, rather than have thin black strips.
 -}
 fittedPicture : Int -> Coord Units.UiPixels -> Coord Units.UiPixels
@@ -1012,8 +1057,17 @@ gamesView model =
                            , Ui.rowFromLeft
                                 gap
                                 [ Ui.fixed2
-                                    (Ui.textInput { id = UiId.Doom Doom.Types.AddressInput, style = textInputStyle, isValid = True })
-                                , \_ -> textButton Doom.Types.DownloadAddressButton "Download" { width = Nothing, height = Nothing }
+                                    (Ui.textInput
+                                        { id = UiId.Doom Doom.Types.AddressInput
+                                        , style = textInputStyle
+                                        , isValid = True
+                                        }
+                                    )
+                                , \_ ->
+                                    textButton
+                                        Doom.Types.DownloadAddressButton
+                                        "Download"
+                                        { width = Nothing, height = Nothing }
                                 ]
                            ]
                     )

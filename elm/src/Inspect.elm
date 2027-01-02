@@ -924,7 +924,14 @@ previewTo depth value =
                 "{…}"
 
             else
-                inBrackets "{ " " }" (List.map (\( name, field ) -> name ++ " = " ++ previewTo (depth - 1) field) (List.take previewItems fields) ++ rest fields)
+                inBrackets
+                    "{ "
+                    " }"
+                    (List.map
+                        (\( name, field ) -> name ++ " = " ++ previewTo (depth - 1) field)
+                        (List.take previewItems fields)
+                        ++ rest fields
+                    )
 
         VariantValue name args ->
             if List.isEmpty args then
@@ -999,7 +1006,11 @@ inBrackets open close items =
 
 argument : String -> String
 argument text =
-    if String.contains " " text && not (List.any (\open -> String.startsWith open text) [ "\"", "[", "{", "( ", "<", "'" ]) || String.startsWith "-" text then
+    if
+        String.contains " " text
+            && not (List.any (\open -> String.startsWith open text) [ "\"", "[", "{", "( ", "<", "'" ])
+            || String.startsWith "-" text
+    then
         "(" ++ text ++ ")"
 
     else
@@ -1092,7 +1103,9 @@ refineOne most depth change found =
                     sameLength most a b
 
                 ( EntriesValue _ a, EntriesValue _ b ) ->
-                    sameLength most a b && List.map (\( key, _ ) -> keyText key) a == List.map (\( key, _ ) -> keyText key) b
+                    sameLength most a b
+                        && List.map (\( key, _ ) -> keyText key) a
+                        == List.map (\( key, _ ) -> keyText key) b
 
                 _ ->
                     False
@@ -1197,7 +1210,9 @@ keyText key =
     in
     case force key of
         RecordValue fields ->
-            "{" ++ (List.map (\( name, field ) -> name ++ "=" ++ keyText field) fields |> List.sort |> String.join ",") ++ "}"
+            "{"
+                ++ (List.map (\( name, field ) -> name ++ "=" ++ keyText field) fields |> List.sort |> String.join ",")
+                ++ "}"
 
         TupleValue items ->
             "(" ++ all items ++ ")"

@@ -30,7 +30,9 @@ boxes name text =
         ui =
             Ui.init
                 |> Ui.insertElement (UiId.Editor Editor.Types.NameInput) (Ui.TextInputState (TextInput.withText name))
-                |> Ui.insertElement (UiId.Editor Editor.Types.Input) (Ui.TextInputMultilineState (TextInputMultiline.withText text))
+                |> Ui.insertElement
+                    (UiId.Editor Editor.Types.Input)
+                    (Ui.TextInputMultilineState (TextInputMultiline.withText text))
 
         event : App.Event Editor.Types.UiId
         event =
@@ -101,7 +103,10 @@ ctrl key name text model =
         event =
             boxes name text
     in
-    Editor.onKey { event | ctrl = True, focus = Just Editor.Types.Input } { key = Keyboard.Character key, repeat = False } model
+    Editor.onKey
+        { event | ctrl = True, focus = Just Editor.Types.Input }
+        { key = Keyboard.Character key, repeat = False }
+        model
 
 
 suite : Test
@@ -183,7 +188,10 @@ suite =
                         boxes "" "text"
 
                     ( saved, _ ) =
-                        Editor.onKey { event | focus = Just Editor.Types.NameInput } { key = Keyboard.Enter, repeat = False } asked
+                        Editor.onKey
+                            { event | focus = Just Editor.Types.NameInput }
+                            { key = Keyboard.Enter, repeat = False }
+                            asked
                 in
                 ( outMsg, files asked, files saved )
                     |> Expect.equal ( Editor.FocusName, [], [ ( "Text 1", "text" ) ] )
@@ -244,7 +252,8 @@ suite =
                             |> FilePicker.click (FilePicker.Types.ChooseButton "editor/a") sources
                 in
                 picked
-                    |> Maybe.map (\( _, chosen ) -> ( chosen.name, chosen.mimeType, Bytes.width (LargeData.get chosen.bytes) ))
+                    |> Maybe.map
+                        (\( _, chosen ) -> ( chosen.name, chosen.mimeType, Bytes.width (LargeData.get chosen.bytes) ))
                     |> Expect.equal (Just ( "a.txt", "text/plain", 3 ))
             )
         ]

@@ -1030,13 +1030,17 @@ downloadTyped model =
             case GameBoy.Catalogue.archiveId address of
                 Just identifier ->
                     ( { model
-                        | download = Just { number = model.requestCount, title = "Internet Archive list", address = address }
+                        | download =
+                            Just
+                                { number = model.requestCount, title = "Internet Archive list", address = address }
                         , requestCount = model.requestCount + 1
                         , notice = NoNotice
                         , search = noSearch
                         , shownCount = morePerClick
                       }
-                    , ShowSearch noSearch [ HttpGet (RomRequest model.requestCount) ("https://archive.org/metadata/" ++ identifier) ]
+                    , ShowSearch
+                        noSearch
+                        [ HttpGet (RomRequest model.requestCount) ("https://archive.org/metadata/" ++ identifier) ]
                     )
 
                 Nothing ->

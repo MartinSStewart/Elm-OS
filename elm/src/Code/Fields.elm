@@ -95,7 +95,9 @@ aliasesOfInterface moduleName (Compiler.IR.Canonical.Interface.Interface interfa
 
 {-| A record type's fields, with where each name is, and whether it is closed.
 -}
-recordFields : Compiler.IR.Source.Type -> Maybe ( List ( Compiler.Core.Annotation.Located String, Compiler.IR.Source.Type ), Bool )
+recordFields :
+    Compiler.IR.Source.Type
+    -> Maybe ( List ( Compiler.Core.Annotation.Located String, Compiler.IR.Source.Type ), Bool )
 recordFields (Compiler.Core.Annotation.At _ tipe) =
     case tipe of
         Compiler.IR.Source.TRecord fields _ ->
@@ -146,7 +148,10 @@ definitionAt ( row, column ) moduleName (Compiler.IR.Source.Module data) =
 definitionIn : Compiler.IR.Source.Module -> String -> String -> Maybe Compiler.Core.Annotation.Region
 definitionIn (Compiler.IR.Source.Module data) aliasName field =
     data.aliases
-        |> List.filter (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) -> Compiler.Core.Annotation.toValue (Tuple.second alias.name) == aliasName)
+        |> List.filter
+            (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
+                Compiler.Core.Annotation.toValue (Tuple.second alias.name) == aliasName
+            )
         |> List.concatMap
             (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
                 case recordFields (Compiler.IR.Source.c1Value alias.tipe) of

@@ -167,7 +167,12 @@ withUnused header declarations =
                             (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row column) (Compiler.Core.Annotation.Position _ endColumn)) =
                                 name.region
                         in
-                        { name = name.name, line = firstLine + row - 1, from = column - 1, to = endColumn - 1, owner = owner }
+                        { name = name.name
+                        , line = firstLine + row - 1
+                        , from = column - 1
+                        , to = endColumn - 1
+                        , owner = owner
+                        }
                     )
     in
     Declarations
@@ -296,7 +301,14 @@ scan getLines lineCount changedEnd after from =
     scanHelp getLines lineCount changedEnd after from initialSplit
 
 
-scanHelp : (Int -> Int -> List (Line a)) -> Int -> Int -> List ( Int, Parsed ) -> Int -> SplitState -> ( List (List String), List Parsed )
+scanHelp :
+    (Int -> Int -> List (Line a))
+    -> Int
+    -> Int
+    -> List ( Int, Parsed )
+    -> Int
+    -> SplitState
+    -> ( List (List String), List Parsed )
 scanHelp getLines lineCount changedEnd after at state =
     if at >= lineCount then
         ( finish state, [] )
@@ -307,7 +319,13 @@ scanHelp getLines lineCount changedEnd after at state =
                 ( finish stopped, rest )
 
             Going going ->
-                scanHelp getLines lineCount changedEnd (List.filter (\( start, _ ) -> start >= at + batch) after) (at + batch) going
+                scanHelp
+                    getLines
+                    lineCount
+                    changedEnd
+                    (List.filter (\( start, _ ) -> start >= at + batch) after)
+                    (at + batch)
+                    going
 
 
 batch : Int
@@ -484,7 +502,12 @@ annotationOf text =
         name =
             leadingName text
     in
-    if name /= "" && String.startsWith ":" (String.trimLeft (String.dropLeft (String.length name) text)) && startsLower name then
+    if
+        name
+            /= ""
+            && String.startsWith ":" (String.trimLeft (String.dropLeft (String.length name) text))
+            && startsLower name
+    then
         Just name
 
     else
@@ -583,7 +606,10 @@ wholeText text =
     Compiler.Core.Annotation.At
         (Compiler.Core.Annotation.Region
             (Compiler.Core.Annotation.Position 1 1)
-            (Compiler.Core.Annotation.Position (List.length lines) (1 + String.length (List.reverse lines |> List.head |> Maybe.withDefault "")))
+            (Compiler.Core.Annotation.Position
+                (List.length lines)
+                (1 + String.length (List.reverse lines |> List.head |> Maybe.withDefault ""))
+            )
         )
         text
 

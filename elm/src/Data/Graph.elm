@@ -146,7 +146,10 @@ stronglyConnComp edges0 =
 `stronglyConnComp` does, the first component separately, since there is always
 one.
 -}
-stronglyConnCompNonEmpty : ( node, comparable, List comparable ) -> List ( node, comparable, List comparable ) -> ( SCC node, List (SCC node) )
+stronglyConnCompNonEmpty :
+    ( node, comparable, List comparable )
+    -> List ( node, comparable, List comparable )
+    -> ( SCC node, List (SCC node) )
 stronglyConnCompNonEmpty (( firstNode, _, _ ) as first) rest =
     case stronglyConnComp (first :: rest) of
         scc :: sccs ->
@@ -320,7 +323,10 @@ buildGraphs triples keyToId n =
 {-| Replaces each vertex of `scc` by its triple from `triples`, leaving out a
 vertex with no triple, and gives `Nothing` when none is left.
 -}
-sccToTriples : Array ( node, comparable, List comparable ) -> SCC Int -> Maybe (SCC ( node, comparable, List comparable ))
+sccToTriples :
+    Array ( node, comparable, List comparable )
+    -> SCC Int
+    -> Maybe (SCC ( node, comparable, List comparable ))
 sccToTriples triples scc =
     case scc of
         AcyclicSCC v ->

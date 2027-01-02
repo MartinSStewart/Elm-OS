@@ -112,17 +112,46 @@ steps =
         Just itemRequest ->
             timed "bodyToString" (\() -> Effect.bodyToString itemBody |> Maybe.map String.length)
                 |> Task.andThen (\_ -> timed "HtmlParser.parse" (\() -> HtmlParser.parse Fixture.item))
-                |> Task.andThen (\nodes -> timed "  find every tr (HtmlParser.findAll)" (\() -> HtmlParser.findAll (\_ -> True) nodes |> List.length))
+                |> Task.andThen
+                    (\nodes ->
+                        timed
+                            "  find every tr (HtmlParser.findAll)"
+                            (\() -> HtmlParser.findAll (\_ -> True) nodes |> List.length)
+                    )
                 |> Task.andThen
                     (\_ ->
                         timed "parse comments (gotHttpRequest)"
-                            (\() -> HackerNews.gotHttpRequest itemRequest (Ok { status = 200, body = itemBody }) withTop)
+                            (\() ->
+                                HackerNews.gotHttpRequest itemRequest (Ok { status = 200, body = itemBody }) withTop
+                            )
                     )
                 |> Task.andThen
                     (\loaded ->
-                        timed "snapshot of HackerNews.Model" (\() -> Wire.toBytes (HackerNews.w3_encode_Model loaded) |> Bytes.width)
-                            |> Task.andThen (\_ -> timed "lay out 100,000 characters (Sprite.textSize)" (\() -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) (String.slice 1000000 1100000 Fixture.item)))
-                            |> Task.andThen (\_ -> timed "lay out 2,000,000 characters (Sprite.textSize)" (\() -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) (String.slice 1000000 3000000 Fixture.item)))
+                        timed
+                            "snapshot of HackerNews.Model"
+                            (\() -> Wire.toBytes (HackerNews.w3_encode_Model loaded) |> Bytes.width)
+                            |> Task.andThen
+                                (\_ ->
+                                    timed
+                                        "lay out 100,000 characters (Sprite.textSize)"
+                                        (\() ->
+                                            Sprite.textSize
+                                                Sprite.Small
+                                                (Sprite.Sans Sprite.Regular)
+                                                (String.slice 1000000 1100000 Fixture.item)
+                                        )
+                                )
+                            |> Task.andThen
+                                (\_ ->
+                                    timed
+                                        "lay out 2,000,000 characters (Sprite.textSize)"
+                                        (\() ->
+                                            Sprite.textSize
+                                                Sprite.Small
+                                                (Sprite.Sans Sprite.Regular)
+                                                (String.slice 1000000 3000000 Fixture.item)
+                                        )
+                                )
                             |> Task.andThen (\_ -> frame (Coord.xy 1920 1080) loaded)
                             |> Task.andThen (\_ -> frame (Coord.xy 3840 2160) loaded)
                             |> Task.andThen (\_ -> mediaViewer 1 loaded)
@@ -154,7 +183,8 @@ frame screen model =
             String.fromInt (Units.scaleInt scale) ++ "x " ++ label
     in
     timed (named "view (build the Element)") (\() -> element ())
-        |> Task.andThen (\ui -> timed (named "view again, nothing changed (Ui.lazy)") (elementAgain ui) |> Task.map (\_ -> ui))
+        |> Task.andThen
+            (\ui -> timed (named "view again, nothing changed (Ui.lazy)") (elementAgain ui) |> Task.map (\_ -> ui))
         |> Task.andThen
             (\ui ->
                 let
@@ -165,17 +195,52 @@ frame screen model =
                 let
                     _ =
                         Debug.log (named "after collapsing, Ui.lazy draws the same triangles")
-                            (Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen (HackerNews.view (Ui.lazyCache [ ui ]) (Coord.toUi scale screen) collapsed)
-                                == Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen (HackerNews.view Ui.noLazyCache (Coord.toUi scale screen) collapsed)
+                            (Ui.view
+                                Ui.init
+                                (Time.millisToPosix 0)
+                                scale
+                                False
+                                Nothing
+                                screen
+                                (HackerNews.view (Ui.lazyCache [ ui ]) (Coord.toUi scale screen) collapsed)
+                                == Ui.view
+                                    Ui.init
+                                    (Time.millisToPosix 0)
+                                    scale
+                                    False
+                                    Nothing
+                                    screen
+                                    (HackerNews.view Ui.noLazyCache (Coord.toUi scale screen) collapsed)
                             )
                 in
                 timed (named "view after collapsing the first comment (Ui.lazy)")
                     (\() -> HackerNews.view (Ui.lazyCache [ ui ]) (Coord.toUi scale screen) collapsed)
                     |> Task.map (\_ -> ui)
             )
-        |> Task.andThen (\ui -> timed (named "Ui.hover") (\() -> Ui.hover Ui.init (Coord.xy 400 300) ui |> List.length) |> Task.map (\_ -> ui))
-        |> Task.andThen (\ui -> timed (named "Ui.view (triangles) x100") (\() -> List.range 1 100 |> List.map (\i -> Ui.view Ui.init (Time.millisToPosix i) scale False Nothing screen ui |> List.length)) |> Task.map (\_ -> ui))
-        |> Task.andThen (\ui -> timed (named "Ui.view (triangles)") (\() -> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui))
+        |> Task.andThen
+            (\ui ->
+                timed (named "Ui.hover") (\() -> Ui.hover Ui.init (Coord.xy 400 300) ui |> List.length)
+                    |> Task.map (\_ -> ui)
+            )
+        |> Task.andThen
+            (\ui ->
+                timed
+                    (named "Ui.view (triangles) x100")
+                    (\() ->
+                        List.range 1 100
+                            |> List.map
+                                (\i ->
+                                    Ui.view Ui.init (Time.millisToPosix i) scale False Nothing screen ui |> List.length
+                                )
+                    )
+                    |> Task.map (\_ -> ui)
+            )
+        |> Task.andThen
+            (\ui ->
+                timed
+                    (named "Ui.view (triangles)")
+                    (\() -> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui)
+            )
         |> Task.andThen
             (\triangles ->
                 let
@@ -183,9 +248,18 @@ frame screen model =
                         Debug.log "triangles" (List.length triangles)
 
                     _ =
-                        Debug.log "triangles checksum" (Debug.toString triangles |> String.foldl (\c h -> modBy 1000000007 (h * 31 + Char.toCode c)) 7)
+                        Debug.log
+                            "triangles checksum"
+                            (Debug.toString triangles
+                                |> String.foldl (\c h -> modBy 1000000007 (h * 31 + Char.toCode c)) 7
+                            )
                 in
-                timed (named "encode Render") (\() -> Effect.message [ Effect.Render (\() -> [ { display = 0, triangles = triangles } ]) ] |> Bytes.width)
+                timed
+                    (named "encode Render")
+                    (\() ->
+                        Effect.message [ Effect.Render (\() -> [ { display = 0, triangles = triangles } ]) ]
+                            |> Bytes.width
+                    )
             )
         |> Task.andThen
             (\bytes ->
@@ -193,7 +267,28 @@ frame screen model =
                     _ =
                         Debug.log "render bytes" bytes
                 in
-                timed (named "whole frame") (\() -> Effect.message [ Effect.Render (\() -> [ { display = 0, triangles = Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen (element ()) } ]) ] |> Bytes.width)
+                timed
+                    (named "whole frame")
+                    (\() ->
+                        Effect.message
+                            [ Effect.Render
+                                (\() ->
+                                    [ { display = 0
+                                      , triangles =
+                                            Ui.view
+                                                Ui.init
+                                                (Time.millisToPosix 0)
+                                                scale
+                                                False
+                                                Nothing
+                                                screen
+                                                (element ())
+                                      }
+                                    ]
+                                )
+                            ]
+                            |> Bytes.width
+                    )
             )
         |> Task.andThen
             (\_ ->
@@ -203,7 +298,9 @@ frame screen model =
 
                     _ =
                         Debug.log (named "Ui.lazy draws the same triangles")
-                            (Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen (elementAgain first ()) == Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen first)
+                            (Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen (elementAgain first ())
+                                == Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen first
+                            )
                 in
                 timed (named "whole frame, nothing changed (Ui.lazy) x100")
                     (\() ->
@@ -216,7 +313,24 @@ frame screen model =
                                     in
                                     ( Ui.hover Ui.init (Coord.xy 400 (300 + i)) ui |> List.length
                                     , Ui.lazyCache [ ui ]
-                                    , Effect.message [ Effect.Render (\() -> [ { display = 0, triangles = Ui.view Ui.init (Time.millisToPosix i) scale False Nothing screen ui } ]) ] |> Bytes.width
+                                    , Effect.message
+                                        [ Effect.Render
+                                            (\() ->
+                                                [ { display = 0
+                                                  , triangles =
+                                                        Ui.view
+                                                            Ui.init
+                                                            (Time.millisToPosix i)
+                                                            scale
+                                                            False
+                                                            Nothing
+                                                            screen
+                                                            ui
+                                                  }
+                                                ]
+                                            )
+                                        ]
+                                        |> Bytes.width
                                     )
                                 )
                     )
@@ -231,7 +345,24 @@ frame screen model =
                                     in
                                     ( Ui.hover Ui.init (Coord.xy 400 300) ui |> List.length
                                     , Ui.lazyCache [ ui ]
-                                    , Effect.message [ Effect.Render (\() -> [ { display = 0, triangles = Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui } ]) ] |> Bytes.width
+                                    , Effect.message
+                                        [ Effect.Render
+                                            (\() ->
+                                                [ { display = 0
+                                                  , triangles =
+                                                        Ui.view
+                                                            Ui.init
+                                                            (Time.millisToPosix 0)
+                                                            scale
+                                                            False
+                                                            Nothing
+                                                            screen
+                                                            ui
+                                                  }
+                                                ]
+                                            )
+                                        ]
+                                        |> Bytes.width
                                     )
                                 )
                         )
@@ -255,7 +386,11 @@ mediaViewer count model =
             Coord.xy 1000 700
 
         shot =
-            Ui.elementToScreenshot (Time.millisToPosix 0) scale Ui.init (HackerNews.view Ui.noLazyCache (Coord.toUi scale screen) model)
+            Ui.elementToScreenshot
+                (Time.millisToPosix 0)
+                scale
+                Ui.init
+                (HackerNews.view Ui.noLazyCache (Coord.toUi scale screen) model)
 
         shots =
             List.repeat count shot
@@ -287,16 +422,42 @@ mediaViewer count model =
                     )
             )
         |> Task.andThen (\_ -> timed (named "MediaViewer.view (build the Element)") (\() -> element ()))
-        |> Task.andThen (\ui -> timed (named "Ui.hover") (\() -> Ui.hover Ui.init (Coord.xy 400 300) ui |> List.length) |> Task.map (\_ -> ui))
-        |> Task.andThen (\ui -> timed (named "Ui.view (triangles) x100") (\() -> List.range 1 100 |> List.map (\i -> Ui.view Ui.init (Time.millisToPosix i) scale False Nothing screen ui |> List.length)) |> Task.map (\_ -> ui))
-        |> Task.andThen (\ui -> timed (named "Ui.view (triangles)") (\() -> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui))
+        |> Task.andThen
+            (\ui ->
+                timed (named "Ui.hover") (\() -> Ui.hover Ui.init (Coord.xy 400 300) ui |> List.length)
+                    |> Task.map (\_ -> ui)
+            )
+        |> Task.andThen
+            (\ui ->
+                timed
+                    (named "Ui.view (triangles) x100")
+                    (\() ->
+                        List.range 1 100
+                            |> List.map
+                                (\i ->
+                                    Ui.view Ui.init (Time.millisToPosix i) scale False Nothing screen ui |> List.length
+                                )
+                    )
+                    |> Task.map (\_ -> ui)
+            )
+        |> Task.andThen
+            (\ui ->
+                timed
+                    (named "Ui.view (triangles)")
+                    (\() -> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui)
+            )
         |> Task.andThen
             (\triangles ->
                 let
                     _ =
                         Debug.log (named "triangles drawn") (List.length triangles)
                 in
-                timed (named "encode Render") (\() -> Effect.message [ Effect.Render (\() -> [ { display = 0, triangles = triangles } ]) ] |> Bytes.width)
+                timed
+                    (named "encode Render")
+                    (\() ->
+                        Effect.message [ Effect.Render (\() -> [ { display = 0, triangles = triangles } ]) ]
+                            |> Bytes.width
+                    )
             )
         |> Task.andThen
             (\_ ->
@@ -307,7 +468,16 @@ mediaViewer count model =
                                 element ()
                         in
                         ( Ui.hover Ui.init (Coord.xy 400 300) ui |> List.length
-                        , Effect.message [ Effect.Render (\() -> [ { display = 0, triangles = Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui } ]) ] |> Bytes.width
+                        , Effect.message
+                            [ Effect.Render
+                                (\() ->
+                                    [ { display = 0
+                                      , triangles = Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui
+                                      }
+                                    ]
+                                )
+                            ]
+                            |> Bytes.width
                         )
                     )
             )
@@ -342,13 +512,27 @@ webViewer name html =
             "web viewer, " ++ name ++ " (" ++ String.fromInt (String.length html) ++ " chars): " ++ label
     in
     timed (named "view (build the Element)") (\() -> element ())
-        |> Task.andThen (\ui -> timed (named "Ui.hover") (\() -> Ui.hover Ui.init (Coord.xy 400 300) ui |> List.length) |> Task.map (\_ -> ui))
-        |> Task.andThen (\ui -> timed (named "Ui.view (triangles)") (\() -> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui))
+        |> Task.andThen
+            (\ui ->
+                timed (named "Ui.hover") (\() -> Ui.hover Ui.init (Coord.xy 400 300) ui |> List.length)
+                    |> Task.map (\_ -> ui)
+            )
+        |> Task.andThen
+            (\ui ->
+                timed
+                    (named "Ui.view (triangles)")
+                    (\() -> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui)
+            )
         |> Task.andThen
             (\triangles ->
                 let
                     _ =
-                        Debug.log (named "triangles, checksum") ( List.length triangles, Debug.toString triangles |> String.foldl (\c h -> modBy 1000000007 (h * 31 + Char.toCode c)) 7 )
+                        Debug.log
+                            (named "triangles, checksum")
+                            ( List.length triangles
+                            , Debug.toString triangles
+                                |> String.foldl (\c h -> modBy 1000000007 (h * 31 + Char.toCode c)) 7
+                            )
                 in
                 timed (named "whole frame")
                     (\() ->
@@ -357,7 +541,16 @@ webViewer name html =
                                 element ()
                         in
                         ( Ui.hover Ui.init (Coord.xy 400 300) ui |> List.length
-                        , Effect.message [ Effect.Render (\() -> [ { display = 0, triangles = Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui } ]) ] |> Bytes.width
+                        , Effect.message
+                            [ Effect.Render
+                                (\() ->
+                                    [ { display = 0
+                                      , triangles = Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui
+                                      }
+                                    ]
+                                )
+                            ]
+                            |> Bytes.width
                         )
                     )
             )
@@ -411,20 +604,72 @@ codeEditor text =
             CodeEditor.scroll style (Scroll.ScrollPixels (Units.ui 1.0e12)) editor
 
         drawn model () =
-            CodeEditor.view scale (Bounds.fromTopLeftAndSize Coord.origin screen) style (Coord.xy 10 10) True CodeEditor.noUnderlines model |> List.length
+            CodeEditor.view
+                scale
+                (Bounds.fromTopLeftAndSize Coord.origin screen)
+                style
+                (Coord.xy 10 10)
+                True
+                CodeEditor.noUnderlines
+                model
+                |> List.length
 
         named label =
-            "code editor (" ++ String.fromInt (String.length text) ++ " chars, " ++ String.fromInt lineCount ++ " lines): " ++ label
+            "code editor ("
+                ++ String.fromInt (String.length text)
+                ++ " chars, "
+                ++ String.fromInt lineCount
+                ++ " lines): "
+                ++ label
     in
     timedMean (named "frame at the top") (drawn top)
         |> Task.andThen (\_ -> timedMean (named "frame in the middle") (drawn editor))
         |> Task.andThen (\_ -> timedMean (named "frame at the end") (drawn end))
         |> Task.andThen (\_ -> timedMean (named "frame in the middle, searching") (drawn searching))
-        |> Task.andThen (\_ -> timedMean (named "search for \"model\"") (\() -> CodeEditor.matchCount (CodeEditor.search "model" editor)))
-        |> Task.andThen (\_ -> timedMean (named "ArrowDown") (\() -> (Tuple.first (CodeEditor.keyMsg style False False Keyboard.ArrowDown searching)).cursorPosition))
-        |> Task.andThen (\_ -> timedMean (named "type a character") (\() -> (Tuple.first (CodeEditor.keyMsg style False False (Keyboard.Character "x") searching)).cursorPosition))
-        |> Task.andThen (\_ -> timedMean (named "type {- (lexes on to the end)") (\() -> (Tuple.first (CodeEditor.keyMsg style False False (Keyboard.Character "{-") searching)).cursorPosition))
-        |> Task.andThen (\_ -> timedMean (named "touchpad scroll") (\() -> (CodeEditor.scroll style (Scroll.ScrollPixels (Units.ui 18)) searching).offset |> Quantity.unwrap |> round))
+        |> Task.andThen
+            (\_ ->
+                timedMean
+                    (named "search for \"model\"")
+                    (\() -> CodeEditor.matchCount (CodeEditor.search "model" editor))
+            )
+        |> Task.andThen
+            (\_ ->
+                timedMean
+                    (named "ArrowDown")
+                    (\() ->
+                        (Tuple.first (CodeEditor.keyMsg style False False Keyboard.ArrowDown searching)).cursorPosition
+                    )
+            )
+        |> Task.andThen
+            (\_ ->
+                timedMean
+                    (named "type a character")
+                    (\() ->
+                        (Tuple.first
+                            (CodeEditor.keyMsg style False False (Keyboard.Character "x") searching)
+                        ).cursorPosition
+                    )
+            )
+        |> Task.andThen
+            (\_ ->
+                timedMean
+                    (named "type {- (lexes on to the end)")
+                    (\() ->
+                        (Tuple.first
+                            (CodeEditor.keyMsg style False False (Keyboard.Character "{-") searching)
+                        ).cursorPosition
+                    )
+            )
+        |> Task.andThen
+            (\_ ->
+                timedMean
+                    (named "touchpad scroll")
+                    (\() ->
+                        (CodeEditor.scroll style (Scroll.ScrollPixels (Units.ui 18)) searching).offset
+                            |> Quantity.unwrap
+                            |> round
+                    )
+            )
         |> Task.map (\_ -> ())
 
 
@@ -459,7 +704,14 @@ timedMean name f =
                         (\t1 ->
                             let
                                 _ =
-                                    Debug.log name (String.fromFloat (toFloat (Time.posixToMillis t1 - Time.posixToMillis t0) / toFloat editorRuns) ++ " ms")
+                                    Debug.log
+                                        name
+                                        (String.fromFloat
+                                            (toFloat (Time.posixToMillis t1 - Time.posixToMillis t0)
+                                                / toFloat editorRuns
+                                            )
+                                            ++ " ms"
+                                        )
                             in
                             result
                         )
@@ -503,7 +755,16 @@ typeCheck name =
                                             let
                                                 _ =
                                                     if ms >= 50 then
-                                                        Debug.log ("type check step " ++ String.fromInt count ++ " (" ++ String.fromInt sofar.done ++ " of " ++ String.fromInt sofar.total ++ ")") (String.fromInt ms ++ " ms")
+                                                        Debug.log
+                                                            ("type check step "
+                                                                ++ String.fromInt count
+                                                                ++ " ("
+                                                                ++ String.fromInt sofar.done
+                                                                ++ " of "
+                                                                ++ String.fromInt sofar.total
+                                                                ++ ")"
+                                                            )
+                                                            (String.fromInt ms ++ " ms")
 
                                                     else
                                                         ""
@@ -513,13 +774,36 @@ typeCheck name =
                                         TypeCheck.Checked problems _ _ ->
                                             let
                                                 _ =
-                                                    Debug.log ("type check: everything " ++ name ++ " imports, in " ++ String.fromInt count ++ " steps") (String.fromInt total ++ " ms")
+                                                    Debug.log
+                                                        ("type check: everything "
+                                                            ++ name
+                                                            ++ " imports, in "
+                                                            ++ String.fromInt count
+                                                            ++ " steps"
+                                                        )
+                                                        (String.fromInt total ++ " ms")
 
                                                 _ =
-                                                    List.map (\problem -> Debug.log "type check problem" ( problem.title, problem.startLine, String.left 300 problem.message )) problems
+                                                    List.map
+                                                        (\problem ->
+                                                            Debug.log
+                                                                "type check problem"
+                                                                ( problem.title
+                                                                , problem.startLine
+                                                                , String.left 300 problem.message
+                                                                )
+                                                        )
+                                                        problems
 
                                                 _ =
-                                                    Debug.log ("type check: " ++ name ++ " itself, " ++ String.fromInt (List.length problems) ++ " problems") (String.fromInt ms ++ " ms")
+                                                    Debug.log
+                                                        ("type check: "
+                                                            ++ name
+                                                            ++ " itself, "
+                                                            ++ String.fromInt (List.length problems)
+                                                            ++ " problems"
+                                                        )
+                                                        (String.fromInt ms ++ " ms")
                                             in
                                             timed ("type check: " ++ name ++ " again")
                                                 (\() ->
@@ -533,7 +817,8 @@ typeCheck name =
                                                 |> Task.andThen
                                                     (\_ ->
                                                         -- What a Ctrl+click in the Code app does.
-                                                        timed ("ctrl+click: " ++ name ++ " parsed, its local names found")
+                                                        timed
+                                                            ("ctrl+click: " ++ name ++ " parsed, its local names found")
                                                             (\() ->
                                                                 case Parse.fromByteString Parse.Application text of
                                                                     Ok parsed ->
@@ -545,7 +830,11 @@ typeCheck name =
                                                     )
                                                 |> Task.andThen
                                                     (\_ ->
-                                                        timed ("ctrl+click: " ++ name ++ "'s record fields, when its last check isn't current")
+                                                        timed
+                                                            ("ctrl+click: "
+                                                                ++ name
+                                                                ++ "'s record fields, when its last check isn't current"
+                                                            )
                                                             (\() -> List.length (TypeCheck.fieldSitesNow text next))
                                                     )
                                                 |> Task.map (\_ -> ())

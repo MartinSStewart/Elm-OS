@@ -260,7 +260,8 @@ initSwitchList data =
     in
     switches
         |> List.filter (\( _, _, e ) -> e <= episode)
-        |> List.concatMap (\( name1, name2, _ ) -> [ Data.textureNumForName name1 data, Data.textureNumForName name2 data ])
+        |> List.concatMap
+            (\( name1, name2, _ ) -> [ Data.textureNumForName name1 data, Data.textureNumForName name2 data ])
         |> Array.fromList
 
 

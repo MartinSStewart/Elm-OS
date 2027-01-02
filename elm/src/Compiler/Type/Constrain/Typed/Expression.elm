@@ -148,7 +148,10 @@ constrainDefWithIds rtv def bodyCon =
                                     constrainTypedArgsWithIds newRtv name typedArgs srcResultType
                                         |> IO.andThen
                                             (\(TypedArgs tipe resultType (State headers pvars revCons)) ->
-                                                constrainWithIds newRtv expr (FromAnnotation name (List.length typedArgs) TypedBody resultType)
+                                                constrainWithIds
+                                                    newRtv
+                                                    expr
+                                                    (FromAnnotation name (List.length typedArgs) TypedBody resultType)
                                                     |> IO.map
                                                         (\exprCon ->
                                                             CLet (Dict.values newRigids)
@@ -255,7 +258,10 @@ recDefsHelpWithIds rtv defs bodyCon rigidInfo flexInfo =
                         newNames =
                             Dict.diff freeVars rtv
                     in
-                    IO.traverseMapWithKey identity (\k _ -> Type.nameToRigid k) (DMap.fromList identity (Dict.toList newNames))
+                    IO.traverseMapWithKey
+                        identity
+                        (\k _ -> Type.nameToRigid k)
+                        (DMap.fromList identity (Dict.toList newNames))
                         |> IO.andThen
                             (\newRigidsDMap ->
                                 let
@@ -273,7 +279,15 @@ recDefsHelpWithIds rtv defs bodyCon rigidInfo flexInfo =
                                             constrainTypedArgsWithIds newRtv name typedArgs srcResultType
                                                 |> IO.andThen
                                                     (\(TypedArgs tipe resultType (State headers pvars revCons)) ->
-                                                        constrainWithIds newRtv expr (FromAnnotation name (List.length typedArgs) TypedBody resultType)
+                                                        constrainWithIds
+                                                            newRtv
+                                                            expr
+                                                            (FromAnnotation
+                                                                name
+                                                                (List.length typedArgs)
+                                                                TypedBody
+                                                                resultType
+                                                            )
                                                             |> IO.andThen
                                                                 (\exprCon ->
                                                                     let
@@ -287,13 +301,34 @@ recDefsHelpWithIds rtv defs bodyCon rigidInfo flexInfo =
 
                                                                         wrappedDefCon : Constraint
                                                                         wrappedDefCon =
-                                                                            CLet (Dict.values newRigids) [] Dict.empty defCon CTrue
+                                                                            CLet
+                                                                                (Dict.values newRigids)
+                                                                                []
+                                                                                Dict.empty
+                                                                                defCon
+                                                                                CTrue
 
                                                                         newRigidInfo : Info
                                                                         newRigidInfo =
-                                                                            Info (Dict.foldr (\_ -> (::)) rigidVars newRigids) (wrappedDefCon :: rigidCons) (Dict.insert name (A.At region tipe) rigidHeaders)
+                                                                            Info
+                                                                                (Dict.foldr
+                                                                                    (\_ -> (::))
+                                                                                    rigidVars
+                                                                                    newRigids
+                                                                                )
+                                                                                (wrappedDefCon :: rigidCons)
+                                                                                (Dict.insert
+                                                                                    name
+                                                                                    (A.At region tipe)
+                                                                                    rigidHeaders
+                                                                                )
                                                                     in
-                                                                    recDefsHelpWithIds rtv otherDefs bodyCon newRigidInfo flexInfo
+                                                                    recDefsHelpWithIds
+                                                                        rtv
+                                                                        otherDefs
+                                                                        bodyCon
+                                                                        newRigidInfo
+                                                                        flexInfo
                                                                 )
                                                     )
                                         )
@@ -424,7 +459,10 @@ constrainWithIds rtv ((A.At region exprInfo) as expr) expected =
             constrainNegateWithIds rtv region exprInfo.id subExpr expected
 
         Can.Binop op _ _ annotation left right ->
-            constrainBinopSpine rtv { region = region, id = exprInfo.id, op = op, annotation = annotation, left = left, right = right } expected
+            constrainBinopSpine
+                rtv
+                { region = region, id = exprInfo.id, op = op, annotation = annotation, left = left, right = right }
+                expected
 
         Can.Call func args ->
             constrainCallSpine rtv { region = region, id = exprInfo.id, func = func, args = args } expected
@@ -648,7 +686,13 @@ constrainLetSpine rtv expr expected s0 =
 and pushing it onto `frames`, and returns the constraint of the first body that
 is not a `let` together with the frames, innermost first.
 -}
-letSpineGo : RigidTypeVar -> Can.Expr -> E.Expected Type -> List LetFrame -> IO.State -> ( IO.State, ( Constraint, List LetFrame ) )
+letSpineGo :
+    RigidTypeVar
+    -> Can.Expr
+    -> E.Expected Type
+    -> List LetFrame
+    -> IO.State
+    -> ( IO.State, ( Constraint, List LetFrame ) )
 letSpineGo rtv ((A.At region exprInfo) as current) expected frames s0 =
     case exprInfo.node of
         Can.Let def body ->
@@ -659,7 +703,12 @@ letSpineGo rtv ((A.At region exprInfo) as current) expected frames s0 =
                 ( s2, () ) =
                     NodeIds.recordNodeVar exprInfo.id exprVar s1
             in
-            letSpineGo rtv body expected ({ region = region, exprVar = exprVar, payload = LetDef def, expected = expected } :: frames) s2
+            letSpineGo
+                rtv
+                body
+                expected
+                ({ region = region, exprVar = exprVar, payload = LetDef def, expected = expected } :: frames)
+                s2
 
         Can.LetRec defs body ->
             let
@@ -669,7 +718,12 @@ letSpineGo rtv ((A.At region exprInfo) as current) expected frames s0 =
                 ( s2, () ) =
                     NodeIds.recordNodeVar exprInfo.id exprVar s1
             in
-            letSpineGo rtv body expected ({ region = region, exprVar = exprVar, payload = LetRecDefs defs, expected = expected } :: frames) s2
+            letSpineGo
+                rtv
+                body
+                expected
+                ({ region = region, exprVar = exprVar, payload = LetRecDefs defs, expected = expected } :: frames)
+                s2
 
         Can.LetDestruct pattern defExpr body ->
             let
@@ -679,7 +733,14 @@ letSpineGo rtv ((A.At region exprInfo) as current) expected frames s0 =
                 ( s2, () ) =
                     NodeIds.recordNodeVar exprInfo.id exprVar s1
             in
-            letSpineGo rtv body expected ({ region = region, exprVar = exprVar, payload = LetDestructPat pattern defExpr, expected = expected } :: frames) s2
+            letSpineGo
+                rtv
+                body
+                expected
+                ({ region = region, exprVar = exprVar, payload = LetDestructPat pattern defExpr, expected = expected }
+                    :: frames
+                )
+                s2
 
         _ ->
             let
@@ -830,7 +891,13 @@ constrainBinopSpine rtv node expected s0 =
 variables and pushing a frame, and returns the constraint of the innermost
 level together with the frames, innermost first.
 -}
-binopSpineGo : RigidTypeVar -> BinopNode -> E.Expected Type -> List BinopFrame -> IO.State -> ( IO.State, ( Constraint, List BinopFrame ) )
+binopSpineGo :
+    RigidTypeVar
+    -> BinopNode
+    -> E.Expected Type
+    -> List BinopFrame
+    -> IO.State
+    -> ( IO.State, ( Constraint, List BinopFrame ) )
 binopSpineGo rtv { region, id, op, annotation, left, right } expected frames s0 =
     let
         ( s1, leftVar ) =
@@ -996,7 +1063,11 @@ assembleCall level funcCon argVars argTypes argCons =
     Type.exists (level.funcVar :: level.resultVar :: argVars)
         (CAnd
             [ funcCon
-            , CEqual level.funcRegion category level.funcType (FromContext level.region (CallArity level.maybeName level.numArgs) arityType)
+            , CEqual
+                level.funcRegion
+                category
+                level.funcType
+                (FromContext level.region (CallArity level.maybeName level.numArgs) arityType)
             , CAnd argCons
             , CEqual level.region category level.resultType level.expected
             ]
@@ -1035,7 +1106,13 @@ type CallArgsOutcome
 level's variables and pushing a frame, and returns the constraint of the
 innermost level together with the frames, innermost first.
 -}
-callSpineGo : RigidTypeVar -> CallNode -> E.Expected Type -> List CallFrame -> IO.State -> ( IO.State, ( Constraint, List CallFrame ) )
+callSpineGo :
+    RigidTypeVar
+    -> CallNode
+    -> E.Expected Type
+    -> List CallFrame
+    -> IO.State
+    -> ( IO.State, ( Constraint, List CallFrame ) )
 callSpineGo rtv { region, id, func, args } expected frames s0 =
     let
         (A.At funcRegion _) =
@@ -1086,12 +1163,23 @@ callSpineGo rtv { region, id, func, args } expected frames s0 =
 {-| Constrains the arguments `remaining`, numbered from `index`, after those
 already accumulated, stopping at a last argument that is an application.
 -}
-callSpineArgsGo : RigidTypeVar -> CallLevel -> Constraint -> Index.ZeroBased -> List Can.Expr -> List Vars.Variable -> List Type -> List Constraint -> IO.State -> ( IO.State, CallArgsOutcome )
+callSpineArgsGo :
+    RigidTypeVar
+    -> CallLevel
+    -> Constraint
+    -> Index.ZeroBased
+    -> List Can.Expr
+    -> List Vars.Variable
+    -> List Type
+    -> List Constraint
+    -> IO.State
+    -> ( IO.State, CallArgsOutcome )
 callSpineArgsGo rtv level funcCon index remaining accVars accTypes accCons s0 =
     case remaining of
         [] ->
             ( s0
-            , CallArgsDone (assembleCall level funcCon (List.reverse accVars) (List.reverse accTypes) (List.reverse accCons))
+            , CallArgsDone
+                (assembleCall level funcCon (List.reverse accVars) (List.reverse accTypes) (List.reverse accCons))
             )
 
         [ lastArg ] ->
@@ -1112,7 +1200,15 @@ callSpineArgsGo rtv level funcCon index remaining accVars accTypes accCons s0 =
                     ( s1
                     , CallArgsDescend lastNode
                         argExpected
-                        (CallLastArg level funcCon (List.reverse accVars) (List.reverse accTypes) (List.reverse accCons) argVar argType)
+                        (CallLastArg
+                            level
+                            funcCon
+                            (List.reverse accVars)
+                            (List.reverse accTypes)
+                            (List.reverse accCons)
+                            argVar
+                            argType
+                        )
                     )
 
                 Nothing ->
@@ -1142,7 +1238,16 @@ callSpineArgsGo rtv level funcCon index remaining accVars accTypes accCons s0 =
                 ( s2, argCon ) =
                     constrainWithIds rtv arg (FromContext level.region (CallArg level.maybeName index) argType) s1
             in
-            callSpineArgsGo rtv level funcCon (Index.next index) rest (argVar :: accVars) (argType :: accTypes) (argCon :: accCons) s2
+            callSpineArgsGo
+                rtv
+                level
+                funcCon
+                (Index.next index)
+                rest
+                (argVar :: accVars)
+                (argType :: accTypes)
+                (argCon :: accCons)
+                s2
 
 
 {-| Completes one function application around `childCon`, the constraint of the
@@ -1199,7 +1304,14 @@ constrainCallArgsWithIds rtv level index args accVars accTypes accCons =
                         constrainWithIds rtv arg (FromContext level.region (CallArg level.maybeName index) argType)
                             |> IO.andThen
                                 (\argCon ->
-                                    constrainCallArgsWithIds rtv level (Index.next index) rest (argVar :: accVars) (argType :: accTypes) (argCon :: accCons)
+                                    constrainCallArgsWithIds
+                                        rtv
+                                        level
+                                        (Index.next index)
+                                        rest
+                                        (argVar :: accVars)
+                                        (argType :: accTypes)
+                                        (argCon :: accCons)
                                 )
                     )
 
@@ -1272,7 +1384,13 @@ type IfBranchesOutcome
 level, and returns the constraint of the innermost level together with the
 frames, innermost first.
 -}
-ifSpineGo : RigidTypeVar -> IfNode -> E.Expected Type -> List IfFrame -> IO.State -> ( IO.State, ( Constraint, List IfFrame ) )
+ifSpineGo :
+    RigidTypeVar
+    -> IfNode
+    -> E.Expected Type
+    -> List IfFrame
+    -> IO.State
+    -> ( IO.State, ( Constraint, List IfFrame ) )
 ifSpineGo rtv { region, id, branches, finally } expected frames s0 =
     let
         boolExpect : Expected Type
@@ -1302,13 +1420,27 @@ ifSpineGo rtv { region, id, branches, finally } expected frames s0 =
 {-| Constrains the branches `remaining`, numbered from `index`, then the final
 branch `finalExpr`, stopping at a final branch that is an `if`.
 -}
-ifSpineBranchesGo : RigidTypeVar -> (Index.ZeroBased -> E.Expected Type) -> (List Constraint -> Constraint) -> Index.ZeroBased -> List Can.Expr -> Can.Expr -> List Constraint -> IO.State -> ( IO.State, IfBranchesOutcome )
+ifSpineBranchesGo :
+    RigidTypeVar
+    -> (Index.ZeroBased -> E.Expected Type)
+    -> (List Constraint -> Constraint)
+    -> Index.ZeroBased
+    -> List Can.Expr
+    -> Can.Expr
+    -> List Constraint
+    -> IO.State
+    -> ( IO.State, IfBranchesOutcome )
 ifSpineBranchesGo rtv mkExpected assemble index remaining finalExpr accCons s0 =
     case remaining of
         [] ->
             case asIfNode finalExpr of
                 Just finalNode ->
-                    ( s0, IfBranchesDescend finalNode (mkExpected index) { assemble = assemble, earlierBranchCons = List.reverse accCons } )
+                    ( s0
+                    , IfBranchesDescend
+                        finalNode
+                        (mkExpected index)
+                        { assemble = assemble, earlierBranchCons = List.reverse accCons }
+                    )
 
                 Nothing ->
                     let
@@ -1343,7 +1475,12 @@ Closures built here capture this function's own parameters, which nothing
 reassigns.
 
 -}
-ifLevelExpectations : A.Region -> Int -> List Constraint -> E.Expected Type -> IO ( Index.ZeroBased -> E.Expected Type, List Constraint -> Constraint )
+ifLevelExpectations :
+    A.Region
+    -> Int
+    -> List Constraint
+    -> E.Expected Type
+    -> IO ( Index.ZeroBased -> E.Expected Type, List Constraint -> Constraint )
 ifLevelExpectations region exprId condCons expected =
     case expected of
         FromAnnotation name arity _ tipe ->
@@ -1449,7 +1586,13 @@ constrainAccessSpine rtv expr expected s0 =
 variable and pushing a frame, and returns the constraint of the innermost
 record expression together with the frames, innermost first.
 -}
-accessSpineGo : RigidTypeVar -> Can.Expr -> E.Expected Type -> List AccessFrame -> IO.State -> ( IO.State, ( Constraint, List AccessFrame ) )
+accessSpineGo :
+    RigidTypeVar
+    -> Can.Expr
+    -> E.Expected Type
+    -> List AccessFrame
+    -> IO.State
+    -> ( IO.State, ( Constraint, List AccessFrame ) )
 accessSpineGo rtv ((A.At region exprInfo) as current) expected frames s0 =
     case exprInfo.node of
         Can.Access childExpr (A.At accessRegion field) ->
@@ -1583,7 +1726,15 @@ constrainListGroupAWithIds rtv region exprId elements expected =
 {-| Builds the constraint for a tuple, with a fresh variable recorded for the
 node and equated with `expected`.
 -}
-constrainTupleGroupAWithIds : RigidTypeVar -> A.Region -> Int -> Can.Expr -> Can.Expr -> Maybe Can.Expr -> E.Expected Type -> IO Constraint
+constrainTupleGroupAWithIds :
+    RigidTypeVar
+    -> A.Region
+    -> Int
+    -> Can.Expr
+    -> Can.Expr
+    -> Maybe Can.Expr
+    -> E.Expected Type
+    -> IO Constraint
 constrainTupleGroupAWithIds rtv region exprId a b cs expected =
     Type.mkFlexVar
         |> IO.andThen
@@ -1613,7 +1764,13 @@ constrainTupleGroupAWithIds rtv region exprId a b cs expected =
 {-| Builds the constraint for a record literal, with a fresh variable recorded
 for the node and equated with `expected`.
 -}
-constrainRecordGroupAWithIds : RigidTypeVar -> A.Region -> Int -> DMap.Dict String (A.Located Name) Can.Expr -> E.Expected Type -> IO Constraint
+constrainRecordGroupAWithIds :
+    RigidTypeVar
+    -> A.Region
+    -> Int
+    -> DMap.Dict String (A.Located Name) Can.Expr
+    -> E.Expected Type
+    -> IO Constraint
 constrainRecordGroupAWithIds rtv region exprId fields expected =
     Type.mkFlexVar
         |> IO.andThen
@@ -1653,7 +1810,14 @@ with `expected` anyway, so the two still agree, and the node's type is the
 `TLambda` chain over the parameter and body types that POST\_007 requires.
 
 -}
-constrainLambdaGroupAWithIds : RigidTypeVar -> A.Region -> Int -> List Can.Pattern -> Can.Expr -> E.Expected Type -> IO Constraint
+constrainLambdaGroupAWithIds :
+    RigidTypeVar
+    -> A.Region
+    -> Int
+    -> List Can.Pattern
+    -> Can.Expr
+    -> E.Expected Type
+    -> IO Constraint
 constrainLambdaGroupAWithIds rtv region exprId args body expected =
     Type.mkFlexVar
         |> IO.andThen
@@ -1666,7 +1830,13 @@ constrainLambdaGroupAWithIds rtv region exprId args body expected =
                                 exprType =
                                     VarN exprVar
                             in
-                            constrainLambdaWithIds rtv region args body expected (\funType -> [ CEqual region Lambda exprType (NoExpectation funType) ])
+                            constrainLambdaWithIds
+                                rtv
+                                region
+                                args
+                                body
+                                expected
+                                (\funType -> [ CEqual region Lambda exprType (NoExpectation funType) ])
                                 |> IO.map (\lambdaCon -> Type.exists [ exprVar ] lambdaCon)
                         )
             )
@@ -1752,7 +1922,14 @@ Under any other expectation the branches share a fresh variable, recorded for
 the node and equated with `expected`.
 
 -}
-constrainCaseWithIds : RigidTypeVar -> A.Region -> Int -> Can.Expr -> List Can.CaseBranch -> Expected Type -> IO Constraint
+constrainCaseWithIds :
+    RigidTypeVar
+    -> A.Region
+    -> Int
+    -> Can.Expr
+    -> List Can.CaseBranch
+    -> Expected Type
+    -> IO Constraint
 constrainCaseWithIds rtv region exprId expr branches expected =
     Type.mkFlexVar
         |> IO.andThen
@@ -1791,19 +1968,32 @@ constrainCaseWithIds rtv region exprId expr branches expected =
                                     constrainWithIds rtv expr exprExpect
                                         |> IO.andThen
                                             (\exprCon ->
-                                                constrainCaseBranchesWithIds rtv region ptrnType branches bodyExpect Index.first []
+                                                constrainCaseBranchesWithIds
+                                                    rtv
+                                                    region
+                                                    ptrnType
+                                                    branches
+                                                    bodyExpect
+                                                    Index.first
+                                                    []
                                                     |> IO.map
                                                         (\branchCons ->
                                                             case maybeCaseVar of
                                                                 Nothing ->
-                                                                    Type.exists [ ptrnVar ] (CAnd (exprCon :: branchCons))
+                                                                    Type.exists
+                                                                        [ ptrnVar ]
+                                                                        (CAnd (exprCon :: branchCons))
 
                                                                 Just caseVar ->
                                                                     Type.exists [ ptrnVar, caseVar ]
                                                                         (CAnd
                                                                             [ exprCon
                                                                             , CAnd branchCons
-                                                                            , CEqual region Case (VarN caseVar) (NoExpectation tipe)
+                                                                            , CEqual
+                                                                                region
+                                                                                Case
+                                                                                (VarN caseVar)
+                                                                                (NoExpectation tipe)
                                                                             ]
                                                                         )
                                                         )
@@ -1829,7 +2019,14 @@ constrainCaseWithIds rtv region exprId expr branches expected =
                                                 constrainWithIds rtv expr exprExpect
                                                     |> IO.andThen
                                                         (\exprCon ->
-                                                            constrainCaseBranchesWithIds rtv region ptrnType branches bodyExpect Index.first []
+                                                            constrainCaseBranchesWithIds
+                                                                rtv
+                                                                region
+                                                                ptrnType
+                                                                branches
+                                                                bodyExpect
+                                                                Index.first
+                                                                []
                                                                 |> IO.map
                                                                     (\branchCons ->
                                                                         Type.exists [ ptrnVar, branchVar ]
@@ -1849,7 +2046,15 @@ constrainCaseWithIds rtv region exprId expr branches expected =
 {-| Constrains each branch, counted from `index`, with its pattern expected to
 have `ptrnType` and its body expected to meet `mkExpected` of its position.
 -}
-constrainCaseBranchesWithIds : RigidTypeVar -> A.Region -> Type -> List Can.CaseBranch -> (Index.ZeroBased -> Expected Type) -> Index.ZeroBased -> List Constraint -> IO (List Constraint)
+constrainCaseBranchesWithIds :
+    RigidTypeVar
+    -> A.Region
+    -> Type
+    -> List Can.CaseBranch
+    -> (Index.ZeroBased -> Expected Type)
+    -> Index.ZeroBased
+    -> List Constraint
+    -> IO (List Constraint)
 constrainCaseBranchesWithIds rtv region ptrnType branches mkExpected index acc =
     case branches of
         [] ->
@@ -1859,7 +2064,14 @@ constrainCaseBranchesWithIds rtv region ptrnType branches mkExpected index acc =
             constrainCaseBranchWithIds rtv branch (PFromContext region (PCaseMatch index) ptrnType) (mkExpected index)
                 |> IO.andThen
                     (\branchCon ->
-                        constrainCaseBranchesWithIds rtv region ptrnType rest mkExpected (Index.next index) (branchCon :: acc)
+                        constrainCaseBranchesWithIds
+                            rtv
+                            region
+                            ptrnType
+                            rest
+                            mkExpected
+                            (Index.next index)
+                            (branchCon :: acc)
                     )
 
 
@@ -1887,7 +2099,14 @@ arguments and result, the arguments' bindings scoping over the body, the
 constraints `extra` gives for the function type, and the function type
 equated with `expected`.
 -}
-constrainLambdaWithIds : RigidTypeVar -> A.Region -> List Can.Pattern -> Can.Expr -> E.Expected Type -> (Type -> List Constraint) -> IO Constraint
+constrainLambdaWithIds :
+    RigidTypeVar
+    -> A.Region
+    -> List Can.Pattern
+    -> Can.Expr
+    -> E.Expected Type
+    -> (Type -> List Constraint)
+    -> IO Constraint
 constrainLambdaWithIds rtv region args body expected extra =
     constrainArgsWithIds args
         |> IO.andThen
@@ -1946,7 +2165,14 @@ constrainListWithIds rtv region entries expected =
 {-| Constrains each list entry, counted from `index`, to have the element type
 `tipe`.
 -}
-constrainListEntriesWithIds : RigidTypeVar -> A.Region -> Type -> Index.ZeroBased -> List Can.Expr -> List Constraint -> IO (List Constraint)
+constrainListEntriesWithIds :
+    RigidTypeVar
+    -> A.Region
+    -> Type
+    -> Index.ZeroBased
+    -> List Can.Expr
+    -> List Constraint
+    -> IO (List Constraint)
 constrainListEntriesWithIds rtv region tipe index entries acc =
     case entries of
         [] ->
@@ -1963,7 +2189,12 @@ constrainListEntriesWithIds rtv region tipe index entries acc =
 {-| Builds a record literal's own constraint: each field gets a fresh variable,
 and the closed record of those fields is equated with `expected`.
 -}
-constrainRecordWithIds : RigidTypeVar -> A.Region -> DMap.Dict String (A.Located Name) Can.Expr -> Expected Type -> IO Constraint
+constrainRecordWithIds :
+    RigidTypeVar
+    -> A.Region
+    -> DMap.Dict String (A.Located Name) Can.Expr
+    -> Expected Type
+    -> IO Constraint
 constrainRecordWithIds rtv region fields expected =
     let
         fieldList : List ( A.Located Name, Can.Expr )
@@ -2006,7 +2237,11 @@ constrainRecordWithIds rtv region fields expected =
 with its variable, type and constraint, in order after the reversed
 accumulator `acc`.
 -}
-constrainFieldsWithIds : RigidTypeVar -> List ( A.Located Name, Can.Expr ) -> List ( A.Located Name, ( Vars.Variable, Type, Constraint ) ) -> IO (List ( A.Located Name, ( Vars.Variable, Type, Constraint ) ))
+constrainFieldsWithIds :
+    RigidTypeVar
+    -> List ( A.Located Name, Can.Expr )
+    -> List ( A.Located Name, ( Vars.Variable, Type, Constraint ) )
+    -> IO (List ( A.Located Name, ( Vars.Variable, Type, Constraint ) ))
 constrainFieldsWithIds rtv fields acc =
     case fields of
         [] ->
@@ -2024,7 +2259,10 @@ constrainFieldsWithIds rtv fields acc =
                         constrainWithIds rtv expr (NoExpectation fieldType)
                             |> IO.andThen
                                 (\fieldCon ->
-                                    constrainFieldsWithIds rtv rest (( locName, ( fieldVar, fieldType, fieldCon ) ) :: acc)
+                                    constrainFieldsWithIds
+                                        rtv
+                                        rest
+                                        (( locName, ( fieldVar, fieldType, fieldCon ) ) :: acc)
                                 )
                     )
 
@@ -2036,7 +2274,14 @@ are one type, a record holding at least the updated fields, each with the type
 of its new value. So an update cannot change a field's type.
 
 -}
-constrainUpdateWithIds : RigidTypeVar -> A.Region -> Int -> Can.Expr -> DMap.Dict String (A.Located Name) Can.FieldUpdate -> Expected Type -> IO Constraint
+constrainUpdateWithIds :
+    RigidTypeVar
+    -> A.Region
+    -> Int
+    -> Can.Expr
+    -> DMap.Dict String (A.Located Name) Can.FieldUpdate
+    -> Expected Type
+    -> IO Constraint
 constrainUpdateWithIds rtv region exprId expr locatedFields expected =
     Type.mkFlexVar
         |> IO.andThen
@@ -2050,7 +2295,10 @@ constrainUpdateWithIds rtv region exprId expr locatedFields expected =
                                         let
                                             fields : Dict Name Can.FieldUpdate
                                             fields =
-                                                DMap.foldl (\k v acc -> Dict.insert (A.toValue k) v acc) Dict.empty locatedFields
+                                                DMap.foldl
+                                                    (\k v acc -> Dict.insert (A.toValue k) v acc)
+                                                    Dict.empty
+                                                    locatedFields
 
                                             updateList : List ( Name, Can.FieldUpdate )
                                             updateList =
@@ -2070,7 +2318,9 @@ constrainUpdateWithIds rtv region exprId expr locatedFields expected =
 
                                                         fieldsType : Type
                                                         fieldsType =
-                                                            RecordN (Dict.map (\_ ( _, t, _ ) -> t) fieldDict) (VarN extVar)
+                                                            RecordN
+                                                                (Dict.map (\_ ( _, t, _ ) -> t) fieldDict)
+                                                                (VarN extVar)
 
                                                         fieldsCon : Constraint
                                                         fieldsCon =
@@ -2082,13 +2332,22 @@ constrainUpdateWithIds rtv region exprId expr locatedFields expected =
 
                                                         vars : List Vars.Variable
                                                         vars =
-                                                            Dict.foldr (\_ ( v, _, _ ) vs -> v :: vs) [ recordVar, extVar ] fieldDict
+                                                            Dict.foldr
+                                                                (\_ ( v, _, _ ) vs -> v :: vs)
+                                                                [ recordVar, extVar ]
+                                                                fieldDict
 
                                                         cons : List Constraint
                                                         cons =
-                                                            Dict.foldr (\_ ( _, _, c ) cs -> c :: cs) [ recordCon ] fieldDict
+                                                            Dict.foldr
+                                                                (\_ ( _, _, c ) cs -> c :: cs)
+                                                                [ recordCon ]
+                                                                fieldDict
                                                     in
-                                                    constrainWithIds rtv expr (FromContext region (RecordUpdateKeys fields) recordType)
+                                                    constrainWithIds
+                                                        rtv
+                                                        expr
+                                                        (FromContext region (RecordUpdateKeys fields) recordType)
                                                         |> IO.map
                                                             (\exprCon ->
                                                                 Type.exists vars (CAnd (fieldsCon :: exprCon :: cons))
@@ -2103,7 +2362,11 @@ constrainUpdateWithIds rtv region exprId expr locatedFields expected =
 each field with its variable, type and constraint, in order after the reversed
 accumulator `acc`.
 -}
-constrainUpdateFieldsWithIds : RigidTypeVar -> List ( Name, Can.FieldUpdate ) -> List ( Name, ( Vars.Variable, Type, Constraint ) ) -> IO (List ( Name, ( Vars.Variable, Type, Constraint ) ))
+constrainUpdateFieldsWithIds :
+    RigidTypeVar
+    -> List ( Name, Can.FieldUpdate )
+    -> List ( Name, ( Vars.Variable, Type, Constraint ) )
+    -> IO (List ( Name, ( Vars.Variable, Type, Constraint ) ))
 constrainUpdateFieldsWithIds rtv fields acc =
     case fields of
         [] ->
@@ -2125,7 +2388,10 @@ constrainUpdateFieldsWithIds rtv fields acc =
                         constrainWithIds rtv expr expectation
                             |> IO.andThen
                                 (\fieldCon ->
-                                    constrainUpdateFieldsWithIds rtv rest (( name, ( fieldVar, fieldType, fieldCon ) ) :: acc)
+                                    constrainUpdateFieldsWithIds
+                                        rtv
+                                        rest
+                                        (( name, ( fieldVar, fieldType, fieldCon ) ) :: acc)
                                 )
                     )
 
@@ -2133,7 +2399,14 @@ constrainUpdateFieldsWithIds rtv fields acc =
 {-| Builds a tuple's own constraint: each element gets a fresh variable, and the
 tuple of them is equated with `expected`.
 -}
-constrainTupleWithIds : RigidTypeVar -> A.Region -> Can.Expr -> Can.Expr -> Maybe Can.Expr -> Expected Type -> IO Constraint
+constrainTupleWithIds :
+    RigidTypeVar
+    -> A.Region
+    -> Can.Expr
+    -> Can.Expr
+    -> Maybe Can.Expr
+    -> Expected Type
+    -> IO Constraint
 constrainTupleWithIds rtv region a b cs expected =
     Type.mkFlexVar
         |> IO.andThen
@@ -2162,21 +2435,35 @@ constrainTupleWithIds rtv region a b cs expected =
                                                                 let
                                                                     cCons : List Constraint
                                                                     cCons =
-                                                                        Maybe.unwrap [] (\( cCon, _ ) -> [ cCon ]) maybeThird
+                                                                        Maybe.unwrap
+                                                                            []
+                                                                            (\( cCon, _ ) -> [ cCon ])
+                                                                            maybeThird
 
                                                                     cVars : List Vars.Variable
                                                                     cVars =
-                                                                        Maybe.unwrap [] (\( _, cVar ) -> [ cVar ]) maybeThird
+                                                                        Maybe.unwrap
+                                                                            []
+                                                                            (\( _, cVar ) -> [ cVar ])
+                                                                            maybeThird
 
                                                                     tupleType : Type
                                                                     tupleType =
-                                                                        TupleN aType bType (Maybe.map (\( _, cVar ) -> VarN cVar) maybeThird)
+                                                                        TupleN
+                                                                            aType
+                                                                            bType
+                                                                            (Maybe.map
+                                                                                (\( _, cVar ) -> VarN cVar)
+                                                                                maybeThird
+                                                                            )
 
                                                                     tupleCon : Constraint
                                                                     tupleCon =
                                                                         CEqual region Tuple tupleType expected
                                                                 in
-                                                                Type.exists (aVar :: bVar :: cVars) (CAnd (aCon :: bCon :: cCons ++ [ tupleCon ]))
+                                                                Type.exists
+                                                                    (aVar :: bVar :: cVars)
+                                                                    (CAnd (aCon :: bCon :: cCons ++ [ tupleCon ]))
                                                             )
                                                 )
                                     )
@@ -2226,7 +2513,9 @@ constrainAccessorWithIds region field expected =
                                 recordType =
                                     RecordN (Dict.singleton field fieldType) extType
                             in
-                            Type.exists [ fieldVar, extVar ] (CEqual region (Accessor field) (FunN recordType fieldType) expected)
+                            Type.exists
+                                [ fieldVar, extVar ]
+                                (CEqual region (Accessor field) (FunN recordType fieldType) expected)
                         )
             )
 
@@ -2251,7 +2540,12 @@ constrainDestructWithIds rtv region pattern expr bodyCon =
                             constrainWithIds rtv expr (FromContext region Destructure patternType)
                                 |> IO.map
                                     (\exprCon ->
-                                        CLet [] (patternVar :: pvars) headers (CAnd (List.reverse (exprCon :: revCons))) bodyCon
+                                        CLet
+                                            []
+                                            (patternVar :: pvars)
+                                            headers
+                                            (CAnd (List.reverse (exprCon :: revCons)))
+                                            bodyCon
                                     )
                         )
             )

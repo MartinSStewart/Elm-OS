@@ -133,7 +133,10 @@ toReport source (Error { region, name, unimportedModules, problem }) =
                     , D.stack
                         [ D.reflow
                             "I checked the \"dependencies\" and \"source-directories\" listed in your elm.json, but I cannot find it! Maybe it is a typo for one of these names?"
-                        , List.map D.fromName (toSuggestions name unimportedModules) |> D.vcat |> D.indent 4 |> D.dullyellow
+                        , List.map D.fromName (toSuggestions name unimportedModules)
+                            |> D.vcat
+                            |> D.indent 4
+                            |> D.dullyellow
                         , case Dict.get name Pkg.suggestions of
                             Nothing ->
                                 D.toSimpleHint
@@ -236,7 +239,10 @@ toReport source (Error { region, name, unimportedModules, problem }) =
                     , D.stack
                         [ D.reflow
                             "But multiple packages in your \"dependencies\" that expose a module that name:"
-                        , List.map (D.fromChars << Pkg.toChars) (pkg1 :: pkg2 :: pkgs) |> D.vcat |> D.indent 4 |> D.dullyellow
+                        , List.map (D.fromChars << Pkg.toChars) (pkg1 :: pkg2 :: pkgs)
+                            |> D.vcat
+                            |> D.indent 4
+                            |> D.dullyellow
                         , D.reflow <|
                             "There is no way to disambiguate in cases like this right now. Of the known name clashes, "
                                 ++ "they are usually for packages with similar purposes, so the current recommendation is to pick just one of them."

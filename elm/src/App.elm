@@ -142,7 +142,9 @@ headingSize =
 -}
 heading : String -> Ui.Element id
 heading string =
-    Ui.customText headingSize [ { text = string, color = Color.textColor, font = sans, decorations = [], link = Nothing } ]
+    Ui.customText
+        headingSize
+        [ { text = string, color = Color.textColor, font = sans, decorations = [], link = Nothing } ]
 
 
 {-| Between the sides of a small app's window and its rows, in UI pixels.
@@ -157,7 +159,9 @@ smallWindowPadding =
 smallWindow2 : String -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
 smallWindow2 title rows =
     Ui.el2
-        { pad = { left = smallWindowPadding, right = smallWindowPadding, bottom = 6, top = 2 }, style = Ui.NoBorderOrFill }
+        { pad = { left = smallWindowPadding, right = smallWindowPadding, bottom = 6, top = 2 }
+        , style = Ui.NoBorderOrFill
+        }
         (Ui.columnFromTop
             4
             [ Ui.fixed2 (heading title)
@@ -172,7 +176,10 @@ smallWindow2 title rows =
 
 {-| What is in a small app's window: a title above its rows.
 -}
-smallWindow : { title : String, size : Coord Units.UiPixels } -> (Coord Units.UiPixels -> Ui.Element UiId) -> Ui.Element UiId
+smallWindow :
+    { title : String, size : Coord Units.UiPixels }
+    -> (Coord Units.UiPixels -> Ui.Element UiId)
+    -> Ui.Element UiId
 smallWindow { title, size } rows =
     smallWindow2
         title

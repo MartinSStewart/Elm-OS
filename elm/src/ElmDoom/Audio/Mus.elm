@@ -147,7 +147,9 @@ header =
 
                 else
                     D.map5
-                        (\_ start primary secondary count -> { start = start, primary = primary, secondary = secondary, count = count })
+                        (\_ start primary secondary count ->
+                            { start = start, primary = primary, secondary = secondary, count = count }
+                        )
                         u16
                         u16
                         u16

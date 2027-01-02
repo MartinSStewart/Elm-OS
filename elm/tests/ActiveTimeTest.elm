@@ -32,7 +32,11 @@ idle from count playing time =
     List.foldl
         (\second acc ->
             ActiveTime.tick
-                { now = Time.millisToPosix (start + second * 1000), utcOffsetMinutes = Just 0, used = Nothing, playing = playing }
+                { now = Time.millisToPosix (start + second * 1000)
+                , utcOffsetMinutes = Just 0
+                , used = Nothing
+                , playing = playing
+                }
                 acc
         )
         time
@@ -44,7 +48,11 @@ idle from count playing time =
 use : Int -> Maybe String -> List String -> ActiveTime String -> ActiveTime String
 use second app playing time =
     ActiveTime.tick
-        { now = Time.millisToPosix (start + second * 1000), utcOffsetMinutes = Just 0, used = Just app, playing = playing }
+        { now = Time.millisToPosix (start + second * 1000)
+        , utcOffsetMinutes = Just 0
+        , used = Just app
+        , playing = playing
+        }
         time
 
 
@@ -82,7 +90,9 @@ send messages model =
 
 ticks : Int -> Int -> List HostMessage.ToElm
 ticks from count =
-    List.map (\second -> HostMessage.Tick (Time.millisToPosix (start + second * 1000))) (List.range from (from + count - 1))
+    List.map
+        (\second -> HostMessage.Tick (Time.millisToPosix (start + second * 1000)))
+        (List.range from (from + count - 1))
 
 
 {-| System info in the left half of a 1920x1080 display and Calculator in the right.
@@ -94,7 +104,15 @@ twoApps =
         model =
             send
                 [ HostMessage.Displays
-                    [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+                    [ { id = 33
+                      , name = "eDP-1"
+                      , position = Coord.xy 0 0
+                      , size = Coord.xy 1920 1080
+                      , sizeMm = ( 0, 0 )
+                      , refreshHz = 60
+                      , chosenScale = Nothing
+                      }
+                    ]
                 ]
                 Main.persistConfig.init
     in

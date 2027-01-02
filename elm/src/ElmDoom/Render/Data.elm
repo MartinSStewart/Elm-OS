@@ -76,7 +76,10 @@ load wad data =
                     { width = t.width
                     , height = t.height
                     , widthMask = widthMask t.width
-                    , patches = List.map (\p -> { originX = p.originX, originY = p.originY, lump = lumpNum p.patch }) t.patches
+                    , patches =
+                        List.map
+                            (\p -> { originX = p.originX, originY = p.originY, lump = lumpNum p.patch })
+                            t.patches
                     }
                 )
                 data.textures
@@ -113,7 +116,9 @@ otherwise have to make.
 -}
 prepareView : Int -> Int -> Int -> RenderData -> RenderData
 prepareView blocks detail screenWidth (Internal.RenderData static cache) =
-    Internal.RenderData static { cache | view = Just (Internal.viewSize (clamp 3 11 blocks) (clamp 0 1 detail) screenWidth) }
+    Internal.RenderData
+        static
+        { cache | view = Just (Internal.viewSize (clamp 3 11 blocks) (clamp 0 1 detail) screenWidth) }
 
 
 {-| After it was saved, which leaves out what is made from the WAD.
@@ -197,7 +202,10 @@ spriteDef name lumpNames =
 
                 Just f ->
                     if rotation == 0 then
-                        Array.set frame { rotate = Just False, lumps = Array.repeat 8 lump, flips = Array.repeat 8 flipped } frames
+                        Array.set
+                            frame
+                            { rotate = Just False, lumps = Array.repeat 8 lump, flips = Array.repeat 8 flipped }
+                            frames
 
                     else if rotation >= 1 && rotation <= 8 then
                         Array.set frame
@@ -227,7 +235,9 @@ spriteDef name lumpNames =
                                         frame2 =
                                             charAt 6 lumpName - Char.toCode 'A'
                                     in
-                                    ( install i frame2 (charAt 7 lumpName - Char.toCode '0') True withFirst, max frame frame2 )
+                                    ( install i frame2 (charAt 7 lumpName - Char.toCode '0') True withFirst
+                                    , max frame frame2
+                                    )
 
                                 else
                                     ( withFirst, frame )
@@ -321,7 +331,10 @@ precacheLevel data world skytexture (Internal.RenderData static cache) =
                 |> List.filterMap (\( i, _ ) -> Array.get (Bitwise.xor i 1) data.switchList)
 
         textures =
-            Array.foldl (\side acc -> side.toptexture :: side.midtexture :: side.bottomtexture :: acc) [ skytexture ] world.sides
+            Array.foldl
+                (\side acc -> side.toptexture :: side.midtexture :: side.bottomtexture :: acc)
+                [ skytexture ]
+                world.sides
                 |> Set.fromList
                 |> Set.toList
                 |> List.concatMap (\t -> animated True t ++ switched t)
@@ -356,7 +369,13 @@ precacheLevel data world skytexture (Internal.RenderData static cache) =
                 |> List.map
                     (\lump ->
                         Precache (Lump lump)
-                            (1 + (Wad.lumpAt lump static.wad |> Maybe.map (.bytes >> Bytes.width) |> Maybe.withDefault 0) // 4096)
+                            (1
+                                + (Wad.lumpAt lump static.wad
+                                    |> Maybe.map (.bytes >> Bytes.width)
+                                    |> Maybe.withDefault 0
+                                  )
+                                // 4096
+                            )
                     )
     in
     textures ++ flats ++ sprites

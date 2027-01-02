@@ -316,6 +316,8 @@ toInput message =
                     , cpuGpu = stats.cpuGpu
                     , memUsed = stats.memUsed
                     , memTotal = stats.memTotal
+                    , elmMemory = stats.elmMemory
+                    , dataDisk = stats.dataDisk
                     }
                     (List.map
                         (\frame ->
@@ -543,8 +545,10 @@ milliseconds ms =
 
 
 type alias Model =
-    { -- Side by side; the first is the main one, with the panels on it.
+    { -- The first is the main one, with the panels on it.
       displays : List Display
+    , -- Where the user put them, and the UI scales they chose.
+      displaySettings : Display.Settings
     , -- The apps open, oldest first, and the display each shows on, by Display.name; the
       -- main one if it isn't connected.
       appDisplays : SeqDict UiId.App String
@@ -676,9 +680,6 @@ type alias Model =
     -- How the data disk is (the host says): low on space, or not written to.
     , storage : HostMessage.StorageState
     , showAppList : Bool
-
-    -- The key that opens the app list, besides the left Windows key.
-    , appListShortcut : AppList.Shortcut
     , chess : Chess.Model
     , bluesky : Bluesky.Model
     , blogs : Blogs.Model
@@ -774,6 +775,7 @@ type Msg
 init : Model
 init =
     { displays = []
+    , displaySettings = Display.noSettings
     , appDisplays = SeqDict.empty
     , windowSlots = SeqDict.empty
     , mouse = Coord.xy 320 240
@@ -860,7 +862,6 @@ init =
     , memoryLow = False
     , storage = { low = False, freeMiB = 0, notSaving = Nothing }
     , showAppList = True
-    , appListShortcut = AppList.shortcutInit
     , chess = Chess.init
     , bluesky = Bluesky.init
     , blogs = Blogs.init
@@ -1856,39 +1857,6 @@ capturePointer model =
         ( { model | pointerCaptured = isWanted }, [ Effect.CapturePointer isWanted ] )
 
 
-{-| The display Doom covers as a whole, if it is full screen. It goes back into its window while the app list is shown,
-or another app on that display has the focus, so that those can be seen.
--}
-doomFullScreen : Model -> Maybe Display
-doomFullScreen model =
-    if appIsOpen UiId.DoomApp model && Doom.isFullScreen model.doom && not model.showAppList then
-        let
-            display : Display
-            display =
-                displayOf UiId.DoomApp model
-        in
-        case Maybe.andThen appOf model.uiState.focus of
-            Just app ->
-                if app == UiId.DoomApp || (displayOf app model).id /= display.id then
-                    Just display
-
-                else
-                    Nothing
-
-            Nothing ->
-                Just display
-
-    else
-        Nothing
-
-
-{-| Whether Doom covers this display (`doomFullScreen`).
--}
-isUnderDoom : Display -> Model -> Bool
-isUnderDoom display model =
-    Maybe.map .id (doomFullScreen model) == Just display.id
-
-
 {-| The Doom app's window has the focus, so keys and the mouse are its.
 -}
 doomIsPlayed : Model -> Bool
@@ -2023,7 +1991,7 @@ updateHelp msg model =
                         Just commit ->
                             -- Every five minutes: is what runs here in the deployed builds yet?
                             if modBy 300 (Time.posixToMillis time // 1000) == 0 then
-                                [ Effect.Http (Code.GitHub.containsCheck (Code.githubToken model.uiState) commit) ]
+                                [ Effect.Http (Code.GitHub.containsCheck model.code.githubApiKey commit) ]
 
                             else
                                 []
@@ -2256,8 +2224,8 @@ step event unnoted =
             -- Model is the one it saved); the host sends ReflashNeeded again if it
             -- still applies.
             let
-                next =
-                    { model | displays = displays }
+                ( next, arrangeEffects ) =
+                    setDisplays displays model
 
                 main_ =
                     mainDisplay next
@@ -2289,6 +2257,7 @@ step event unnoted =
                else
                 [ Effect.Log ("float math differs from what it should be: " ++ String.join ", " wrongFloats) ]
               )
+                ++ arrangeEffects
                 ++ Effect.ReadFiles { id = commandLineId, paths = [ "/proc/cmdline" ] }
                 -- A keyboard's lights start off at each boot.
                 :: Effect.KeyboardLights { capsLock = model.capsLock }
@@ -2313,7 +2282,7 @@ step event unnoted =
 
         DisplaysChanged displays ->
             -- The host sends where the mouse is next.
-            ( { model | displays = displays }, [] )
+            setDisplays displays model
 
         Lid closed ->
             ( { model | lidClosed = closed }, lidEffects closed model )
@@ -2405,6 +2374,7 @@ step event unnoted =
                         |> paintStroke model
                         |> dragMap model
                         |> dragChessPiece model
+                        |> dragDisplay model
                         |> vectorEditorMoved model
                         |> asciiCollabMoved model
             in
@@ -2874,7 +2844,7 @@ newFrame time posix model =
                             { elapsed = elapsedTime
                             , now = posix
                             , isFocused = doomIsPlayed model
-                            , fullScreen = Maybe.map Display.uiSize (doomFullScreen model)
+                            , windowSize = appUiSize UiId.DoomApp model
                             }
                             model.doom
 
@@ -3241,14 +3211,7 @@ keyPressed code down repeat model =
             else
                 typed
     in
-    if choosingAppListKey model2 && down && not (isModifier code) then
-        if repeat then
-            ( model2, [] )
-
-        else
-            ( chooseAppListKey code model2, [] )
-
-    else if AppList.opens code model2.appListShortcut && down then
+    if AppList.opens code && down then
         if repeat then
             ( model2, [] )
 
@@ -3258,7 +3221,6 @@ keyPressed code down repeat model =
         else
             ( { model2 | showAppList = True, textCursor = Nothing }
                 |> setAppListText ""
-                |> setAppListChooser AppList.NotChoosing
             , []
             )
 
@@ -3274,6 +3236,9 @@ keyPressed code down repeat model =
 
     else if model2.ctrl && model2.shift && key == Keyboard.Character "Q" && down then
         ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
+
+    else if model2.showUiBorders && key == Keyboard.Escape && down then
+        ( { model2 | showUiBorders = False, uiSourceMap = Nothing }, [] )
 
     else if Keyboard.isShift code then
         if down && not repeat && appIsOpen UiId.CodeApp model2 && shiftIsForCode model2 then
@@ -3326,12 +3291,8 @@ keyPressed code down repeat model =
         else
             ( { model2 | volume = SoundVolume.toggleMute model2.time model2.volume }, [] )
 
-    else if model2.paint.pickingColor && key == Keyboard.Escape then
-        let
-            paint =
-                model2.paint
-        in
-        ( { model2 | paint = { paint | pickingColor = False } }, [] )
+    else if isPickingColor model2 && key == Keyboard.Escape then
+        ( stopPickingColor model2, [] )
 
     else if key == Keyboard.Escape && isPrintScreenHeld model2 then
         -- Print Screen is let go without keeping the picture.
@@ -3701,23 +3662,14 @@ click model id =
         UiId.AppListText ->
             ( model, [] )
 
-        UiId.AppListChooseKey ->
-            ( setAppListChooser
-                (if choosingAppListKey model then
-                    AppList.NotChoosing
-
-                 else
-                    AppList.Choosing
-                )
-                model
-            , []
-            )
-
         UiId.AppListPanel ->
             ( model, [] )
 
         UiId.WindowCloseButton app ->
             closeApp app model
+
+        UiId.WindowCloseOthersButton app ->
+            closeApps (otherAppsOnDisplay app model) ( model, [] )
 
         UiId.WindowMuteButton app ->
             ( changeAppVolume app (SoundVolume.toggleMute model.time) model, [] )
@@ -3916,13 +3868,13 @@ elementChanged elementEvent id model =
         UiId.AppListText ->
             ( model, [] )
 
-        UiId.AppListChooseKey ->
-            ( model, [] )
-
         UiId.AppListPanel ->
             ( model, [] )
 
         UiId.WindowCloseButton _ ->
+            ( model, [] )
+
+        UiId.WindowCloseOthersButton _ ->
             ( model, [] )
 
         UiId.WindowMuteButton _ ->
@@ -3962,19 +3914,39 @@ openApp app display model =
         noRoomFor =
             SeqDict.keys moved.appDisplays
                 |> List.filter (\other -> (displayOf other moved).id == display.id && not (shownOn display other moved))
-
-        closeNext : UiId.App -> ( Model, List Effect ) -> ( Model, List Effect )
-        closeNext other ( soFar, effects ) =
-            closeApp other soFar |> Tuple.mapSecond (\more -> effects ++ more)
     in
-    List.foldl closeNext
+    closeApps noRoomFor
         (if appIsOpen app model then
             ( moved, [] )
 
          else
             onAppOpen app moved
         )
-        noRoomFor
+
+
+{-| `closeApp` for each of `apps`, adding what they ask for to the effects so far.
+-}
+closeApps : List UiId.App -> ( Model, List Effect ) -> ( Model, List Effect )
+closeApps apps start =
+    let
+        closeNext : UiId.App -> ( Model, List Effect ) -> ( Model, List Effect )
+        closeNext app ( soFar, effects ) =
+            closeApp app soFar |> Tuple.mapSecond (\more -> effects ++ more)
+    in
+    List.foldl closeNext start apps
+
+
+{-| The open apps on the display `app` shows on, without `app`.
+-}
+otherAppsOnDisplay : UiId.App -> Model -> List UiId.App
+otherAppsOnDisplay app model =
+    let
+        display : Display
+        display =
+            displayOf app model
+    in
+    SeqDict.keys model.appDisplays
+        |> List.filter (\other -> other /= app && (displayOf other model).id == display.id)
 
 
 {-| Closes an app, if it is open, and lets it know (`onAppClose`). Keys stop going to it.
@@ -4196,13 +4168,13 @@ appOf id =
         UiId.AppListText ->
             Nothing
 
-        UiId.AppListChooseKey ->
-            Nothing
-
         UiId.AppListPanel ->
             Nothing
 
         UiId.WindowCloseButton _ ->
+            Nothing
+
+        UiId.WindowCloseOthersButton _ ->
             Nothing
 
         UiId.WindowMuteButton _ ->
@@ -4818,7 +4790,7 @@ gitContext model =
 gitRequest : Model -> Git.Request
 gitRequest model =
     { branches = gitBranches model
-    , token = Code.githubToken model.uiState
+    , token = model.code.githubApiKey
     , base = model.code.head.commit
     , uncommitted = Code.uncommittedModules model.code
     }
@@ -6929,13 +6901,13 @@ dragSelect focus mouse position model =
         UiId.AppListText ->
             model
 
-        UiId.AppListChooseKey ->
-            model
-
         UiId.AppListPanel ->
             model
 
         UiId.WindowCloseButton _ ->
+            model
+
+        UiId.WindowCloseOthersButton _ ->
             model
 
         UiId.WindowMuteButton _ ->
@@ -7004,7 +6976,7 @@ cursorShape model uis =
     if model.pointerCaptured then
         Cursor.Hidden
 
-    else if model.paint.pickingColor then
+    else if isPickingColor model then
         Cursor.Crosshair
 
     else
@@ -7361,6 +7333,25 @@ nextReminderAt model =
         model.time
 
 
+{-| These displays are connected: at the UI scales chosen for them, and moved to where the user wants
+them if the host has them elsewhere. The host then says where they are, with DisplaysChanged.
+-}
+setDisplays : List Display -> Model -> ( Model, List Effect )
+setDisplays displays model =
+    let
+        arranged : List Display
+        arranged =
+            Display.arrange model.displaySettings displays
+    in
+    ( { model | displays = Display.withScales model.displaySettings displays }
+    , if List.map .position arranged == List.map .position displays then
+        []
+
+      else
+        [ Effect.ArrangeDisplays (List.map (\{ id, position } -> { display = id, position = position }) arranged) ]
+    )
+
+
 {-| The main display: the first, with the notices on it, and the apps that haven't been
 moved to another display. A stand-in until the host says which displays there are.
 -}
@@ -7371,7 +7362,14 @@ mainDisplay model =
             first
 
         [] ->
-            { id = 0, name = "", position = Coord.origin, size = Coord.xy 640 480, sizeMm = ( 0, 0 ) }
+            { id = 0
+            , name = ""
+            , position = Coord.origin
+            , size = Coord.xy 640 480
+            , sizeMm = ( 0, 0 )
+            , refreshHz = 60
+            , chosenScale = Nothing
+            }
 
 
 {-| The display the mouse is on.
@@ -7435,10 +7433,6 @@ windowUnderMouse model =
     if model.showAppList then
         -- The list of apps is over the windows.
         Nothing
-
-    else if isUnderDoom (mouseDisplay model) model then
-        -- Doom is over all of the display.
-        Just ( UiId.DoomApp, uiMouse model )
 
     else
         let
@@ -7774,11 +7768,28 @@ dragChessPiece before after =
             after
 
 
-{-| The colour the screen shows under the mouse, which the paint program's colour picker
-takes (see Sprite.colorAt: not text). The colour it has now, if there's nothing to see.
+{-| The same for a display held in the System info app's picture of them.
 -}
-colorUnderMouse : Model -> Color
-colorUnderMouse model =
+dragDisplay : Model -> Model -> Model
+dragDisplay before after =
+    let
+        display : Display
+        display =
+            displayOf UiId.SystemInfoApp after
+    in
+    { after
+        | systemInfo =
+            SystemInfo.dragBy
+                (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse))
+                after.systemInfo
+    }
+
+
+{-| The colour the screen shows under the mouse, which the colour pickers take (see
+Sprite.colorAt: not text), or `otherwise` if there's nothing to see.
+-}
+colorUnderMouse : Color -> Model -> Color
+colorUnderMouse otherwise model =
     let
         display : Display
         display =
@@ -7796,7 +7807,7 @@ colorUnderMouse model =
         display.size
         (displayUi model display)
         |> Sprite.colorAt (Units.scaleInt (Display.uiScale display)) ( x, y )
-        |> Maybe.withDefault model.paint.color
+        |> Maybe.withDefault otherwise
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: the vector editor
@@ -7889,23 +7900,32 @@ mouseButton button down model =
                                     model.vectorEditor
                             , chess = chess
                         }
+
+                ( model3, displayEffects ) =
+                    runApp (systemInfoApp model2) (\_ -> SystemInfo.onMouseUp model2) noEffects model2
             in
-            ( model2, chessEffects ++ asciiEffects )
+            ( model3, chessEffects ++ asciiEffects ++ displayEffects )
 
         ( 1, True ) ->
-            -- The right button on the paint canvas picks up the colour there.
+            -- The right button on the paint canvas, or the Vector editor's, picks up the
+            -- colour there.
             case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
                 Just paint ->
                     ( { model | paint = paint }, [] )
 
                 Nothing ->
-                    case asciiCollabUnderMouse model of
-                        Just ( AsciiCollab.Types.GridArea, position ) ->
-                            -- The right button on ascii-collab's grid asks who wrote what is there.
-                            pressAsciiCollab AsciiCollab.rightMouseDown position model
+                    case vectorColorUnderMouse model of
+                        Just color ->
+                            ( { model | vectorEditor = VectorEditor.chooseColor color model.vectorEditor }, [] )
 
-                        _ ->
-                            ( { model | pressed = True }, [] )
+                        Nothing ->
+                            case asciiCollabUnderMouse model of
+                                Just ( AsciiCollab.Types.GridArea, position ) ->
+                                    -- The right button on ascii-collab's grid asks who wrote what is there.
+                                    pressAsciiCollab AsciiCollab.rightMouseDown position model
+
+                                _ ->
+                                    ( { model | pressed = True }, [] )
 
         ( 2, True ) ->
             -- The middle button over the paint canvas, or ascii-collab's grid, moves it with the mouse.
@@ -7963,7 +7983,7 @@ pressLeftHelper before =
         Just ( app, _ ) ->
             if
                 -- These clicks only point at something, and don't press it.
-                not model.paint.pickingColor
+                not (isPickingColor model)
                     && not model.showUiBorders
                     && (pressed.uiState.focus == Nothing || pressed.uiState.focus == model.uiState.focus)
                     && appIsOpen app pressed
@@ -7978,18 +7998,45 @@ pressLeftHelper before =
 
 
 {-| Ctrl+click on text that isn't a text box: puts a cursor in it, and doesn't press what is there.
+With Shift too, it selects from the cursor there already is, if that is in the same app.
 The focus goes to the app itself, so that no text box shows a cursor too.
 -}
 ctrlClickText : Model -> Maybe Model
 ctrlClickText model =
     -- These clicks only point at something.
-    if model.ctrl && not model.paint.pickingColor && not model.showUiBorders then
+    if model.ctrl && not (isPickingColor model) && not model.showUiBorders then
         let
             display : Display
             display =
                 mouseDisplay model
+
+            ui : Ui.Element UiId
+            ui =
+                displayUi model display
+
+            selected : Maybe (TextCursor.Cursor UiId)
+            selected =
+                case model.textCursor of
+                    Just before ->
+                        if model.shift && before.display == display.id then
+                            Ui.textCursorTo model.uiState (uiMouse model) before.cursor ui
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+
+            clicked : Maybe (TextCursor.Cursor UiId)
+            clicked =
+                case selected of
+                    Just _ ->
+                        selected
+
+                    Nothing ->
+                        Ui.textCursorAt model.uiState (uiMouse model) ui
         in
-        case Ui.textCursorAt model.uiState (uiMouse model) (displayUi model display) of
+        case clicked of
             Just cursor ->
                 Just
                     { model
@@ -8011,7 +8058,8 @@ ctrlClickText model =
 
 
 {-| A key while there is a cursor in the text of the UI (`ctrlClickText`): the ones that move it,
-Ctrl+A, Ctrl+C, and Escape, which takes it away. Nothing for any other key, or when what it was in
+Ctrl+A, Ctrl+C, which copies what is selected and takes the cursor away, and Escape, which only takes
+it away. Nothing for any other key, or when what it was in
 isn't shown any more.
 -}
 textCursorKey : Keyboard.Key -> Model -> Maybe Model
@@ -8036,7 +8084,13 @@ textCursorKey key model =
                 Just { model | textCursor = Just { display = display, cursor = TextCursor.selectAll texts cursor } }
 
             else if model.ctrl && key == Keyboard.Character "c" then
-                Just { model | clipboard = TextCursor.copied texts cursor |> Maybe.withDefault model.clipboard }
+                case TextCursor.copied texts cursor of
+                    Just copied ->
+                        Just { model | clipboard = copied, textCursor = Nothing }
+
+                    Nothing ->
+                        -- Nothing is selected yet.
+                        Just model
 
             else
                 case TextCursor.move { ctrl = model.ctrl } key texts cursor of
@@ -8068,19 +8122,10 @@ pressElement model =
         cursor =
             uiMouse model
     in
-    if model.paint.pickingColor then
-        -- The paint program's colour picker: this click, wherever it is, only chooses.
-        ( { model
-            | paint =
-                case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
-                    Just paint ->
-                        paint
-
-                    Nothing ->
-                        Paint.chooseColor (colorUnderMouse model) model.paint
-          }
-        , []
-        )
+    if isPickingColor model then
+        -- A colour picker of Paint or the Vector editor: this click, wherever it is, only
+        -- chooses.
+        ( pickColor model, [] )
 
     else if model.showUiBorders then
         -- The outline mode's UI Source Map: a click on one of its lines opens the
@@ -8124,6 +8169,78 @@ pressElement model =
 
     else
         pressHovered cursor model
+
+
+{-| Paint or the Vector editor waits for a click to take the colour of.
+-}
+isPickingColor : Model -> Bool
+isPickingColor model =
+    model.paint.pickingColor || model.vectorEditor.pickingColor
+
+
+stopPickingColor : Model -> Model
+stopPickingColor model =
+    let
+        paint =
+            model.paint
+
+        vectorEditor =
+            model.vectorEditor
+    in
+    { model
+        | paint = { paint | pickingColor = False }
+        , vectorEditor = { vectorEditor | pickingColor = False }
+    }
+
+
+{-| Gives whoever is picking a colour the one under the mouse.
+-}
+pickColor : Model -> Model
+pickColor model =
+    let
+        painted : Model
+        painted =
+            if model.paint.pickingColor then
+                { model
+                    | paint =
+                        case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
+                            Just paint ->
+                                paint
+
+                            Nothing ->
+                                Paint.chooseColor (colorUnderMouse model.paint.color model) model.paint
+                }
+
+            else
+                model
+    in
+    if model.vectorEditor.pickingColor then
+        { painted
+            | vectorEditor =
+                VectorEditor.chooseColor
+                    (case vectorColorUnderMouse model of
+                        Just color ->
+                            color
+
+                        Nothing ->
+                            colorUnderMouse Color.white model
+                    )
+                    model.vectorEditor
+        }
+
+    else
+        painted
+
+
+{-| The colour of the Vector editor's shape under the mouse, if it is over one.
+-}
+vectorColorUnderMouse : Model -> Maybe Color
+vectorColorUnderMouse model =
+    vectorCanvasUnderMouse model
+        |> Maybe.andThen
+            (\mouse ->
+                VectorEditor.colorAt (appUiSize UiId.VectorEditorApp model) mouse model.vectorEditor
+            )
 
 
 {-| Presses what the mouse is over. Apart from `pressElement` because the JVM build allows a function
@@ -8615,7 +8732,7 @@ displayUi model display =
         top : Int
         top =
             if model.showAppList then
-                Coord.yRaw (Ui.size (windowControls UiId.SystemInfoApp model)) + 8
+                Coord.yRaw (Ui.size (windowControls UiId.SystemInfoApp (Coord.x displaySize) model)) + 8
 
             else
                 8
@@ -8648,29 +8765,23 @@ displayUi model display =
         wallpaperX =
             (wallpaperScale * toFloat -wallpaper.width + toFloat (Coord.xRaw displaySize)) / 2
     in
-    (if isUnderDoom display model then
-        -- Nothing of the windows would show.
-        [ ( Coord.origin, Doom.fullScreenView displaySize model.doom ) ]
-
-     else
-        ( Coord.xy (round wallpaperX) 0
-        , Drawing.painting wallpaperScale Assets.Drawings.sprite_treehouse
-        )
-            :: List.map
-                (\( app, bounds ) ->
-                    ( bounds.topLeft
-                    , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
-                        |> (if hasFocus app model then
-                                Ui.withOutlineColor Color.focusedWindowColor
-
-                            else
-                                identity
-                           )
-                        |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
-                    )
-                )
-                (windows model display)
+    ( Coord.xy (round wallpaperX) 0
+    , Drawing.painting wallpaperScale Assets.Drawings.sprite_treehouse
     )
+        :: List.map
+            (\( app, bounds ) ->
+                ( bounds.topLeft
+                , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
+                    |> (if hasFocus app model then
+                            Ui.withOutlineColor Color.focusedWindowColor
+
+                        else
+                            identity
+                       )
+                    |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
+                )
+            )
+            (windows model display)
         ++ [ if model.showAppList then
                 ( Coord.origin, appList model display panel )
 
@@ -8939,87 +9050,6 @@ closeAppList model =
 
         _ ->
             ( closed, [] )
-
-
-isModifier : Int -> Bool
-isModifier code =
-    Keyboard.isShift code || Keyboard.isCtrl code || Keyboard.isAlt code || Keyboard.isCapsLock code
-
-
-choosingAppListKey : Model -> Bool
-choosingAppListKey model =
-    model.showAppList
-        && (case model.appListShortcut.chooser of
-                AppList.NotChoosing ->
-                    False
-
-                AppList.Choosing ->
-                    True
-
-                AppList.Refused _ ->
-                    True
-           )
-
-
-setAppListChooser : AppList.Chooser -> Model -> Model
-setAppListChooser chooser model =
-    let
-        shortcut : AppList.Shortcut
-        shortcut =
-            model.appListShortcut
-    in
-    { model | appListShortcut = { shortcut | chooser = chooser } }
-
-
-chooseAppListKey : Int -> Model -> Model
-chooseAppListKey code model =
-    case AppList.choose code of
-        AppList.Chosen chosen ->
-            { model | appListShortcut = { code = chosen, chooser = AppList.NotChoosing } }
-
-        AppList.Cancelled ->
-            setAppListChooser AppList.NotChoosing model
-
-        AppList.NotUsable reason ->
-            setAppListChooser (AppList.Refused reason) model
-
-
-{-| Which key opens the app list, and the button to choose another.
--}
-appListKeyChooser : AppList.Shortcut -> Ui.Element UiId
-appListKeyChooser shortcut =
-    let
-        status : Ui.Element UiId
-        status =
-            case shortcut.chooser of
-                AppList.NotChoosing ->
-                    Ui.colorText Color.dimTextColor ("This list opens with: " ++ AppList.keyName shortcut.code)
-
-                AppList.Choosing ->
-                    Ui.text "Press the key to open this list with (Escape cancels)"
-
-                AppList.Refused reason ->
-                    Ui.colorText Color.errorColor ("That key " ++ reason ++ ". Press another (Escape cancels)")
-    in
-    Ui.row
-        12
-        [ status
-        , Ui.elWithId
-            UiId.AppListChooseKey
-            { pad = Ui.padXY 12 4, style = Ui.defaultElBorderAndFill }
-            (Ui.text
-                (case shortcut.chooser of
-                    AppList.NotChoosing ->
-                        "Change key"
-
-                    AppList.Choosing ->
-                        "Cancel"
-
-                    AppList.Refused _ ->
-                        "Cancel"
-                )
-            )
-        ]
 
 
 appListText : Model -> String
@@ -9556,10 +9586,13 @@ systemInfoApp current =
             case outMsg of
                 SystemInfo.NoOutMsg ->
                     ( model, [] )
+
+                SystemInfo.ChangeDisplays settings ->
+                    setDisplays model.displays { model | displaySettings = settings }
     , handlers =
         { onAppOpen = SystemInfo.onAppOpen
         , onAppClose = SystemInfo.onAppClose
-        , onClick = \event id -> SystemInfo.onClick (SystemInfo.days current) event id
+        , onClick = \event id -> SystemInfo.onClick (SystemInfo.days current) current event id
         , onKey = \event press -> SystemInfo.onKey (SystemInfo.days current) event press
         , onSlide = SystemInfo.onSlide
         , onTextInput = SystemInfo.onTextInput
@@ -10166,7 +10199,7 @@ codeApp model =
         , onClick = Code.onClick (model.paint.saved ++ model.vectorEditor.saved) model.typeCheck
         , onKey = Code.onKey model.typeCheck
         , onSlide = Code.onSlide
-        , onTextInput = Code.onTextInput
+        , onTextInput = Code.onTextInput model.typeCheck
         }
     }
 
@@ -10346,7 +10379,7 @@ gitApp model =
                             -- A stash from before stashes: its commit's text comes first.
                             let
                                 ( git, effects ) =
-                                    Git.startCheckout (Code.githubToken uiState) (Just id) commit model2.git
+                                    Git.startCheckout model2.code.githubApiKey (Just id) commit model2.git
                             in
                             ( changeUiState UiId.GitApp uiState { model2 | git = git }, effects )
 
@@ -11510,6 +11543,9 @@ youTubeApp _ =
 
                 YouTube.ToggleMute ->
                     ( changeAppVolume UiId.YouTubeApp (SoundVolume.toggleMute model.time) model, [] )
+
+                YouTube.Copy text ->
+                    ( { model | clipboard = text }, [] )
     , handlers =
         { onAppOpen = YouTube.onAppOpen
         , onAppClose = YouTube.onAppClose
@@ -11890,7 +11926,7 @@ appConfig app model =
             }
 
         UiId.EditorApp ->
-            { name = "Editor"
+            { name = "Text editor"
             , view =
                 \size ->
                     Editor.view
@@ -11921,6 +11957,7 @@ appConfig app model =
                             (Ui.getCodeEditor (UiId.Code Code.Types.Input) model.uiState)
                             (Code.moveTargetText model.uiState)
                             (Code.moduleSearchText model.uiState)
+                            (Code.tokenText model.uiState)
                             (Maybe.map .build model.system |> Maybe.withDefault "")
                             model.upgradingTo
                             (model.uiState.focus == Just (UiId.Code Code.Types.Input))
@@ -12672,7 +12709,7 @@ appList model display panel =
             let
                 element : Ui.Element UiId
                 element =
-                    windowControls app model
+                    windowControls app (Quantity.minus (Coord.x topLeft) (Coord.x bottomRight)) model
             in
             ( Coord.xy (Coord.xRaw bottomRight - Coord.xRaw (Ui.size element)) (Coord.yRaw topLeft), element )
     in
@@ -12689,35 +12726,63 @@ appList model display panel =
 
 
 {-| What is in the top right corner of an open app's window while the app list is shown: its
-volume, if it makes sound, and a button to close it.
+volume, if it makes sound, a button to close the other apps on its display, if there are
+any, and a button to close it. In a window too narrow for all of that beside each other,
+the buttons go under the volume.
 -}
-windowControls : UiId.App -> Model -> Ui.Element UiId
-windowControls app model =
+windowControls : UiId.App -> Quantity Int Units.UiPixels -> Model -> Ui.Element UiId
+windowControls app windowWidth model =
     let
         closeButton : Ui.Element UiId
         closeButton =
-            Ui.button { id = UiId.WindowCloseButton app, pad = Ui.padXY 16 1 } (Ui.text "Close")
+            Ui.button { id = UiId.WindowCloseButton app, pad = Ui.padXY 16 1 } (Ui.bigText "Close")
+
+        closeButtons : List (Ui.Element UiId)
+        closeButtons =
+            if List.isEmpty (otherAppsOnDisplay app model) then
+                [ closeButton ]
+
+            else
+                [ Ui.button
+                    { id = UiId.WindowCloseOthersButton app, pad = Ui.padXY 8 1 }
+                    (Ui.text "Close others")
+                , closeButton
+                ]
+
+        panel : Ui.Element UiId -> Ui.Element UiId
+        panel contents =
+            Ui.elWithId UiId.AppListPanel { pad = Ui.padXY 6 6, style = Ui.defaultElBorderAndFill } contents
     in
-    Ui.elWithId
-        UiId.AppListPanel
-        { pad = Ui.padXY 6 6, style = Ui.defaultElBorderAndFill }
-        (Ui.row
-            16
-            (case appAudio app model of
-                App.AppAudio _ ->
-                    [ SoundVolume.controls
+    case appAudio app model of
+        App.AppAudio _ ->
+            let
+                volume : Ui.Element UiId
+                volume =
+                    SoundVolume.controls
                         { muteId = UiId.WindowMuteButton app
                         , sliderId = UiId.WindowVolumeSlider app
                         , sliderWidth = Units.ui 160
                         }
                         (appVolume app model)
-                    , closeButton
-                    ]
 
-                App.NoAppAudio ->
-                    [ closeButton ]
-            )
-        )
+                besideEachOther : Ui.Element UiId
+                besideEachOther =
+                    panel (Ui.row 16 (volume :: closeButtons))
+            in
+            if Coord.x (Ui.size besideEachOther) |> Quantity.lessThanOrEqualTo windowWidth then
+                besideEachOther
+
+            else
+                panel
+                    (Ui.column
+                        6
+                        [ volume
+                        , Ui.right { width = Coord.x (Ui.size volume) } (Ui.row 16 closeButtons)
+                        ]
+                    )
+
+        App.NoAppAudio ->
+            panel (Ui.row 16 closeButtons)
 
 
 {-| Along the bottom of the display: a button for each app, what is typed to find one, and
@@ -12862,7 +12927,6 @@ toolbar model width =
     Ui.rowFromLeft
         8
         [ Ui.fixed2 (Ui.row 4 buttons)
-        , Ui.fixed2 (appListKeyChooser model.appListShortcut)
         , \target ->
             let
                 room : Int

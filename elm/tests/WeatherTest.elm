@@ -32,7 +32,15 @@ withForecast wired =
         , weather =
             Weather.GotWeather
                 { latitude = 1, longitude = 2, name = "Here" }
-                { temperature = 1, humidity = 2, wind = 3, code = 0, time = "2026-12-21T18:15", days = [], utcOffsetSeconds = Nothing, timeZone = Nothing }
+                { temperature = 1
+                , humidity = 2
+                , wind = 3
+                , code = 0
+                , time = "2026-12-21T18:15"
+                , days = []
+                , utcOffsetSeconds = Nothing
+                , timeZone = Nothing
+                }
     }
 
 
@@ -67,7 +75,9 @@ suite =
 
                                 ( after, effects ) =
                                     Main.persistConfig.update
-                                        (Main.persistConfig.fromHost (Ok (HostMessage.Tick (Time.millisToPosix 1800000))))
+                                        (Main.persistConfig.fromHost
+                                            (Ok (HostMessage.Tick (Time.millisToPosix 1800000)))
+                                        )
                                         model
                             in
                             ( after.weather == model.weather, List.length (List.filter isForecastRequest effects) )

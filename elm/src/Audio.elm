@@ -137,7 +137,8 @@ time: before the first, the first's, and after the last, the last's.
 -}
 scaleVolumeAt : List ( Time.Posix, Float ) -> Audio -> Audio
 scaleVolumeAt points =
-    ScaleVolumeAt (points |> List.map (Tuple.mapSecond (max 0)) |> List.sortBy (\( time, _ ) -> Time.posixToMillis time))
+    ScaleVolumeAt
+        (points |> List.map (Tuple.mapSecond (max 0)) |> List.sortBy (\( time, _ ) -> Time.posixToMillis time))
 
 
 {-| From `startAt`, the playback rate goes in a straight line from what it was then to
@@ -187,7 +188,9 @@ rateLine points =
                     before =
                         List.filter (\( time, _ ) -> time < start) line
                 in
-                ( start + max 0 (Duration.inMilliseconds point.duration), max 0 point.targetPlaybackRate ) :: ( start, from ) :: before
+                ( start + max 0 (Duration.inMilliseconds point.duration), max 0 point.targetPlaybackRate )
+                    :: ( start, from )
+                    :: before
             )
             []
         |> List.reverse
@@ -319,13 +322,21 @@ chunk format =
                             (Bytes.Decode.unsignedInt16 Bytes.LE)
                             (Bytes.Decode.unsignedInt16 Bytes.LE)
                             (Bytes.Decode.unsignedInt32 Bytes.LE)
-                            (Bytes.Decode.unsignedInt32 Bytes.LE |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt16 Bytes.LE) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt16 Bytes.LE))
-                            |> Bytes.Decode.andThen (\read -> skip (size - 16 + modBy 2 size) |> Bytes.Decode.map (\_ -> Bytes.Decode.Loop (Just read)))
+                            (Bytes.Decode.unsignedInt32 Bytes.LE
+                                |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt16 Bytes.LE)
+                                |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt16 Bytes.LE)
+                            )
+                            |> Bytes.Decode.andThen
+                                (\read ->
+                                    skip (size - 16 + modBy 2 size)
+                                        |> Bytes.Decode.map (\_ -> Bytes.Decode.Loop (Just read))
+                                )
 
                     "data" ->
                         case format of
                             Just read ->
-                                Bytes.Decode.bytes size |> Bytes.Decode.map (\data -> Bytes.Decode.Done (Ok ( read, data )))
+                                Bytes.Decode.bytes size
+                                    |> Bytes.Decode.map (\data -> Bytes.Decode.Done (Ok ( read, data )))
 
                             Nothing ->
                                 Bytes.Decode.succeed (Bytes.Decode.Done (Err "its data comes before its format"))
@@ -350,12 +361,23 @@ fromSamples : Int -> List Float -> Source
 fromSamples sampleRate samples =
     makeSource sampleRate
         1
-        (Bytes.Encode.encode (Bytes.Encode.sequence (List.map (\s -> Bytes.Encode.signedInt16 Bytes.LE (round (32767 * clamp -1 1 s))) samples)))
+        (Bytes.Encode.encode
+            (Bytes.Encode.sequence
+                (List.map (\s -> Bytes.Encode.signedInt16 Bytes.LE (round (32767 * clamp -1 1 s))) samples)
+            )
+        )
 
 
 makeSource : Int -> Int -> Bytes -> Source
 makeSource sampleRate channels samples =
-    Source (Samples { id = Audio.SourceId.fromInt (sourceId sampleRate channels samples), sampleRate = sampleRate, channels = channels, samples = samples })
+    Source
+        (Samples
+            { id = Audio.SourceId.fromInt (sourceId sampleRate channels samples)
+            , sampleRate = sampleRate
+            , channels = channels
+            , samples = samples
+            }
+        )
 
 
 {-| An id for a source, from its sample rate, channels, length, and up to about 4,000
@@ -447,7 +469,10 @@ type alias Voice =
 voices : Audio -> ( List Voice, SeqDict Audio.SourceId.SourceId Source )
 voices audio_ =
     let
-        go : Audio -> ( List Voice, SeqDict Audio.SourceId.SourceId Source ) -> ( List Voice, SeqDict Audio.SourceId.SourceId Source )
+        go :
+            Audio
+            -> ( List Voice, SeqDict Audio.SourceId.SourceId Source )
+            -> ( List Voice, SeqDict Audio.SourceId.SourceId Source )
         go a ( acc, sources ) =
             case a of
                 Group list ->
@@ -467,7 +492,12 @@ voices audio_ =
                       , rateAt = []
                       , loop =
                             basic.config.loop
-                                |> Maybe.map (\loop -> { loopStart = Duration.inMilliseconds loop.loopStart, loopEnd = Duration.inMilliseconds loop.loopEnd })
+                                |> Maybe.map
+                                    (\loop ->
+                                        { loopStart = Duration.inMilliseconds loop.loopStart
+                                        , loopEnd = Duration.inMilliseconds loop.loopEnd
+                                        }
+                                    )
                       }
                         :: acc
                     , SeqDict.insert id basic.source sources
@@ -509,7 +539,11 @@ voices audio_ =
                         inner
                         ( acc, sources )
 
-        under : (Voice -> Voice) -> Audio -> ( List Voice, SeqDict Audio.SourceId.SourceId Source ) -> ( List Voice, SeqDict Audio.SourceId.SourceId Source )
+        under :
+            (Voice -> Voice)
+            -> Audio
+            -> ( List Voice, SeqDict Audio.SourceId.SourceId Source )
+            -> ( List Voice, SeqDict Audio.SourceId.SourceId Source )
         under f inner ( acc, sources ) =
             let
                 ( innerVoices, innerSources ) =

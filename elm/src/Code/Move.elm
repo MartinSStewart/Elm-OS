@@ -154,9 +154,18 @@ parse name text =
                     docs
                         |> List.filter (\( documented, _ ) -> documented == itemName)
                         |> List.head
-                        |> Maybe.map (\( _, Compiler.IR.Source.Comment (Compiler.Core.Snippet.Snippet snippet) ) -> snippet.offRow - 1)
+                        |> Maybe.map
+                            (\( _, Compiler.IR.Source.Comment (Compiler.Core.Snippet.Snippet snippet) ) ->
+                                snippet.offRow - 1
+                            )
 
-                item : String -> Kind -> List Compiler.Core.Annotation.Region -> Compiler.Core.Annotation.Region -> Found -> Item
+                item :
+                    String
+                    -> Kind
+                    -> List Compiler.Core.Annotation.Region
+                    -> Compiler.Core.Annotation.Region
+                    -> Found
+                    -> Item
                 item itemName kind nameRegions (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position startRow _) (Compiler.Core.Annotation.Position endRow _)) found =
                     let
                         start : Int
@@ -169,7 +178,13 @@ parse name text =
                     , last = endRow - 1
                     , refs = found.refs
                     , bound = found.bound
-                    , names = List.map (\(Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row col) _) -> ( row - 1, col - 1 )) nameRegions |> dedupe
+                    , names =
+                        List.map
+                            (\(Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row col) _) ->
+                                ( row - 1, col - 1 )
+                            )
+                            nameRegions
+                            |> dedupe
                     }
 
                 valueItems : List Item
@@ -179,7 +194,9 @@ parse name text =
                             item (Compiler.Core.Annotation.toValue (Tuple.second v.name))
                                 (ValueItem (v.tipe /= Nothing))
                                 -- With an annotation, the declaration starts with its name.
-                                [ Compiler.Core.Annotation.Region start start, Compiler.Core.Annotation.toRegion (Tuple.second v.name) ]
+                                [ Compiler.Core.Annotation.Region start start
+                                , Compiler.Core.Annotation.toRegion (Tuple.second v.name)
+                                ]
                                 region
                                 (none
                                     |> maybeType (Maybe.map (\( _, ( _, t ) ) -> t) v.tipe)
@@ -194,7 +211,11 @@ parse name text =
                     List.map
                         (\(Compiler.Core.Annotation.At region (Compiler.IR.Source.Union ( _, Compiler.Core.Annotation.At nameRegion unionName ) _ firstCtor ctors)) ->
                             let
-                                all : List ( Compiler.Core.Annotation.Located String, List (Compiler.IR.Source.C1 Compiler.IR.Source.Type) )
+                                all :
+                                    List
+                                        ( Compiler.Core.Annotation.Located String
+                                        , List (Compiler.IR.Source.C1 Compiler.IR.Source.Type)
+                                        )
                                 all =
                                     List.map Tuple.second (firstCtor :: ctors)
                             in
@@ -229,7 +250,12 @@ parse name text =
                         Compiler.IR.Source.Ports ports ->
                             List.map
                                 (\(Compiler.IR.Source.Port _ ( _, Compiler.Core.Annotation.At ((Compiler.Core.Annotation.Region start _) as nameRegion) portName ) ((Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region _ end) _) as t)) ->
-                                    item portName PortItem [ nameRegion ] (Compiler.Core.Annotation.Region start end) (tipe t none)
+                                    item
+                                        portName
+                                        PortItem
+                                        [ nameRegion ]
+                                        (Compiler.Core.Annotation.Region start end)
+                                        (tipe t none)
                                 )
                                 ports
 
@@ -318,7 +344,14 @@ type alias Uses =
     , unqualifiedTypes : List String
     , unqualifiedConstructors : List String
     , declarations : List ( String, Bool )
-    , imports : List { module_ : String, alias_ : Maybe String, exposing_ : Maybe (List ( String, Bool )), first : Int, last : Int }
+    , imports :
+        List
+            { module_ : String
+            , alias_ : Maybe String
+            , exposing_ : Maybe (List ( String, Bool ))
+            , first : Int
+            , last : Int
+            }
     , exposing_ : Maybe (List ( String, Bool ))
     }
 
@@ -357,7 +390,14 @@ usesOf name text =
                 , qualifiers = List.filterMap .qualifier refs |> dedupe
                 , unqualifiedTypes =
                     refs
-                        |> List.filter (\ref -> ref.namespace == TypeName && ref.qualifier == Nothing && not (Dict.member ref.name parsed.types))
+                        |> List.filter
+                            (\ref ->
+                                ref.namespace
+                                    == TypeName
+                                    && ref.qualifier
+                                    == Nothing
+                                    && not (Dict.member ref.name parsed.types)
+                            )
                         |> List.map .name
                         |> dedupe
                 , unqualifiedConstructors =
@@ -376,7 +416,14 @@ usesOf name text =
                 , declarations = List.map (\item -> ( item.name, isUnion item )) parsed.items
                 , imports =
                     List.map
-                        (\i -> { module_ = i.module_, alias_ = i.alias_, exposing_ = exposingList i.exposing_, first = i.first, last = i.last })
+                        (\i ->
+                            { module_ = i.module_
+                            , alias_ = i.alias_
+                            , exposing_ = exposingList i.exposing_
+                            , first = i.first
+                            , last = i.last
+                            }
+                        )
                         parsed.imports
                 , exposing_ = exposingList parsed.exposing_
                 }
@@ -479,7 +526,11 @@ none =
 
 addRef : Namespace -> Maybe String -> String -> Compiler.Core.Annotation.Region -> Found -> Found
 addRef namespace qualifier name (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row col) _) found =
-    { found | refs = { namespace = namespace, qualifier = qualifier, name = name, line = row - 1, column = col - 1 } :: found.refs }
+    { found
+        | refs =
+            { namespace = namespace, qualifier = qualifier, name = name, line = row - 1, column = col - 1 }
+                :: found.refs
+    }
 
 
 bind : String -> Found -> Found
@@ -512,7 +563,9 @@ expr (Compiler.Core.Annotation.At region e) found =
 
         Compiler.IR.Source.Binops first rest last ->
             List.foldl
-                (\( operand, ( _, Compiler.Core.Annotation.At opRegion op ) ) acc -> expr operand acc |> addRef ValueName Nothing op opRegion)
+                (\( operand, ( _, Compiler.Core.Annotation.At opRegion op ) ) acc ->
+                    expr operand acc |> addRef ValueName Nothing op opRegion
+                )
                 (expr last found)
                 (first :: rest)
 
@@ -823,7 +876,10 @@ dedupe list =
 name). `modules` is every module of the project with its text. Gives the modules that
 change (and the new one), with their new texts, formatted.
 -}
-move : { from : String, name : String, to : String } -> List ( String, String ) -> Result String (List ( String, String ))
+move :
+    { from : String, name : String, to : String }
+    -> List ( String, String )
+    -> Result String (List ( String, String ))
 move { from, name, to } modules =
     let
         texts : Dict String String
@@ -961,7 +1017,14 @@ moveTo source movedItems target isNew texts =
         moveWith source moved staying target isNew texts
 
 
-moveWith : Parsed -> Moved -> List Item -> Parsed -> Bool -> Dict String String -> Result String (List ( String, String ))
+moveWith :
+    Parsed
+    -> Moved
+    -> List Item
+    -> Parsed
+    -> Bool
+    -> Dict String String
+    -> Result String (List ( String, String ))
 moveWith source moved staying target isNew texts =
     let
         targetName : String
@@ -1037,7 +1100,15 @@ moveWith source moved staying target isNew texts =
         stayingUses : List Ref
         stayingUses =
             List.concatMap
-                (\item -> List.filter (\ref -> ownerIn source item.bound ref |> Maybe.map (\owner -> Dict.member owner moved.values || Dict.member owner moved.types) |> Maybe.withDefault False) item.refs)
+                (\item ->
+                    List.filter
+                        (\ref ->
+                            ownerIn source item.bound ref
+                                |> Maybe.map (\owner -> Dict.member owner moved.values || Dict.member owner moved.types)
+                                |> Maybe.withDefault False
+                        )
+                        item.refs
+                )
                 staying
 
         sourceExposed : Item -> Maybe Exposed
@@ -1064,7 +1135,13 @@ moveWith source moved staying target isNew texts =
                 Nothing
 
             else
-                Just (exposedFor (List.any (\ref -> ref.namespace == ValueName && ref.name /= item.name) refs || (List.any (\ref -> ref.namespace == ValueName) refs && isUnion item)) item)
+                Just
+                    (exposedFor
+                        (List.any (\ref -> ref.namespace == ValueName && ref.name /= item.name) refs
+                            || (List.any (\ref -> ref.namespace == ValueName) refs && isUnion item)
+                        )
+                        item
+                    )
 
         -- What the target exposes of what moved, and what the source imports of it.
         targetExposes : List Exposed
@@ -1096,7 +1173,11 @@ moveWith source moved staying target isNew texts =
                             Open
 
                         Items items ->
-                            Items (List.filter (\x -> not (List.any (\item -> item.name == exposedName x) moved.items)) items)
+                            Items
+                                (List.filter
+                                    (\x -> not (List.any (\item -> item.name == exposedName x) moved.items))
+                                    items
+                                )
                 , exposingChanged = source.exposing_ /= Open
             }
                 |> (\w ->
@@ -1104,7 +1185,11 @@ moveWith source moved staying target isNew texts =
                             w
 
                         else
-                            addImport targetName Nothing [] { w | inline = List.map (qualifyRef targetName) stayingUses }
+                            addImport
+                                targetName
+                                Nothing
+                                []
+                                { w | inline = List.map (qualifyRef targetName) stayingUses }
                                 |> Tuple.first
                    )
                 |> pruneImports needs (List.concatMap .refs staying)
@@ -1133,7 +1218,9 @@ moveWith source moved staying target isNew texts =
                             /= source.name
                             && name
                             /= target.name
-                            && List.any (usesMoved text) (List.filter (\i -> i.module_ == source.name) (Code.Index.imports text))
+                            && List.any
+                                (usesMoved text)
+                                (List.filter (\i -> i.module_ == source.name) (Code.Index.imports text))
                     )
                 |> List.map Tuple.first
 
@@ -1177,7 +1264,12 @@ moveWith source moved staying target isNew texts =
                             Ok (updateImporter source.name moved targetName (startWork parsed))
 
                         Nothing ->
-                            Err (name ++ " uses " ++ source.name ++ " but doesn't parse, so it can't be changed to match.")
+                            Err
+                                (name
+                                    ++ " uses "
+                                    ++ source.name
+                                    ++ " but doesn't parse, so it can't be changed to match."
+                                )
                 )
                 importers
     in
@@ -1203,7 +1295,11 @@ moveWith source moved staying target isNew texts =
                                 Ok ( name, formatted )
 
                             Nothing ->
-                                Err ("Moving it would leave " ++ name ++ " not parsing, so nothing was changed. That's a bug in the move.")
+                                Err
+                                    ("Moving it would leave "
+                                        ++ name
+                                        ++ " not parsing, so nothing was changed. That's a bug in the move."
+                                    )
                     )
                 |> combine
                 |> Result.andThen (checkCycles texts)
@@ -1311,7 +1407,14 @@ needOf source imported bound ref =
                                         Items items ->
                                             List.filter (gives imported i.module_ ref) items
                                                 |> List.head
-                                                |> Maybe.map (\x -> { module_ = i.module_, qualifier = Nothing, exposed = Just (forRef ref x), all = False })
+                                                |> Maybe.map
+                                                    (\x ->
+                                                        { module_ = i.module_
+                                                        , qualifier = Nothing
+                                                        , exposed = Just (forRef ref x)
+                                                        , all = False
+                                                        }
+                                                    )
 
                                         Open ->
                                             Nothing
@@ -1330,15 +1433,48 @@ needOf source imported bound ref =
                                                     case ref.namespace of
                                                         ValueName ->
                                                             Dict.get ref.name p.values
-                                                                |> Maybe.andThen (\owner -> List.filter (\item -> item.name == owner) p.items |> List.head)
-                                                                |> Maybe.map (\item -> { module_ = i.module_, qualifier = Nothing, exposed = Just (exposedFor (item.name /= ref.name || isUnion item) item), all = False })
+                                                                |> Maybe.andThen
+                                                                    (\owner ->
+                                                                        List.filter
+                                                                            (\item -> item.name == owner)
+                                                                            p.items
+                                                                            |> List.head
+                                                                    )
+                                                                |> Maybe.map
+                                                                    (\item ->
+                                                                        { module_ = i.module_
+                                                                        , qualifier = Nothing
+                                                                        , exposed =
+                                                                            Just
+                                                                                (exposedFor
+                                                                                    (item.name
+                                                                                        /= ref.name
+                                                                                        || isUnion item
+                                                                                    )
+                                                                                    item
+                                                                                )
+                                                                        , all = False
+                                                                        }
+                                                                    )
 
                                                         TypeName ->
                                                             Dict.get ref.name p.types
-                                                                |> Maybe.map (\_ -> { module_ = i.module_, qualifier = Nothing, exposed = Just (ExposedType ref.name False), all = False })
+                                                                |> Maybe.map
+                                                                    (\_ ->
+                                                                        { module_ = i.module_
+                                                                        , qualifier = Nothing
+                                                                        , exposed = Just (ExposedType ref.name False)
+                                                                        , all = False
+                                                                        }
+                                                                    )
 
                                                 Nothing ->
-                                                    Just { module_ = i.module_, qualifier = Nothing, exposed = Nothing, all = True }
+                                                    Just
+                                                        { module_ = i.module_
+                                                        , qualifier = Nothing
+                                                        , exposed = Nothing
+                                                        , all = True
+                                                        }
 
                                         Items _ ->
                                             Nothing
@@ -1547,7 +1683,10 @@ addImport module_ alias_ exposed w =
                             List.map
                                 (\i ->
                                     if i.module_ == module_ then
-                                        { i | exposing_ = withExposed exposed i.exposing_, alias_ = oneOf i.alias_ alias_ }
+                                        { i
+                                            | exposing_ = withExposed exposed i.exposing_
+                                            , alias_ = oneOf i.alias_ alias_
+                                        }
 
                                     else
                                         i
@@ -1682,7 +1821,12 @@ pruneImports needs refs w =
 
                                     kept : List Exposed
                                     kept =
-                                        List.filter (\x -> not (List.any (\u -> exposedName u == exposedName x) usedNames) || stillGives line x) items
+                                        List.filter
+                                            (\x ->
+                                                not (List.any (\u -> exposedName u == exposedName x) usedNames)
+                                                    || stillGives line x
+                                            )
+                                            items
                                 in
                                 if List.isEmpty kept && not (Set.member (qualifierOf line) qualifiersUsed) then
                                     { i | state = Removed }
@@ -1759,9 +1903,25 @@ updateImporter sourceName moved targetName w =
             refs
                 |> List.filterMap
                     (\( item, ref ) ->
-                        if ref.qualifier == Nothing && ownerIn parsed item.bound ref == Nothing && not (ref.namespace == ValueName && Set.member ref.name item.bound) && isMoved ref then
+                        if
+                            ref.qualifier
+                                == Nothing
+                                && ownerIn parsed item.bound ref
+                                == Nothing
+                                && not (ref.namespace == ValueName && Set.member ref.name item.bound)
+                                && isMoved ref
+                        then
                             if List.any (\i -> exposesMoved moved ref i.exposing_) sourceImports then
-                                movedOwner moved ref |> Maybe.map (\owner -> exposedFor (owner.name /= ref.name || (ref.namespace == ValueName && isUnion owner)) owner)
+                                movedOwner moved ref
+                                    |> Maybe.map
+                                        (\owner ->
+                                            exposedFor
+                                                (owner.name
+                                                    /= ref.name
+                                                    || (ref.namespace == ValueName && isUnion owner)
+                                                )
+                                                owner
+                                        )
 
                             else
                                 Nothing
@@ -1801,7 +1961,11 @@ updateImporter sourceName moved targetName w =
                                     { line = ref.line, column = ref.column, length = String.length q + 1, text = "" }
 
                                 else
-                                    { line = ref.line, column = ref.column, length = String.length q, text = targetQualifier }
+                                    { line = ref.line
+                                    , column = ref.column
+                                    , length = String.length q
+                                    , text = targetQualifier
+                                    }
                             )
                             qualified
             }
@@ -1903,7 +2067,9 @@ exposesMoved moved ref exposing_ =
                         (\x ->
                             case x of
                                 ExposedType name withCtors ->
-                                    name == owner.name && (ref.namespace == TypeName || ref.name == owner.name || withCtors)
+                                    name
+                                        == owner.name
+                                        && (ref.namespace == TypeName || ref.name == owner.name || withCtors)
 
                                 ExposedValue name ->
                                     name == ref.name
@@ -1929,7 +2095,10 @@ applyInline edits lines =
             (\e acc ->
                 case Array.get e.line acc of
                     Just text ->
-                        Array.set e.line (String.left e.column text ++ e.text ++ String.dropLeft (e.column + e.length) text) acc
+                        Array.set
+                            e.line
+                            (String.left e.column text ++ e.text ++ String.dropLeft (e.column + e.length) text)
+                            acc
 
                     Nothing ->
                         acc
@@ -2076,7 +2245,10 @@ renderExposingLines : Exposing -> String
 renderExposingLines exposing_ =
     case exposing_ of
         Items (first :: rest) ->
-            "( " ++ renderExposed first ++ String.concat (List.map (\x -> "\n    , " ++ renderExposed x) rest) ++ "\n    )"
+            "( "
+                ++ renderExposed first
+                ++ String.concat (List.map (\x -> "\n    , " ++ renderExposed x) rest)
+                ++ "\n    )"
 
         _ ->
             renderExposing exposing_
@@ -2108,7 +2280,10 @@ replaceHeaderExposing exposing_ text =
             let
                 open : Int
                 open =
-                    String.indexes "(" (String.dropLeft at text) |> List.head |> Maybe.map ((+) at) |> Maybe.withDefault at
+                    String.indexes "(" (String.dropLeft at text)
+                        |> List.head
+                        |> Maybe.map ((+) at)
+                        |> Maybe.withDefault at
 
                 close : Int
                 close =
@@ -2163,7 +2338,8 @@ checkCycles texts changed =
         importsOf : String -> List String
         importsOf name =
             Dict.get name after
-                |> Maybe.map (\text -> Code.Index.imports text |> List.map .module_ |> List.filter (\m -> Dict.member m after))
+                |> Maybe.map
+                    (\text -> Code.Index.imports text |> List.map .module_ |> List.filter (\m -> Dict.member m after))
                 |> Maybe.withDefault []
 
         -- A path from `from` back to `start`, if there is one.
@@ -2195,7 +2371,8 @@ checkCycles texts changed =
         cycle : Maybe (List String)
         cycle =
             changed
-                |> List.filterMap (\( name, _ ) -> pathBack (Dict.size after + 1) name [ name ] Set.empty name |> Tuple.first)
+                |> List.filterMap
+                    (\( name, _ ) -> pathBack (Dict.size after + 1) name [ name ] Set.empty name |> Tuple.first)
                 |> List.head
     in
     case cycle of
@@ -2214,4 +2391,20 @@ checkCycles texts changed =
 -}
 keywords : List String
 keywords =
-    [ "if", "then", "else", "case", "of", "let", "in", "type", "module", "where", "import", "exposing", "as", "port", "alias", "infix" ]
+    [ "if"
+    , "then"
+    , "else"
+    , "case"
+    , "of"
+    , "let"
+    , "in"
+    , "type"
+    , "module"
+    , "where"
+    , "import"
+    , "exposing"
+    , "as"
+    , "port"
+    , "alias"
+    , "infix"
+    ]

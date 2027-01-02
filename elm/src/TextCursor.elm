@@ -5,15 +5,18 @@ module TextCursor exposing
     , Position
     , Viewport
     , copied
+    , inScope
     , marks
     , move
     , placeAt
     , selectAll
+    , selectTo
     , shownLine
     )
 
 {-| A cursor in the texts of the UI that aren't text boxes: Ctrl+click puts it in one, the arrow
-keys move it and select what is between where it started and where it is, and Ctrl+C copies that.
+keys or Ctrl+Shift+click move it and select what is between where it started and where it is, and
+Ctrl+C copies that and takes the cursor away.
 
 It stays in its scope, the viewport it was put in, or else the app (see `Ui.textCursorAt`).
 Everything here works on the texts of the scope, which `Ui.placedTexts` finds in the order they
@@ -101,6 +104,47 @@ placeAt point scope index placed =
     { scope = scope, start = position, current = position, column = Nothing }
 
 
+{-| The cursor moved to a point of the text at `index`, with what is between there and where it
+started selected.
+-}
+selectTo : Coord Units.UiPixels -> Int -> Placed id -> Array (Placed id) -> Cursor id -> Cursor id
+selectTo point index placed texts cursor =
+    { scope = cursor.scope
+    , start = find texts cursor.start
+    , current = (placeAt point cursor.scope index placed).current
+    , column = Nothing
+    }
+
+
+{-| The same start in the texts of another scope, or Nothing if the text it is in isn't one of them.
+Nothing is selected then.
+-}
+inScope : Maybe id -> Array (Placed id) -> Array (Placed id) -> Cursor id -> Maybe (Cursor id)
+inScope scope wider texts cursor =
+    let
+        start : Position
+        start =
+            find texts cursor.start
+    in
+    case Array.get start.index texts of
+        Just from ->
+            Array.toIndexedList wider
+                |> List.filter (\( _, placed ) -> placed.position == from.position && written placed == start.string)
+                |> List.head
+                |> Maybe.map
+                    (\( index, _ ) ->
+                        let
+                            moved : Position
+                            moved =
+                                { start | index = index }
+                        in
+                        { scope = scope, start = moved, current = moved, column = Nothing }
+                    )
+
+        Nothing ->
+            Nothing
+
+
 {-| Everything in the scope selected.
 -}
 selectAll : Array (Placed id) -> Cursor id -> Cursor id
@@ -182,7 +226,13 @@ move { ctrl } key texts cursor =
                 to (selectAll texts cursor).current
 
             else
-                to { current | offset = lineIn texts current |> Maybe.map (lineEnd current) |> Maybe.withDefault current.offset }
+                to
+                    { current
+                        | offset =
+                            lineIn texts current
+                                |> Maybe.map (lineEnd current)
+                                |> Maybe.withDefault current.offset
+                    }
 
         _ ->
             Nothing
@@ -281,10 +331,16 @@ nextRow direction column texts position =
                         row =
                             case direction of
                                 Up ->
-                                    min (rowCount placed - 1) (floor (toFloat (fromTop - 1 - top - height // 2) / toFloat height))
+                                    min
+                                        (rowCount placed - 1)
+                                        (floor (toFloat (fromTop - 1 - top - height // 2) / toFloat height))
 
                                 Down ->
-                                    max 0 (ceiling (toFloat (fromTop + lineHeight from - top - height // 2) / toFloat height))
+                                    max
+                                        0
+                                        (ceiling
+                                            (toFloat (fromTop + lineHeight from - top - height // 2) / toFloat height)
+                                        )
                     in
                     if row < 0 || row >= rowCount placed then
                         Nothing
@@ -421,7 +477,9 @@ marks texts cursor =
             (\( index, placed ) ->
                 if
                     (index < first.index || index > last.index)
-                        || (Bounds.intersection placed.clip (Bounds.fromTopLeftAndSize placed.position placed.size) == Nothing)
+                        || (Bounds.intersection placed.clip (Bounds.fromTopLeftAndSize placed.position placed.size)
+                                == Nothing
+                           )
                 then
                     Nothing
 
@@ -513,7 +571,10 @@ shownLine texts cursor =
                     let
                         top : Int
                         top =
-                            Coord.yRaw placed.position + rowAt current.offset placed * lineHeight placed - viewport.contentTop
+                            Coord.yRaw placed.position
+                                + rowAt current.offset placed
+                                * lineHeight placed
+                                - viewport.contentTop
                     in
                     Just
                         { id = viewport.id
@@ -643,7 +704,10 @@ lines placed =
         string =
             written placed
 
-        addLine : List Sprite.Segment -> { row : Int, end : Int, done : List Line } -> { row : Int, end : Int, done : List Line }
+        addLine :
+            List Sprite.Segment
+            -> { row : Int, end : Int, done : List Line }
+            -> { row : Int, end : Int, done : List Line }
         addLine withEmpty { row, end, done } =
             let
                 segments : List Sprite.Segment

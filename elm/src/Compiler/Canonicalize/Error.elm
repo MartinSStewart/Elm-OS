@@ -932,7 +932,10 @@ toReport source err =
                         , D.stack
                             [ D.reflow
                                 "To receive messages from JavaScript, you need to define a port like this:"
-                            , ("port " ++ name ++ " : (Int -> msg) -> Sub msg") |> D.fromChars |> D.dullyellow |> D.indent 4
+                            , ("port " ++ name ++ " : (Int -> msg) -> Sub msg")
+                                |> D.fromChars
+                                |> D.dullyellow
+                                |> D.indent 4
                             , D.reflow <|
                                 "Now every time JS sends an `Int` to this port, it is converted to a `msg`. "
                                     ++ "And if you subscribe, those `msg` values will be piped into your `update` function. "
@@ -953,11 +956,15 @@ toReport source err =
             let
                 makeTheory : String -> String -> D.Doc
                 makeTheory question details =
-                    (List.map (D.dullyellow << D.fromChars) (String.words question) ++ List.map D.fromChars (String.words details)) |> D.fillSep
+                    (List.map (D.dullyellow << D.fromChars) (String.words question)
+                        ++ List.map D.fromChars (String.words details)
+                    )
+                        |> D.fillSep
             in
             (case names of
                 [] ->
-                    ( ("The `" ++ name ++ "` value is defined directly in terms of itself, causing an infinite loop.") |> D.reflow
+                    ( ("The `" ++ name ++ "` value is defined directly in terms of itself, causing an infinite loop.")
+                        |> D.reflow
                     , D.stack
                         [ makeTheory "Are you trying to mutate a variable?" <|
                             "Elm does not have mutation, so when I see "
@@ -983,7 +990,8 @@ toReport source err =
                 _ :: _ ->
                     ( ("The `" ++ name ++ "` definition is causing a very tricky infinite loop.") |> D.reflow
                     , D.stack
-                        [ ("The `" ++ name ++ "` value depends on itself through the following chain of definitions:") |> D.reflow
+                        [ ("The `" ++ name ++ "` value depends on itself through the following chain of definitions:")
+                            |> D.reflow
                         , D.cycle 4 name names
                         , D.link "Hint"
                             "The root problem is often a typo in some variable name, but I recommend reading"
@@ -1005,7 +1013,8 @@ toReport source err =
                                 List.map (D.dullyellow << D.fromChars) (String.words question)
                                     ++ List.map D.fromChars (String.words details)
                     in
-                    ( ("The `" ++ name ++ "` value is defined directly in terms of itself, causing an infinite loop.") |> D.reflow
+                    ( ("The `" ++ name ++ "` value is defined directly in terms of itself, causing an infinite loop.")
+                        |> D.reflow
                     , D.stack
                         [ makeTheory "Are you trying to mutate a variable?" <|
                             "Elm does not have mutation, so when I see "
@@ -1031,7 +1040,8 @@ toReport source err =
                 _ ->
                     ( "I do not allow cyclic values in `let` expressions." |> D.reflow
                     , D.stack
-                        [ ("The `" ++ name ++ "` value depends on itself through the following chain of definitions:") |> D.reflow
+                        [ ("The `" ++ name ++ "` value depends on itself through the following chain of definitions:")
+                            |> D.reflow
                         , D.cycle 4 name names
                         , D.link "Hint"
                             "The root problem is often a typo in some variable name, but I recommend reading"
@@ -1049,7 +1059,11 @@ toReport source err =
                 advice =
                     D.stack
                         [ "Think of a more helpful name for one of them and you should be all set!" |> D.reflow
-                        , D.link "Note" "Linters advise against shadowing, so Elm makes “best practices” the default. Read" "shadowing" "for more details on this choice."
+                        , D.link
+                            "Note"
+                            "Linters advise against shadowing, so Elm makes “best practices” the default. Read"
+                            "shadowing"
+                            "for more details on this choice."
                         ]
             in
             Report.report "SHADOWING" r2 <|
@@ -1088,22 +1102,43 @@ toReport source err =
                 ( title, message, advice ) =
                     case what of
                         TooManyParams name ->
-                            ( "TOO MANY PARAMETERS", sizeMessage ("The function `" ++ name ++ "`") "parameters" "HEAP_078", functionAdvice )
+                            ( "TOO MANY PARAMETERS"
+                            , sizeMessage ("The function `" ++ name ++ "`") "parameters" "HEAP_078"
+                            , functionAdvice
+                            )
 
                         TooManyLambdaParams ->
-                            ( "TOO MANY PARAMETERS", sizeMessage "This anonymous function" "parameters" "HEAP_078", functionAdvice )
+                            ( "TOO MANY PARAMETERS"
+                            , sizeMessage "This anonymous function" "parameters" "HEAP_078"
+                            , functionAdvice
+                            )
 
                         TooManyClosureSlots (Just name) ->
-                            ( "TOO MANY CAPTURED VARIABLES", sizeMessage ("The local function `" ++ name ++ "`") "parameters and captured variables" "HEAP_078", functionAdvice )
+                            ( "TOO MANY CAPTURED VARIABLES"
+                            , sizeMessage
+                                ("The local function `" ++ name ++ "`")
+                                "parameters and captured variables"
+                                "HEAP_078"
+                            , functionAdvice
+                            )
 
                         TooManyClosureSlots Nothing ->
-                            ( "TOO MANY CAPTURED VARIABLES", sizeMessage "This anonymous function" "parameters and captured variables" "HEAP_078", functionAdvice )
+                            ( "TOO MANY CAPTURED VARIABLES"
+                            , sizeMessage "This anonymous function" "parameters and captured variables" "HEAP_078"
+                            , functionAdvice
+                            )
 
                         TooManyCtorFields name ->
-                            ( "TOO MANY FIELDS", sizeMessage ("The constructor `" ++ name ++ "`") "fields" "HEAP_019", fieldAdvice )
+                            ( "TOO MANY FIELDS"
+                            , sizeMessage ("The constructor `" ++ name ++ "`") "fields" "HEAP_019"
+                            , fieldAdvice
+                            )
 
                         TooManyRecordFields (Just name) ->
-                            ( "TOO MANY FIELDS", sizeMessage ("The record type `" ++ name ++ "`") "fields" "HEAP_019", fieldAdvice )
+                            ( "TOO MANY FIELDS"
+                            , sizeMessage ("The record type `" ++ name ++ "`") "fields" "HEAP_019"
+                            , fieldAdvice
+                            )
 
                         TooManyRecordFields Nothing ->
                             ( "TOO MANY FIELDS", sizeMessage "This record" "fields" "HEAP_019", fieldAdvice )
@@ -1135,8 +1170,13 @@ toReport source err =
                     Nothing
                     ( D.fromChars "I only accept tuples with two or three items. This has too many:"
                     , D.stack
-                        [ "I recommend switching to records. Each item will be named, and you can use the `point.x` syntax to access them." |> D.reflow
-                        , D.link "Note" "Read" "tuples" "for more comprehensive advice on working with large chunks of data in Elm."
+                        [ "I recommend switching to records. Each item will be named, and you can use the `point.x` syntax to access them."
+                            |> D.reflow
+                        , D.link
+                            "Note"
+                            "Read"
+                            "tuples"
+                            "for more comprehensive advice on working with large chunks of data in Elm."
                         ]
                     )
 
@@ -1183,7 +1223,10 @@ toReport source err =
                                       , Nothing
                                       )
                                     , ( [ D.fromChars "Type", D.fromChars "variables" ]
-                                            ++ D.commaSep (D.fromChars "and") identity (List.map D.fromName allUnusedNames)
+                                            ++ D.commaSep
+                                                (D.fromChars "and")
+                                                identity
+                                                (List.map D.fromName allUnusedNames)
                                             ++ [ D.fromChars "are"
                                                , D.fromChars "unused"
                                                , D.fromChars "in"
@@ -1204,9 +1247,16 @@ toReport source err =
                                 [ D.fillSep <|
                                     [ D.fromChars "I", D.fromChars "recommend", D.fromChars "removing" ]
                                         ++ stuff
-                                        ++ [ D.fromChars "from", D.fromChars "the", D.fromChars "declaration,", D.fromChars "like", D.fromChars "this:" ]
+                                        ++ [ D.fromChars "from"
+                                           , D.fromChars "the"
+                                           , D.fromChars "declaration,"
+                                           , D.fromChars "like"
+                                           , D.fromChars "this:"
+                                           ]
                                 , ([ D.fromChars "type", D.fromChars "alias", D.green (D.fromName typeName) ]
-                                    ++ List.map D.fromName (List.filter (\var -> not (List.member var allUnusedNames)) allVars)
+                                    ++ List.map
+                                        D.fromName
+                                        (List.filter (\var -> not (List.member var allUnusedNames)) allVars)
                                     ++ [ D.fromChars "=", D.fromChars "..." ]
                                   )
                                     |> D.hsep
@@ -1218,7 +1268,14 @@ toReport source err =
                             )
 
                 ( [], unbound :: unbounds ) ->
-                    unboundTypeVars source aliasRegion [ D.fromChars "type", D.fromChars "alias" ] typeName allVars unbound unbounds
+                    unboundTypeVars
+                        source
+                        aliasRegion
+                        [ D.fromChars "type", D.fromChars "alias" ]
+                        typeName
+                        allVars
+                        unbound
+                        unbounds
 
                 _ ->
                     let
@@ -1293,7 +1350,12 @@ toReport source err =
                                 _ ->
                                     [ D.fromChars "Likewise,", D.fromChars "type", D.fromChars "variables" ]
                                         ++ D.commaSep (D.fromChars "and") D.dullyellow (List.map D.fromName unused)
-                                        ++ [ D.fromChars "are", D.fromChars "delared,", D.fromChars "but", D.fromChars "not", D.fromChars "used." ]
+                                        ++ [ D.fromChars "are"
+                                           , D.fromChars "delared,"
+                                           , D.fromChars "but"
+                                           , D.fromChars "not"
+                                           , D.fromChars "used."
+                                           ]
                     in
                     Report.report "TYPE VARIABLE PROBLEMS" aliasRegion <|
                         Code.toSnippet source
@@ -1324,7 +1386,15 @@ only one, the snippet highlights where it is used. The suggested declaration
 adds every undeclared variable after the declared ones.
 
 -}
-unboundTypeVars : Code.Source -> A.Region -> List D.Doc -> Name.Name -> List Name.Name -> ( Name.Name, A.Region ) -> List ( Name.Name, A.Region ) -> Report.Report
+unboundTypeVars :
+    Code.Source
+    -> A.Region
+    -> List D.Doc
+    -> Name.Name
+    -> List Name.Name
+    -> ( Name.Name, A.Region )
+    -> List ( Name.Name, A.Region )
+    -> Report.Report
 unboundTypeVars source declRegion tipe typeName allVars ( unboundVar, varRegion ) unboundVars =
     let
         backQuote : Name -> D.Doc
@@ -1356,7 +1426,10 @@ unboundTypeVars source declRegion tipe typeName allVars ( unboundVar, varRegion 
                     ( "UNBOUND TYPE VARIABLES"
                     , Nothing
                     , [ D.fromChars "Type", D.fromChars "variables" ]
-                        ++ D.commaSep (D.fromChars "and") D.dullyellow (D.fromName unboundVar :: List.map D.fromName vars)
+                        ++ D.commaSep
+                            (D.fromChars "and")
+                            D.dullyellow
+                            (D.fromName unboundVar :: List.map D.fromName vars)
                         ++ [ D.fromChars "are"
                            , D.fromChars "unbound"
                            , D.fromChars "in"
@@ -1420,7 +1493,15 @@ give it that qualifier: `import Home` when `prefix` is the module's name, and
 `import Home as prefix` otherwise.
 
 -}
-ambiguousName : Code.Source -> A.Region -> Maybe Name.Name -> Name.Name -> ModuleName.Canonical -> OneOrMore.OneOrMore ModuleName.Canonical -> String -> Report.Report
+ambiguousName :
+    Code.Source
+    -> A.Region
+    -> Maybe Name.Name
+    -> Name.Name
+    -> ModuleName.Canonical
+    -> OneOrMore.OneOrMore ModuleName.Canonical
+    -> String
+    -> Report.Report
 ambiguousName source region maybePrefix name h hs thing =
     let
         possibleHomes : List ModuleName.Canonical
@@ -1557,7 +1638,14 @@ notFound source region maybePrefix name thing { locals, quals } =
                         Just _ ->
                             toDetails
                                 ("The `" ++ prefix ++ "` module does not expose a `" ++ name ++ "` " ++ thing ++ ".")
-                                ("The `" ++ prefix ++ "` module does not expose a `" ++ name ++ "` " ++ thing ++ ". These names seem close though:")
+                                ("The `"
+                                    ++ prefix
+                                    ++ "` module does not expose a `"
+                                    ++ name
+                                    ++ "` "
+                                    ++ thing
+                                    ++ ". These names seem close though:"
+                                )
             )
 
 
@@ -1590,9 +1678,14 @@ aliasRecursionReport source region name args tipe others =
                     Nothing
                     ( D.fromChars "This type alias is recursive, forming an infinite type!"
                     , D.stack
-                        [ D.reflow "When I expand a recursive type alias, it just keeps getting bigger and bigger. So dealiasing results in an infinitely large type! Try this instead:"
+                        [ D.reflow
+                            "When I expand a recursive type alias, it just keeps getting bigger and bigger. So dealiasing results in an infinitely large type! Try this instead:"
                         , aliasToUnionDoc name args tipe |> D.indent 4
-                        , D.link "Hint" "This is kind of a subtle distinction. I suggested the naive fix, but I recommend reading" "recursive-alias" "for ideas on how to do better."
+                        , D.link
+                            "Hint"
+                            "This is kind of a subtle distinction. I suggested the naive fix, but I recommend reading"
+                            "recursive-alias"
+                            "for ideas on how to do better."
                         ]
                     )
 
@@ -1606,7 +1699,11 @@ aliasRecursionReport source region name args tipe others =
                         [ D.fromChars "It is part of this cycle of type aliases:"
                         , D.cycle 4 name others
                         , D.reflow "You need to convert at least one of these type aliases into a `type`."
-                        , D.link "Note" "Read" "recursive-alias" "to learn why this `type` vs `type alias` distinction matters. It is subtle but important!"
+                        , D.link
+                            "Note"
+                            "Read"
+                            "recursive-alias"
+                            "to learn why this `type` vs `type alias` distinction matters. It is subtle but important!"
                         ]
                     )
 

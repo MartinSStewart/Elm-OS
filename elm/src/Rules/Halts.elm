@@ -108,7 +108,11 @@ nothing =
 -- CHECK
 
 
-check : (String -> Bool) -> String -> List ( String, Collected ) -> List (Rules.Rule.Found Rules.Ast.Region Rules.Ast.Typed)
+check :
+    (String -> Bool)
+    -> String
+    -> List ( String, Collected )
+    -> List (Rules.Rule.Found Rules.Ast.Region Rules.Ast.Typed)
 check isPositive moduleName declarations =
     let
         found : String -> Rules.Rule.Error -> Rules.Rule.Found Rules.Ast.Region Rules.Ast.Typed
@@ -149,7 +153,8 @@ endless problem =
                 "`" ++ only ++ "` may call itself for ever."
 
             _ ->
-                String.join ", " (List.map (\name -> "`" ++ name ++ "`") problem.functions) ++ " may call each other for ever."
+                String.join ", " (List.map (\name -> "`" ++ name ++ "`") problem.functions)
+                    ++ " may call each other for ever."
     , details =
         [ "Nothing in this call is sure to be closer to an end than before. Give it a part of a value it has, a shorter list or string, or a number that gets closer to one it is compared with first."
         , "If there is no such thing, give it the steps it has left as an `Int`: it stops at 0 or less, and each call gives 1 less."
@@ -174,7 +179,10 @@ collect moduleName declaration =
             let
                 walked : Rules.Halts.Walk.Walked
                 walked =
-                    Rules.Halts.Walk.walk moduleName (Maybe.map Rules.Halts.Walk.isSkipped docs |> Maybe.withDefault False) definition
+                    Rules.Halts.Walk.walk
+                        moduleName
+                        (Maybe.map Rules.Halts.Walk.isSkipped docs |> Maybe.withDefault False)
+                        definition
 
                 functions : Dict Int Rules.Halts.Walk.Function
                 functions =
@@ -263,7 +271,10 @@ toFunction declaration function =
     { id = idOf declaration function.number
     , name = function.name
     , region = function.region
-    , inside = List.map (\around -> { id = idOf declaration around.number, arguments = around.arguments }) function.inside
+    , inside =
+        List.map
+            (\around -> { id = idOf declaration around.number, arguments = around.arguments })
+            function.inside
     }
 
 
@@ -302,7 +313,9 @@ toCalls declaration functions calls =
             , region = call.region
             , changes =
                 List.indexedMap
-                    (\index argument -> changes call.facts (toPath declaration) (to ++ "$" ++ String.fromInt index) argument)
+                    (\index argument ->
+                        changes call.facts (toPath declaration) (to ++ "$" ++ String.fromInt index) argument
+                    )
                     call.arguments
                     |> List.concat
                     |> (\found -> found ++ inLimits)
@@ -321,7 +334,9 @@ toCalls declaration functions calls =
                     before
 
                 else
-                    ( Dict.update key (\others -> Just (call.changes :: Maybe.withDefault [] others)) done, call :: found )
+                    ( Dict.update key (\others -> Just (call.changes :: Maybe.withDefault [] others)) done
+                    , call :: found
+                    )
             )
             ( Dict.empty, [] )
         |> Tuple.second
@@ -372,7 +387,12 @@ partName part =
 {-| How what a function is given, or a part of that (at the path `to`), compares with what the
 one that calls it has.
 -}
-changes : Rules.Halts.Term.Facts -> (Rules.Halts.Term.Term -> Maybe String) -> String -> Rules.Halts.Term.Term -> List Rules.Halts.SizeChange.Change
+changes :
+    Rules.Halts.Term.Facts
+    -> (Rules.Halts.Term.Term -> Maybe String)
+    -> String
+    -> Rules.Halts.Term.Term
+    -> List Rules.Halts.SizeChange.Change
 changes facts pathOf to value =
     changesIn maxDepth facts pathOf to value
 
@@ -384,14 +404,23 @@ maxDepth =
     4
 
 
-changesIn : Int -> Rules.Halts.Term.Facts -> (Rules.Halts.Term.Term -> Maybe String) -> String -> Rules.Halts.Term.Term -> List Rules.Halts.SizeChange.Change
+changesIn :
+    Int
+    -> Rules.Halts.Term.Facts
+    -> (Rules.Halts.Term.Term -> Maybe String)
+    -> String
+    -> Rules.Halts.Term.Term
+    -> List Rules.Halts.SizeChange.Change
 changesIn stepsLeft facts pathOf to value =
     let
         -- For everything `value` is made from.
-        fromParts : (String -> Rules.Halts.Term.Term -> List Rules.Halts.SizeChange.Change) -> List Rules.Halts.SizeChange.Change
+        fromParts :
+            (String -> Rules.Halts.Term.Term -> List Rules.Halts.SizeChange.Change)
+            -> List Rules.Halts.SizeChange.Change
         fromParts changesFrom =
             Rules.Halts.Term.paths value
-                |> List.concatMap (\part -> Maybe.map (\from -> changesFrom from part) (pathOf part) |> Maybe.withDefault [])
+                |> List.concatMap
+                    (\part -> Maybe.map (\from -> changesFrom from part) (pathOf part) |> Maybe.withDefault [])
 
         inLevels : List Rules.Halts.SizeChange.Change
         inLevels =
@@ -402,7 +431,11 @@ changesIn stepsLeft facts pathOf to value =
             -- A field has at most the levels of the record it is in.
             Rules.Halts.SizeChange.Same from to []
                 :: List.map
-                    (\whole -> Rules.Halts.SizeChange.Smaller Rules.Halts.SizeChange.Levels { from = whole, to = to, strictly = False, ifPositive = [] })
+                    (\whole ->
+                        Rules.Halts.SizeChange.Smaller
+                            Rules.Halts.SizeChange.Levels
+                            { from = whole, to = to, strictly = False, ifPositive = [] }
+                    )
                     (pathsAround from)
 
         Nothing ->
@@ -420,12 +453,19 @@ changesIn stepsLeft facts pathOf to value =
                                     Nothing ->
                                         []
                                )
-                            ++ List.concatMap (\( name, field ) -> changesIn (stepsLeft - 1) facts pathOf (to ++ "." ++ name) field) fields
+                            ++ List.concatMap
+                                (\( name, field ) -> changesIn (stepsLeft - 1) facts pathOf (to ++ "." ++ name) field)
+                                fields
 
                     Rules.Halts.Term.KnownTuple parts ->
                         inLevels
                             ++ List.concat
-                                (List.indexedMap (\index part -> changesIn (stepsLeft - 1) facts pathOf (to ++ "." ++ String.fromInt index) part) parts)
+                                (List.indexedMap
+                                    (\index part ->
+                                        changesIn (stepsLeft - 1) facts pathOf (to ++ "." ++ String.fromInt index) part
+                                    )
+                                    parts
+                                )
 
                     _ ->
                         inLevels ++ fromParts (\from part -> smaller facts { from = from, to = to } part value)
@@ -437,18 +477,26 @@ pathsAround : String -> List String
 pathsAround path =
     case String.split "." path of
         first :: others ->
-            List.foldl (\part ( whole, found ) -> ( whole ++ "." ++ part, whole :: found )) ( first, [] ) others |> Tuple.second
+            List.foldl (\part ( whole, found ) -> ( whole ++ "." ++ part, whole :: found )) ( first, [] ) others
+                |> Tuple.second
 
         [] ->
             []
 
 
-fewerLevels : { from : String, to : String } -> Rules.Halts.Term.Term -> Rules.Halts.Term.Term -> List Rules.Halts.SizeChange.Change
+fewerLevels :
+    { from : String, to : String }
+    -> Rules.Halts.Term.Term
+    -> Rules.Halts.Term.Term
+    -> List Rules.Halts.SizeChange.Change
 fewerLevels { from, to } before value =
     case Rules.Halts.Term.levelsBelow before value of
         Just levels ->
             if levels >= 0 then
-                [ Rules.Halts.SizeChange.Smaller Rules.Halts.SizeChange.Levels { from = from, to = to, strictly = levels >= 1, ifPositive = [] } ]
+                [ Rules.Halts.SizeChange.Smaller
+                    Rules.Halts.SizeChange.Levels
+                    { from = from, to = to, strictly = levels >= 1, ifPositive = [] }
+                ]
 
             else
                 []
@@ -457,15 +505,25 @@ fewerLevels { from, to } before value =
             []
 
 
-smaller : Rules.Halts.Term.Facts -> { from : String, to : String } -> Rules.Halts.Term.Term -> Rules.Halts.Term.Term -> List Rules.Halts.SizeChange.Change
+smaller :
+    Rules.Halts.Term.Facts
+    -> { from : String, to : String }
+    -> Rules.Halts.Term.Term
+    -> Rules.Halts.Term.Term
+    -> List Rules.Halts.SizeChange.Change
 smaller facts { from, to } before value =
     let
-        counted : Rules.Halts.SizeChange.Kind -> (Rules.Halts.Term.Term -> Rules.Halts.Term.Linear) -> List Rules.Halts.SizeChange.Change
+        counted :
+            Rules.Halts.SizeChange.Kind
+            -> (Rules.Halts.Term.Term -> Rules.Halts.Term.Linear)
+            -> List Rules.Halts.SizeChange.Change
         counted kind count =
             comparison facts (count before) (count value)
                 |> List.map
                     (\{ strictly, ifPositive } ->
-                        Rules.Halts.SizeChange.Smaller kind { from = from, to = to, strictly = strictly, ifPositive = ifPositive }
+                        Rules.Halts.SizeChange.Smaller
+                            kind
+                            { from = from, to = to, strictly = strictly, ifPositive = ifPositive }
                     )
     in
     counted Rules.Halts.SizeChange.Length Rules.Halts.Term.collectionLength
@@ -475,7 +533,11 @@ smaller facts { from, to } before value =
 {-| Whether a number gets smaller, or at least not bigger. If it doesn't, it may if some top level
 numbers are 1 or more: a loop often takes steps of a size that has a name.
 -}
-comparison : Rules.Halts.Term.Facts -> Rules.Halts.Term.Linear -> Rules.Halts.Term.Linear -> List { strictly : Bool, ifPositive : List String }
+comparison :
+    Rules.Halts.Term.Facts
+    -> Rules.Halts.Term.Linear
+    -> Rules.Halts.Term.Linear
+    -> List { strictly : Bool, ifPositive : List String }
 comparison facts before after =
     let
         values : Set String
@@ -487,7 +549,11 @@ comparison facts before after =
             if Rules.Halts.Term.provesSmaller known before after then
                 Just True
 
-            else if List.all (\option -> Rules.Halts.Term.prove known (Rules.Halts.Term.minus option before)) (Rules.Halts.Term.alternatives 4 after) then
+            else if
+                List.all
+                    (\option -> Rules.Halts.Term.prove known (Rules.Halts.Term.minus option before))
+                    (Rules.Halts.Term.alternatives 4 after)
+            then
                 Just False
 
             else
@@ -554,7 +620,9 @@ limitChanges id call index limit =
     let
         values : Dict String Rules.Halts.Term.Term
         values =
-            List.indexedMap (\argument value -> ( String.fromInt call.from ++ "$" ++ String.fromInt argument, value )) call.arguments
+            List.indexedMap
+                (\argument value -> ( String.fromInt call.from ++ "$" ++ String.fromInt argument, value ))
+                call.arguments
                 |> Dict.fromList
 
         path : String
@@ -564,5 +632,7 @@ limitChanges id call index limit =
     comparison call.facts limit (Rules.Halts.Term.substituteLinear values limit)
         |> List.map
             (\{ strictly, ifPositive } ->
-                Rules.Halts.SizeChange.Smaller Rules.Halts.SizeChange.Limit { from = path, to = path, strictly = strictly, ifPositive = ifPositive }
+                Rules.Halts.SizeChange.Smaller
+                    Rules.Halts.SizeChange.Limit
+                    { from = path, to = path, strictly = strictly, ifPositive = ifPositive }
             )

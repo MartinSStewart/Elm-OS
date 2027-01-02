@@ -5,7 +5,7 @@
 //! last time, each timed from the host asking Elm for it to it being on the screen
 //! (protocol::FrameTiming; host.rs fills them in).
 
-use protocol::{FrameTiming, ToElm};
+use protocol::{FrameTiming, ToElm, Usage};
 
 use crate::sys;
 
@@ -99,7 +99,7 @@ impl Stats {
         out
     }
 
-    pub fn send(&mut self, gpu_pid: Option<u32>) {
+    pub fn send(&mut self, gpu_pid: Option<u32>, elm_memory: Option<Usage>, data_disk: Option<Usage>) {
         let (mut total_kb, mut avail_kb) = (0i64, 0i64);
         if let Ok(s) = std::fs::read_to_string("/proc/meminfo") {
             for line in s.lines() {
@@ -124,6 +124,8 @@ impl Stats {
             cpu_gpu: round(gpu_cpu),
             mem_used: (total_kb - avail_kb) / 1024,
             mem_total: total_kb / 1024,
+            elm_memory,
+            data_disk,
             frames: std::mem::take(&mut self.frames),
         };
         // For scripts/measure-frames.py: the stats on the serial console, without the

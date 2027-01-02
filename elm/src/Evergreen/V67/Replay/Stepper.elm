@@ -27,7 +27,13 @@ import Set
 
 empty : Stepper
 empty =
-    Stepper { shown = Nothing, about = nothingAbout, program = Evergreen.V66.Interpreter.Program.program source, levels = [], search = Nothing }
+    Stepper
+        { shown = Nothing
+        , about = nothingAbout
+        , program = Evergreen.V66.Interpreter.Program.program source
+        , levels = []
+        , search = Nothing
+        }
 
 
 {-| A module's text: this program's own as it is, packages' from elm/src/Generated/PackageSources.elm.

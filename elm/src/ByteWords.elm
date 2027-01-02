@@ -37,19 +37,58 @@ fromBytes bytes =
             Bytes.Decode.unsignedInt32 Bytes.LE
 
         -- 16 bytes a step: a step of `Bytes.Decode.loop` is slow, so each reads 4 words.
-        step : { at : Int, page : List Int, inPage : Int, pages : List (FlatArray Int) } -> Bytes.Decode.Decoder (Bytes.Decode.Step { at : Int, page : List Int, inPage : Int, pages : List (FlatArray Int) } (List (FlatArray Int)))
+        step :
+            { at : Int, page : List Int, inPage : Int, pages : List (FlatArray Int) }
+            ->
+                Bytes.Decode.Decoder
+                    (Bytes.Decode.Step
+                        { at : Int
+                        , page : List Int
+                        , inPage : Int
+                        , pages : List (FlatArray Int)
+                        }
+                        (List (FlatArray Int))
+                    )
         step state =
             if state.inPage >= pageSize then
-                Bytes.Decode.succeed (Bytes.Decode.Loop { state | page = [], inPage = 0, pages = FlatArray.fromList (List.reverse state.page) :: state.pages })
+                Bytes.Decode.succeed
+                    (Bytes.Decode.Loop
+                        { state
+                            | page = []
+                            , inPage = 0
+                            , pages = FlatArray.fromList (List.reverse state.page) :: state.pages
+                        }
+                    )
 
             else if width - state.at >= 16 then
-                Bytes.Decode.map4 (\a b c d -> Bytes.Decode.Loop { state | at = state.at + 16, page = d :: c :: b :: a :: state.page, inPage = state.inPage + 4 }) u32 u32 u32 u32
+                Bytes.Decode.map4
+                    (\a b c d ->
+                        Bytes.Decode.Loop
+                            { state
+                                | at = state.at + 16
+                                , page = d :: c :: b :: a :: state.page
+                                , inPage = state.inPage + 4
+                            }
+                    )
+                    u32
+                    u32
+                    u32
+                    u32
 
             else if width - state.at >= 4 then
-                Bytes.Decode.map (\a -> Bytes.Decode.Loop { state | at = state.at + 4, page = a :: state.page, inPage = state.inPage + 1 }) u32
+                Bytes.Decode.map
+                    (\a ->
+                        Bytes.Decode.Loop
+                            { state | at = state.at + 4, page = a :: state.page, inPage = state.inPage + 1 }
+                    )
+                    u32
 
             else
-                Bytes.Decode.map (\last -> Bytes.Decode.Done (List.reverse (FlatArray.fromList (List.reverse (last :: state.page)) :: state.pages)))
+                Bytes.Decode.map
+                    (\last ->
+                        Bytes.Decode.Done
+                            (List.reverse (FlatArray.fromList (List.reverse (last :: state.page)) :: state.pages))
+                    )
                     (lastWord (width - state.at))
     in
     case Bytes.Decode.decode (Bytes.Decode.loop { at = 0, page = [], inPage = 0, pages = [] } step) bytes of
@@ -82,7 +121,9 @@ lastWord n =
                 Bytes.Decode.succeed (Bytes.Decode.Done word)
 
             else
-                Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( i + 1, word + Bitwise.shiftLeftBy (8 * i) byte )) Bytes.Decode.unsignedInt8
+                Bytes.Decode.map
+                    (\byte -> Bytes.Decode.Loop ( i + 1, word + Bitwise.shiftLeftBy (8 * i) byte ))
+                    Bytes.Decode.unsignedInt8
         )
 
 

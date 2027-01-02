@@ -200,7 +200,13 @@ fade timeElapsed hovered state =
 {-| The scroll bar, its track's top left at `trackPosition`, clipped to `clip`. Nothing
 when it has faded out or the content doesn't scroll.
 -}
-view : Bounds Units.UiPixels -> Coord Units.UiPixels -> Geometry -> Float -> State a -> List (Sprite.Triangle Units.UiPixels)
+view :
+    Bounds Units.UiPixels
+    -> Coord Units.UiPixels
+    -> Geometry
+    -> Float
+    -> State a
+    -> List (Sprite.Triangle Units.UiPixels)
 view clip trackPosition geometry scrolled state =
     case thumb geometry scrolled of
         Just thumb2 ->
@@ -250,7 +256,13 @@ UI pixels) that are marked, such as the matches of a search: the way to see wher
 without scrolling. They are always shown (never faded) as long as the content scrolls, and
 lie over the thumb, in `color`. Marks that land on the same pixels are drawn once.
 -}
-marks : Color -> Bounds Units.UiPixels -> Coord Units.UiPixels -> Geometry -> List Int -> List (Sprite.Triangle Units.UiPixels)
+marks :
+    Color
+    -> Bounds Units.UiPixels
+    -> Coord Units.UiPixels
+    -> Geometry
+    -> List Int
+    -> List (Sprite.Triangle Units.UiPixels)
 marks color clip trackPosition geometry places =
     if scrollable geometry <= 0 || geometry.track <= 0 then
         []

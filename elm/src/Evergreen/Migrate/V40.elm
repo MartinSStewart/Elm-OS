@@ -36,7 +36,9 @@ model old =
 migrate_Main_Model : Evergreen.V39.Main.Model -> Evergreen.V40.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Main_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Main_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -212,8 +214,12 @@ migrate_Ui_LazyCache old =
 migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V32.Ui.Model old_id -> Evergreen.V32.Ui.Model new_id
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
-    , uiState = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList old.uiState))
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , uiState =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList old.uiState))
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -335,13 +341,22 @@ migrate_MidiViewer_Midi_MidiEvent : Evergreen.V39.MidiViewer.Midi.MidiEvent -> E
 migrate_MidiViewer_Midi_MidiEvent old =
     case old of
         Evergreen.V39.MidiViewer.Midi.NoteOn w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V40.MidiViewer.Midi.NoteOn (migrate_MidiViewer_Midi_Channel w3_x0) (migrate_MidiViewer_Midi_Note w3_x1) (migrate_MidiViewer_Midi_Velocity w3_x2)
+            Evergreen.V40.MidiViewer.Midi.NoteOn
+                (migrate_MidiViewer_Midi_Channel w3_x0)
+                (migrate_MidiViewer_Midi_Note w3_x1)
+                (migrate_MidiViewer_Midi_Velocity w3_x2)
 
         Evergreen.V39.MidiViewer.Midi.NoteOff w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V40.MidiViewer.Midi.NoteOff (migrate_MidiViewer_Midi_Channel w3_x0) (migrate_MidiViewer_Midi_Note w3_x1) (migrate_MidiViewer_Midi_Velocity w3_x2)
+            Evergreen.V40.MidiViewer.Midi.NoteOff
+                (migrate_MidiViewer_Midi_Channel w3_x0)
+                (migrate_MidiViewer_Midi_Note w3_x1)
+                (migrate_MidiViewer_Midi_Velocity w3_x2)
 
         Evergreen.V39.MidiViewer.Midi.NoteAfterTouch w3_x0 w3_x1 w3_x2 ->
-            Evergreen.V40.MidiViewer.Midi.NoteAfterTouch (migrate_MidiViewer_Midi_Channel w3_x0) (migrate_MidiViewer_Midi_Note w3_x1) (migrate_MidiViewer_Midi_Velocity w3_x2)
+            Evergreen.V40.MidiViewer.Midi.NoteAfterTouch
+                (migrate_MidiViewer_Midi_Channel w3_x0)
+                (migrate_MidiViewer_Midi_Note w3_x1)
+                (migrate_MidiViewer_Midi_Velocity w3_x2)
 
         Evergreen.V39.MidiViewer.Midi.ControlChange w3_x0 w3_x1 w3_x2 ->
             Evergreen.V40.MidiViewer.Midi.ControlChange (migrate_MidiViewer_Midi_Channel w3_x0) w3_x1 w3_x2
@@ -350,7 +365,9 @@ migrate_MidiViewer_Midi_MidiEvent old =
             Evergreen.V40.MidiViewer.Midi.ProgramChange (migrate_MidiViewer_Midi_Channel w3_x0) w3_x1
 
         Evergreen.V39.MidiViewer.Midi.ChannelAfterTouch w3_x0 w3_x1 ->
-            Evergreen.V40.MidiViewer.Midi.ChannelAfterTouch (migrate_MidiViewer_Midi_Channel w3_x0) (migrate_MidiViewer_Midi_Velocity w3_x1)
+            Evergreen.V40.MidiViewer.Midi.ChannelAfterTouch
+                (migrate_MidiViewer_Midi_Channel w3_x0)
+                (migrate_MidiViewer_Midi_Velocity w3_x1)
 
         Evergreen.V39.MidiViewer.Midi.PitchBend w3_x0 w3_x1 ->
             Evergreen.V40.MidiViewer.Midi.PitchBend (migrate_MidiViewer_Midi_Channel w3_x0) w3_x1

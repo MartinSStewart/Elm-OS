@@ -47,15 +47,37 @@ organize modules name text =
 organizeUses : { importsOf : String -> List String, isModule : String -> Bool } -> String -> Code.Move.Uses -> Organized
 organizeUses modules name uses =
     let
-        written : List { module_ : String, alias_ : Maybe String, exposing_ : Maybe (List ( String, Bool )), first : Int, last : Int }
+        written :
+            List
+                { module_ : String
+                , alias_ : Maybe String
+                , exposing_ : Maybe (List ( String, Bool ))
+                , first : Int
+                , last : Int
+                }
         written =
             uses.imports
 
         managed : { a | module_ : String, alias_ : Maybe String, exposing_ : Maybe (List ( String, Bool )) } -> Bool
         managed i =
-            i.alias_ == Nothing && (i.exposing_ == Just [] || i.exposing_ == Just [ ( i.module_, False ) ] || i.exposing_ == Just [ ( i.module_, True ) ])
+            i.alias_
+                == Nothing
+                && (i.exposing_
+                        == Just []
+                        || i.exposing_
+                        == Just [ ( i.module_, False ) ]
+                        || i.exposing_
+                        == Just [ ( i.module_, True ) ]
+                   )
 
-        kept : List { module_ : String, alias_ : Maybe String, exposing_ : Maybe (List ( String, Bool )), first : Int, last : Int }
+        kept :
+            List
+                { module_ : String
+                , alias_ : Maybe String
+                , exposing_ : Maybe (List ( String, Bool ))
+                , first : Int
+                , last : Int
+                }
         kept =
             List.filter (\i -> not (managed i)) written
 
@@ -84,14 +106,29 @@ organizeUses modules name uses =
 
         qualified : List String
         qualified =
-            List.filter (\q -> q /= name && not (Set.member q defaultQualifiers) && not (Set.member q keptQualifiers) && modules.isModule q) uses.qualifiers
+            List.filter
+                (\q ->
+                    q
+                        /= name
+                        && not (Set.member q defaultQualifiers)
+                        && not (Set.member q keptQualifiers)
+                        && modules.isModule q
+                )
+                uses.qualifiers
 
         ownTypes : List String
         ownTypes =
             case keptExposed of
                 Just names ->
                     List.filter
-                        (\t -> not (Set.member t defaultTypes) && not (Set.member t names) && not (Set.member t declared) && t /= name && modules.isModule t)
+                        (\t ->
+                            not (Set.member t defaultTypes)
+                                && not (Set.member t names)
+                                && not (Set.member t declared)
+                                && t
+                                /= name
+                                && modules.isModule t
+                        )
                         uses.unqualifiedTypes
 
                 Nothing ->
@@ -104,7 +141,14 @@ organizeUses modules name uses =
             case keptExposed of
                 Just names ->
                     List.filter
-                        (\c -> not (Set.member c defaultConstructors) && not (Set.member c names) && not (Set.member c declared) && c /= name && modules.isModule c)
+                        (\c ->
+                            not (Set.member c defaultConstructors)
+                                && not (Set.member c names)
+                                && not (Set.member c declared)
+                                && c
+                                /= name
+                                && modules.isModule c
+                        )
                         uses.unqualifiedConstructors
 
                 Nothing ->
@@ -301,4 +345,18 @@ defaultConstructors =
 -}
 defaultTypes : Set String
 defaultTypes =
-    Set.fromList [ "Int", "Float", "Bool", "Never", "Order", "List", "Maybe", "Result", "String", "Char", "Program", "Cmd", "Sub" ]
+    Set.fromList
+        [ "Int"
+        , "Float"
+        , "Bool"
+        , "Never"
+        , "Order"
+        , "List"
+        , "Maybe"
+        , "Result"
+        , "String"
+        , "Char"
+        , "Program"
+        , "Cmd"
+        , "Sub"
+        ]

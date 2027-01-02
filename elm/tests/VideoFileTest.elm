@@ -29,35 +29,65 @@ suite =
                         (\file ->
                             ( Duration.inMilliseconds (VideoFile.duration file)
                             , VideoFile.size file
-                            , Maybe.map (\sound -> Duration.inMilliseconds (AudioFile.duration sound)) (VideoFile.audio file)
+                            , Maybe.map
+                                (\sound -> Duration.inMilliseconds (AudioFile.duration sound))
+                                (VideoFile.audio file)
                             )
                         )
                     |> Expect.equal (Ok ( 1000, { width = 64, height = 48 }, Just 1000 ))
             )
         , Test.test "its pictures come in the order they are decoded in, with the times they are shown at"
             (\_ ->
-                Result.map (\file -> VideoFile.picturesUntil (Duration.seconds 1) 0 file |> Tuple.second |> List.map milliseconds) (clip ())
+                Result.map
+                    (\file ->
+                        VideoFile.picturesUntil (Duration.seconds 1) 0 file |> Tuple.second |> List.map milliseconds
+                    )
+                    (clip ())
                     |> Expect.equal (Ok [ 0, 400, 200, 100, 300, 500, 900, 700, 600, 800 ])
             )
-        , Test.test "every part of a picture starts with a start code, and a first picture has what the decoder needs in front"
+        , Test.test
+            "every part of a picture starts with a start code, and a first picture has what the decoder needs in front"
             (\_ ->
-                Result.map (\file -> VideoFile.picturesUntil (Duration.seconds 1) 0 file |> Tuple.second |> List.map (\picture -> firstUnit picture.data)) (clip ())
+                Result.map
+                    (\file ->
+                        VideoFile.picturesUntil (Duration.seconds 1) 0 file
+                            |> Tuple.second
+                            |> List.map (\picture -> firstUnit picture.data)
+                    )
+                    (clip ())
                     |> Expect.equal (Ok (List.map Just [ 7, 1, 1, 1, 1, 7, 1, 1, 1, 1 ]))
             )
         , Test.test "decoding starts at the last picture that can be decoded on its own"
             (\_ ->
-                Result.map (\file -> List.map (\ms -> VideoFile.startingAt (Duration.milliseconds ms) file) [ 0, 450, 500, 850, 5000 ]) (clip ())
+                Result.map
+                    (\file ->
+                        List.map
+                            (\ms -> VideoFile.startingAt (Duration.milliseconds ms) file)
+                            [ 0, 450, 500, 850, 5000 ]
+                    )
+                    (clip ())
                     |> Expect.equal (Ok [ 0, 0, 5, 5, 5 ])
             )
         , Test.test "text, and a file cut off before its index, aren't videos"
             (\_ ->
-                [ Bytes.Encode.encode (Bytes.Encode.string (String.repeat 500 "Not a video. ")), firstBytes 1000 ClipMp4.bytes ]
-                    |> List.map (\bytes -> VideoFile.fromBytes (LargeData.set bytes) |> Result.toMaybe |> Maybe.map VideoFile.size)
+                [ Bytes.Encode.encode (Bytes.Encode.string (String.repeat 500 "Not a video. "))
+                , firstBytes 1000 ClipMp4.bytes
+                ]
+                    |> List.map
+                        (\bytes ->
+                            VideoFile.fromBytes (LargeData.set bytes) |> Result.toMaybe |> Maybe.map VideoFile.size
+                        )
                     |> Expect.equal [ Nothing, Nothing ]
             )
         , Test.test "addresses of videos"
             (\_ ->
-                List.map VideoFile.isVideoAddress [ "https://a.example/b.MP4?c=d", "https://a.example/b.mp4#t=5", "https://a.example/mp4", "https://a.example/?b=c.mp4" ]
+                List.map
+                    VideoFile.isVideoAddress
+                    [ "https://a.example/b.MP4?c=d"
+                    , "https://a.example/b.mp4#t=5"
+                    , "https://a.example/mp4"
+                    , "https://a.example/?b=c.mp4"
+                    ]
                     |> Expect.equal [ True, True, False, False ]
             )
         , Test.test "a video that comes on the screen is sent from its start, and then goes on"
@@ -75,7 +105,10 @@ suite =
                                 VideoStream.place [ file ] second [ [] ]
                         in
                         Expect.equal
-                            [ [ "video 0 afresh: 0 400 200 100 300 500 900 700 600 800", "show 0 at 0" ], [ "show 0 at 100" ], [ "show" ] ]
+                            [ [ "video 0 afresh: 0 400 200 100 300 500 900 700 600 800", "show 0 at 0" ]
+                            , [ "show 0 at 100" ]
+                            , [ "show" ]
+                            ]
                             (List.map (List.map describe) [ firstEffects, secondEffects, gone ])
                     )
             )
@@ -90,7 +123,9 @@ suite =
                             ( _, _, effects ) =
                                 VideoStream.place [ file ] first [ showing 100 file ]
                         in
-                        Expect.equal [ "video 0 afresh: 0 400 200 100 300 500 900 700 600 800", "show 0 at 100" ] (List.map describe effects)
+                        Expect.equal
+                            [ "video 0 afresh: 0 400 200 100 300 500 900 700 600 800", "show 0 at 100" ]
+                            (List.map describe effects)
                     )
             )
         , Test.test "the same moment of a video twice is one video, two moments are two"
@@ -99,7 +134,10 @@ suite =
                     (\file ->
                         let
                             ( _, scenes, effects ) =
-                                VideoStream.place [ file ] VideoStream.noStreams [ showing 0 file ++ showing 0 file, showing 700 file ]
+                                VideoStream.place
+                                    [ file ]
+                                    VideoStream.noStreams
+                                    [ showing 0 file ++ showing 0 file, showing 700 file ]
                         in
                         Expect.equal
                             ( [ "show 0 at 0 1 at 700" ], [ 4, 2 ], [] )
@@ -115,7 +153,16 @@ suite =
                     (\file ->
                         let
                             ( _, scenes, effects ) =
-                                VideoStream.place [] VideoStream.noStreams [ showing 0 file ++ Sprite.rectangle Color.black (Bounds.fromTopLeftAndSize (Coord.xy 0 0) (Coord.xy 9 9)) (Coord.xy 0 0) (Coord.xy 5 5) ]
+                                VideoStream.place
+                                    []
+                                    VideoStream.noStreams
+                                    [ showing 0 file
+                                        ++ Sprite.rectangle
+                                            Color.black
+                                            (Bounds.fromTopLeftAndSize (Coord.xy 0 0) (Coord.xy 9 9))
+                                            (Coord.xy 0 0)
+                                            (Coord.xy 5 5)
+                                    ]
                         in
                         Expect.equal ( [], [ 2 ] ) ( List.map describe effects, List.map List.length scenes )
                     )
@@ -154,7 +201,13 @@ describe : Effect -> String
 describe effect =
     case effect of
         Effect.ShowVideos videos ->
-            String.join " " ("show" :: List.map (\shown -> String.fromInt shown.video ++ " at " ++ String.fromInt (milliseconds shown)) videos)
+            String.join
+                " "
+                ("show"
+                    :: List.map
+                        (\shown -> String.fromInt shown.video ++ " at " ++ String.fromInt (milliseconds shown))
+                        videos
+                )
 
         Effect.VideoData { video, restart, pictures } ->
             "video "

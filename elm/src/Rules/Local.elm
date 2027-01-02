@@ -55,7 +55,9 @@ rule local =
 
 {-| For a rule that needs types: how it looks at the tests, which have none.
 -}
-testsCollector : (Rules.Ast.Declaration Rules.Ast.Region () -> List Problem) -> Rules.Rule.TestsCollector () (List Problem)
+testsCollector :
+    (Rules.Ast.Declaration Rules.Ast.Region () -> List Problem)
+    -> Rules.Rule.TestsCollector () (List Problem)
 testsCollector find =
     { collectHeader = \_ -> (), collectDeclaration = \_ declaration -> find declaration }
 
@@ -65,7 +67,10 @@ with one, and what to write in its place.
 -}
 inExpressions :
     String
-    -> (Rules.Ast.Expr Rules.Ast.Region () -> Maybe { region : Rules.Ast.Region, message : String, details : List String, new : Maybe Rules.Ast.NewExpr })
+    ->
+        (Rules.Ast.Expr Rules.Ast.Region ()
+         -> Maybe { region : Rules.Ast.Region, message : String, details : List String, new : Maybe Rules.Ast.NewExpr }
+        )
     -> LocalRule ()
 inExpressions name change =
     { name = name

@@ -323,7 +323,16 @@ seg : Int -> Level -> Seg
 seg i level =
     Array.get i level.segs
         |> Maybe.withDefault
-            { v1 = origin, v2 = origin, offset = 0, angle = 0, sidedef = 0, linedef = 0, side = 0, frontsector = 0, backsector = Nothing }
+            { v1 = origin
+            , v2 = origin
+            , offset = 0
+            , angle = 0
+            , sidedef = 0
+            , linedef = 0
+            , side = 0
+            , frontsector = 0
+            , backsector = Nothing
+            }
 
 
 {-| `subsectors[i]`.
@@ -339,7 +348,13 @@ node : Int -> Level -> Node
 node i level =
     Array.get i level.nodes
         |> Maybe.withDefault
-            { x = 0, y = 0, dx = 0, dy = 0, bbox = ( emptyBox, emptyBox ), children = ( ChildSubsector 0, ChildSubsector 0 ) }
+            { x = 0
+            , y = 0
+            , dx = 0
+            , dy = 0
+            , bbox = ( emptyBox, emptyBox )
+            , children = ( ChildSubsector 0, ChildSubsector 0 )
+            }
 
 
 {-| `vertexes[i]`.

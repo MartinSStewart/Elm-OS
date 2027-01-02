@@ -8,6 +8,7 @@ import Code.Types
 import Effect
 import Expect
 import Git.CommitHash
+import GithubApiKey
 import Json.Decode
 import LargeData
 import SeqDict exposing (SeqDict)
@@ -25,7 +26,10 @@ suite =
                 case started of
                     Just ( _, request ) ->
                         Expect.equal
-                            ( request.method, request.url, List.member ( "Authorization", "Bearer secret" ) request.headers )
+                            ( request.method
+                            , request.url
+                            , List.member ( "Authorization", "Bearer " ++ secret ) request.headers
+                            )
                             ( "GET", api ++ "/git/commits/base1", True )
 
                     Nothing ->
@@ -33,7 +37,20 @@ suite =
             )
         , Test.test "without a commit to build on, it doesn't start"
             (\_ ->
-                Code.GitHub.start { token = "secret", message = "m", base = Git.CommitHash.fromString "", branch = "dev", modules = modules, removed = [], files = [] } git
+                Maybe.andThen
+                    (\token ->
+                        Code.GitHub.start
+                            { token = token
+                            , message = "m"
+                            , base = Git.CommitHash.fromString ""
+                            , branch = "dev"
+                            , modules = modules
+                            , removed = []
+                            , files = []
+                            }
+                            git
+                    )
+                    (GithubApiKey.fromString secret)
                     |> Maybe.map Tuple.second
                     |> Expect.equal Nothing
             )
@@ -44,7 +61,8 @@ suite =
                         Expect.equal ( request.method, request.url, bodyOf request )
                             ( "POST"
                             , api ++ "/git/trees"
-                            , Just """{"base_tree":"tree1","tree":[{"path":"elm/src/Code/Types.elm","mode":"100644","type":"blob","content":"module Code.Types\\n"}]}"""
+                            , Just
+                                """{"base_tree":"tree1","tree":[{"path":"elm/src/Code/Types.elm","mode":"100644","type":"blob","content":"module Code.Types\\n"}]}"""
                             )
 
                     _ ->
@@ -54,14 +72,21 @@ suite =
             (\_ ->
                 let
                     withFile =
+                        Maybe.andThen startWithFile (GithubApiKey.fromString secret)
+
+                    startWithFile token =
                         Code.GitHub.start
-                            { token = "secret"
+                            { token = token
                             , message = "Change it"
                             , base = Git.CommitHash.fromString "base1"
                             , branch = "dev"
                             , modules = modules
                             , removed = [ "elm/assets/Drawings/sprite_b.json" ]
-                            , files = [ ( "elm/assets/Drawings/sprite_a.png", LargeData.set (Bytes.Encode.encode (Bytes.Encode.string "Man")) ) ]
+                            , files =
+                                [ ( "elm/assets/Drawings/sprite_a.png"
+                                  , LargeData.set (Bytes.Encode.encode (Bytes.Encode.string "Man"))
+                                  )
+                                ]
                             }
                             git
 
@@ -89,14 +114,18 @@ suite =
                     ( Just ( api ++ "/git/blobs", Just """{"content":"TWFu","encoding":"base64"}""" )
                     , Just
                         ( api ++ "/git/trees"
-                        , Just """{"base_tree":"tree1","tree":[{"path":"elm/src/Code/Types.elm","mode":"100644","type":"blob","content":"module Code.Types\\n"},{"path":"elm/assets/Drawings/sprite_b.json","mode":"100644","type":"blob","sha":null},{"path":"elm/assets/Drawings/sprite_a.png","mode":"100644","type":"blob","sha":"blob1"}]}"""
+                        , Just
+                            """{"base_tree":"tree1","tree":[{"path":"elm/src/Code/Types.elm","mode":"100644","type":"blob","content":"module Code.Types\\n"},{"path":"elm/assets/Drawings/sprite_b.json","mode":"100644","type":"blob","sha":null},{"path":"elm/assets/Drawings/sprite_a.png","mode":"100644","type":"blob","sha":"blob1"}]}"""
                         )
                     )
             )
         , Test.test "base64"
             (\_ ->
                 Expect.equal
-                    (List.map (\text -> Code.GitHub.base64 (Bytes.Encode.encode (Bytes.Encode.string text))) [ "Man", "Ma", "M", "", "hello world!!" ])
+                    (List.map
+                        (\text -> Code.GitHub.base64 (Bytes.Encode.encode (Bytes.Encode.string text)))
+                        [ "Man", "Ma", "M", "", "hello world!!" ]
+                    )
                     [ "TWFu", "TWE=", "TQ==", "", "aGVsbG8gd29ybGQhIQ==" ]
             )
         , Test.test "the commit is on top of the base, with the message"
@@ -104,7 +133,10 @@ suite =
                 case answers [ ok baseAnswer, ok """{"sha":"tree2"}""" ] of
                     ( _, Just request ) ->
                         Expect.equal ( request.method, request.url, bodyOf request )
-                            ( "POST", api ++ "/git/commits", Just """{"message":"Change it","tree":"tree2","parents":["base1"]}""" )
+                            ( "POST"
+                            , api ++ "/git/commits"
+                            , Just """{"message":"Change it","tree":"tree2","parents":["base1"]}"""
+                            )
 
                     _ ->
                         Expect.fail "no request"
@@ -130,17 +162,33 @@ suite =
             )
         , Test.test "if the branch moved on, a new branch gets the commit"
             (\_ ->
-                case answers [ ok baseAnswer, ok """{"sha":"tree2"}""", ok """{"sha":"commit2"}""", answer 422 """{"message":"Update is not a fast forward"}""" ] of
+                case
+                    answers
+                        [ ok baseAnswer
+                        , ok """{"sha":"tree2"}"""
+                        , ok """{"sha":"commit2"}"""
+                        , answer 422 """{"message":"Update is not a fast forward"}"""
+                        ]
+                of
                     ( _, Just request ) ->
                         Expect.equal ( request.method, request.url, bodyOf request )
-                            ( "POST", api ++ "/git/refs", Just """{"ref":"refs/heads/elmos-edits-commit2","sha":"commit2"}""" )
+                            ( "POST"
+                            , api ++ "/git/refs"
+                            , Just """{"ref":"refs/heads/elmos-edits-commit2","sha":"commit2"}"""
+                            )
 
                     _ ->
                         Expect.fail "no request"
             )
         , Test.test "and further commits go to that branch"
             (\_ ->
-                answers [ ok baseAnswer, ok """{"sha":"tree2"}""", ok """{"sha":"commit2"}""", answer 422 "{}", answer 201 "{}" ]
+                answers
+                    [ ok baseAnswer
+                    , ok """{"sha":"tree2"}"""
+                    , ok """{"sha":"commit2"}"""
+                    , answer 422 "{}"
+                    , answer 201 "{}"
+                    ]
                     |> Tuple.first
                     |> .status
                     |> Expect.equal (Code.Types.GitPushed (Git.CommitHash.fromString "commit2") "elmos-edits-commit2")
@@ -150,13 +198,22 @@ suite =
                 answers [ answer 401 """{"message":"Bad credentials"}""" ]
                     |> Tuple.first
                     |> .status
-                    |> Expect.equal (Code.Types.GitFailed "Getting the commit to build on" "GitHub answered 401: Bad credentials (the token is wrong or has expired)")
+                    |> Expect.equal
+                        (Code.Types.GitFailed
+                            "Getting the commit to build on"
+                            "GitHub answered 401: Bad credentials (the token is wrong or has expired)"
+                        )
             )
         , Test.test "an answer to an older request changes nothing"
             (\_ ->
                 case started of
                     Just ( waiting, _ ) ->
-                        case Code.GitHub.respond (waiting.requests - 1) (Ok { status = 200, body = baseAnswer }) waiting of
+                        case
+                            Code.GitHub.respond
+                                (waiting.requests - 1)
+                                (Ok { status = 200, body = baseAnswer })
+                                waiting
+                        of
                             Code.GitHub.Finished after ->
                                 Expect.equal after waiting
 
@@ -193,7 +250,27 @@ git =
 
 started : Maybe ( Code.Types.Git, Effect.HttpRequest )
 started =
-    Code.GitHub.start { token = "secret", message = "Change it", base = Git.CommitHash.fromString "base1", branch = "dev", modules = modules, removed = [], files = [] } git
+    Maybe.andThen
+        (\token ->
+            Code.GitHub.start
+                { token = token
+                , message = "Change it"
+                , base = Git.CommitHash.fromString "base1"
+                , branch = "dev"
+                , modules = modules
+                , removed = []
+                , files = []
+                }
+                git
+        )
+        (GithubApiKey.fromString secret)
+
+
+{-| A token as GitHub could have given it.
+-}
+secret : String
+secret =
+    "ghp_" ++ String.repeat 36 "s"
 
 
 ok : String -> { status : Int, body : String }
@@ -231,4 +308,5 @@ answers list =
 bodyOf : Effect.HttpRequest -> Maybe String
 bodyOf request =
     Bytes.Decode.decode (Bytes.Decode.string (Bytes.width request.body)) request.body
-        |> Maybe.andThen (\text -> Json.Decode.decodeString Json.Decode.value text |> Result.toMaybe |> Maybe.map (\_ -> text))
+        |> Maybe.andThen
+            (\text -> Json.Decode.decodeString Json.Decode.value text |> Result.toMaybe |> Maybe.map (\_ -> text))

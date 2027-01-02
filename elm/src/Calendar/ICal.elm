@@ -104,7 +104,12 @@ occurrences localZone range events =
             )
 
 
-addEvent : Calendar.Zone.Zone -> { first : Int, last : Int } -> Event -> Dict Int (List Occurrence) -> Dict Int (List Occurrence)
+addEvent :
+    Calendar.Zone.Zone
+    -> { first : Int, last : Int }
+    -> Event
+    -> Dict Int (List Occurrence)
+    -> Dict Int (List Occurrence)
 addEvent localZone range event days =
     case event.repeat of
         Nothing ->
@@ -164,7 +169,13 @@ notAfter until start =
             True
 
 
-addStart : Calendar.Zone.Zone -> { first : Int, last : Int } -> Event -> Int -> Dict Int (List Occurrence) -> Dict Int (List Occurrence)
+addStart :
+    Calendar.Zone.Zone
+    -> { first : Int, last : Int }
+    -> Event
+    -> Int
+    -> Dict Int (List Occurrence)
+    -> Dict Int (List Occurrence)
 addStart localZone range event start days =
     let
         localStart : Int
@@ -982,7 +993,16 @@ parseRepeat start rule =
                         firstDay =
                             dayOf start.time
                     in
-                    Just { repeat | until = Just (nthStartDay repeat firstDay (count - 1) firstDay * Calendar.Zone.minutesOfDay + Calendar.Zone.minutesOfDay - 1) }
+                    Just
+                        { repeat
+                            | until =
+                                Just
+                                    (nthStartDay repeat firstDay (count - 1) firstDay
+                                        * Calendar.Zone.minutesOfDay
+                                        + Calendar.Zone.minutesOfDay
+                                        - 1
+                                    )
+                        }
 
                 Nothing ->
                     Just repeat

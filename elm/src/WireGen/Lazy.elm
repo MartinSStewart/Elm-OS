@@ -69,7 +69,9 @@ writes as `annotation`, as the module with the `LazyKey` writes it (`qualifier`
 gives what it calls each module), and the modules it names; or why it can't be a key.
 -}
 type alias TypeText =
-    { caller : String, qualifier : String -> String } -> Node TypeAnnotation -> Result String { text : String, modules : List String }
+    { caller : String, qualifier : String -> String }
+    -> Node TypeAnnotation
+    -> Result String { text : String, modules : List String }
 
 
 {-| The files `rewrite` changed: every module that calls `Ui.lazy...`, and the one
@@ -98,7 +100,9 @@ rewrite typeText files =
         -- Not the frozen copies of UiId (Evergreen.V<n>.UiId, see Freeze.elm), whose
         -- `LazyKey` is never filled in.
         keyModules =
-            List.filter (\( _, file ) -> lazyKeyType file /= Nothing && not (String.startsWith "Evergreen." (moduleName file))) files
+            List.filter
+                (\( _, file ) -> lazyKeyType file /= Nothing && not (String.startsWith "Evergreen." (moduleName file)))
+                files
     in
     if List.isEmpty callers then
         Ok []
@@ -109,10 +113,14 @@ rewrite typeText files =
                 rewriteAll typeText files ( keySource, keyFile ) callers
 
             [] ->
-                Err [ "Ui.lazy is called, so some module (UiId.elm) needs a `type LazyKey = LazyKey Never`, which the code generator fills in, and a variant `Lazy LazyKey` in its UiId type" ]
+                Err
+                    [ "Ui.lazy is called, so some module (UiId.elm) needs a `type LazyKey = LazyKey Never`, which the code generator fills in, and a variant `Lazy LazyKey` in its UiId type" ]
 
             several ->
-                Err [ "only one module can have a `type LazyKey`, but these do: " ++ String.join ", " (List.map (\( s, _ ) -> s.path) several) ]
+                Err
+                    [ "only one module can have a `type LazyKey`, but these do: "
+                        ++ String.join ", " (List.map (\( s, _ ) -> s.path) several)
+                    ]
 
 
 type alias Caller =
@@ -276,12 +284,19 @@ importsOf graph name =
                         go rest seen
 
                     else
-                        go (Dict.get next graph |> Maybe.withDefault [] |> (\more -> more ++ rest)) (Set.insert next seen)
+                        go
+                            (Dict.get next graph |> Maybe.withDefault [] |> (\more -> more ++ rest))
+                            (Set.insert next seen)
     in
     go (Dict.get name graph |> Maybe.withDefault []) Set.empty
 
 
-rewriteAll : TypeText -> List ( SourceFile, File ) -> ( SourceFile, File ) -> List Caller -> Result (List String) (List SourceFile)
+rewriteAll :
+    TypeText
+    -> List ( SourceFile, File )
+    -> ( SourceFile, File )
+    -> List Caller
+    -> Result (List String) (List SourceFile)
 rewriteAll typeText files ( keySource, keyFile ) callers =
     let
         keyModule =
@@ -292,7 +307,12 @@ rewriteAll typeText files ( keySource, keyFile ) callers =
 
         graph =
             files
-                |> List.map (\( _, file ) -> ( moduleName file, List.map (\i -> String.join "." (Syntax.value (Syntax.value i).moduleName)) file.imports ))
+                |> List.map
+                    (\( _, file ) ->
+                        ( moduleName file
+                        , List.map (\i -> String.join "." (Syntax.value (Syntax.value i).moduleName)) file.imports
+                        )
+                    )
                 |> Dict.fromList
 
         -- The key's own module's types, such as UiId when an argument is a `Ui.Model UiId`,
@@ -305,7 +325,9 @@ rewriteAll typeText files ( keySource, keyFile ) callers =
                 importedAs keyFile m |> Maybe.withDefault m
 
         generated =
-            List.map (\caller -> ( caller, List.map (generate modules typeText keyModule keyQualifier caller) caller.uses )) callers
+            List.map
+                (\caller -> ( caller, List.map (generate modules typeText keyModule keyQualifier caller) caller.uses ))
+                callers
 
         errors =
             List.concatMap
@@ -408,11 +430,23 @@ rewriteAll typeText files ( keySource, keyFile ) callers =
                         Ok keyFileText ->
                             calls
                                 |> List.filter (\( caller, _ ) -> caller.sourceFile.path /= keySource.path)
-                                |> List.map (\( caller, gs ) -> { path = caller.sourceFile.path, source = writeCaller caller.sourceFile.source gs })
+                                |> List.map
+                                    (\( caller, gs ) ->
+                                        { path = caller.sourceFile.path
+                                        , source = writeCaller caller.sourceFile.source gs
+                                        }
+                                    )
                                 |> (\others ->
-                                        case List.filter (\( caller, _ ) -> caller.sourceFile.path == keySource.path) calls of
+                                        case
+                                            List.filter
+                                                (\( caller, _ ) -> caller.sourceFile.path == keySource.path)
+                                                calls
+                                        of
                                             ( _, gs ) :: _ ->
-                                                Ok ({ path = keySource.path, source = writeCaller keyFileText gs } :: others)
+                                                Ok
+                                                    ({ path = keySource.path, source = writeCaller keyFileText gs }
+                                                        :: others
+                                                    )
 
                                             [] ->
                                                 Ok ({ path = keySource.path, source = keyFileText } :: others)
@@ -430,10 +464,23 @@ type alias Generated =
 argument in an error (where the call is, and which argument it is).
 -}
 type alias Need =
-    { module_ : String, sourceFile : SourceFile, range : Range, argument : String, function : String, typeText : String }
+    { module_ : String
+    , sourceFile : SourceFile
+    , range : Range
+    , argument : String
+    , function : String
+    , typeText : String
+    }
 
 
-generate : Dict String ( SourceFile, File ) -> TypeText -> String -> (String -> String) -> Caller -> Use -> Result String Generated
+generate :
+    Dict String ( SourceFile, File )
+    -> TypeText
+    -> String
+    -> (String -> String)
+    -> Caller
+    -> Use
+    -> Result String Generated
 generate modules typeText keyModule keyQualifier caller use =
     let
         callerModule =
@@ -468,7 +515,12 @@ generate modules typeText keyModule keyQualifier caller use =
             else
                 caller.file.imports
                     |> List.map Syntax.value
-                    |> List.filter (\i -> Maybe.map Syntax.value i.moduleAlias |> Maybe.withDefault (Syntax.value i.moduleName) |> (==) qualifier)
+                    |> List.filter
+                        (\i ->
+                            Maybe.map Syntax.value i.moduleAlias
+                                |> Maybe.withDefault (Syntax.value i.moduleName)
+                                |> (==) qualifier
+                        )
                     |> List.head
                     |> Maybe.andThen (\i -> Dict.get (String.join "." (Syntax.value i.moduleName)) modules)
 
@@ -494,7 +546,10 @@ generate modules typeText keyModule keyQualifier caller use =
                     String.join "." (qualifier ++ [ name ])
 
                 lookup ( src, file ) =
-                    functions file |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map (\( _, f ) -> ( src, file, f ))
+                    functions file
+                        |> List.filter (\( n, _ ) -> n == name)
+                        |> List.head
+                        |> Maybe.map (\( _, f ) -> ( src, file, f ))
             in
             case definition qualifier |> Maybe.andThen lookup of
                 Nothing ->
@@ -504,12 +559,25 @@ generate modules typeText keyModule keyQualifier caller use =
                                 -- Html.lazy's way, with no cache: what's taken for the
                                 -- function is its first argument.
                                 problem cacheRange
-                                    ("This " ++ lazy ++ " call has no lazy cache: the function " ++ cacheName ++ " is where the cache goes.")
+                                    ("This "
+                                        ++ lazy
+                                        ++ " call has no lazy cache: the function "
+                                        ++ cacheName
+                                        ++ " is where the cache goes."
+                                    )
                                     (takes
                                         ++ ". Here that's:\n\n    "
                                         ++ lazy
                                         ++ " lazyCache "
-                                        ++ String.join " " (List.map (\(Node r _) -> sourceAt caller.sourceFile.source r) (cacheNode use ++ List.filterMap identity [ use.function ] ++ use.arguments))
+                                        ++ String.join
+                                            " "
+                                            (List.map
+                                                (\(Node r _) -> sourceAt caller.sourceFile.source r)
+                                                (cacheNode use
+                                                    ++ List.filterMap identity [ use.function ]
+                                                    ++ use.arguments
+                                                )
+                                            )
                                         ++ "\n\n"
                                         ++ cacheFrom
                                     )
@@ -525,7 +593,11 @@ generate modules typeText keyModule keyQualifier caller use =
                         Nothing ->
                             problem fRange
                                 (fName ++ " needs a type annotation.")
-                                (lazy ++ " reads the types of " ++ fName ++ "'s arguments from it, to keep them in the key it compares with last frame's.")
+                                (lazy
+                                    ++ " reads the types of "
+                                    ++ fName
+                                    ++ "'s arguments from it, to keep them in the key it compares with last frame's."
+                                )
 
                         Just (Node _ signature) ->
                             let
@@ -538,17 +610,34 @@ generate modules typeText keyModule keyQualifier caller use =
                             in
                             case keyPrefix of
                                 Just prefix ->
-                                    generateFor src file typeText keyQualifier caller use fRange fName prefix (functionArgs signature.typeAnnotation)
+                                    generateFor
+                                        src
+                                        file
+                                        typeText
+                                        keyQualifier
+                                        caller
+                                        use
+                                        fRange
+                                        fName
+                                        prefix
+                                        (functionArgs signature.typeAnnotation)
 
                                 Nothing ->
                                     problem use.range
                                         ("A module that calls Ui.lazy must import " ++ keyModule ++ ".")
-                                        ("The call is replaced by one that builds a " ++ keyModule ++ ".LazyKey, so this module needs `import " ++ keyModule ++ "`.")
+                                        ("The call is replaced by one that builds a "
+                                            ++ keyModule
+                                            ++ ".LazyKey, so this module needs `import "
+                                            ++ keyModule
+                                            ++ "`."
+                                        )
 
         Just (Node fRange _) ->
             problem fRange
                 (lazy ++ "'s second argument must be the name of a function, not an expression.")
-                ("Define the function at the top level of this module or an imported project module, with a type annotation, and pass its name. " ++ shape)
+                ("Define the function at the top level of this module or an imported project module, with a type annotation, and pass its name. "
+                    ++ shape
+                )
 
 
 {-| The cache argument of a call, as a list (empty when there's none).
@@ -562,7 +651,10 @@ cacheNode use =
 -}
 notAFunction : String -> String -> String
 notAFunction lazy fName =
-    lazy ++ "'s second argument must be the function it calls, defined at the top level of this module or an imported project module, and " ++ fName ++ " isn't one."
+    lazy
+        ++ "'s second argument must be the function it calls, defined at the top level of this module or an imported project module, and "
+        ++ fName
+        ++ " isn't one."
 
 
 {-| An error about the code at `range`, laid out the way the compiler's are: where, what's
@@ -633,13 +725,32 @@ ordinal n =
            )
 
 
-generateFor : SourceFile -> File -> TypeText -> (String -> String) -> Caller -> Use -> Range -> String -> String -> List (Node TypeAnnotation) -> Result String Generated
+generateFor :
+    SourceFile
+    -> File
+    -> TypeText
+    -> (String -> String)
+    -> Caller
+    -> Use
+    -> Range
+    -> String
+    -> String
+    -> List (Node TypeAnnotation)
+    -> Result String Generated
 generateFor src file typeText keyQualifier caller use fRange fName keyPrefix argTypes =
     if List.length argTypes < use.arity then
         Err
             (report caller.sourceFile
                 fRange
-                (fName ++ " takes " ++ String.fromInt (List.length argTypes) ++ " arguments, by its type annotation, but Ui." ++ lazyName use.arity ++ " passes it " ++ String.fromInt use.arity ++ ".")
+                (fName
+                    ++ " takes "
+                    ++ String.fromInt (List.length argTypes)
+                    ++ " arguments, by its type annotation, but Ui."
+                    ++ lazyName use.arity
+                    ++ " passes it "
+                    ++ String.fromInt use.arity
+                    ++ "."
+                )
                 "Use the Ui.lazy... for its number of arguments: Ui.lazy for 1, Ui.lazy2 for 2, and so on."
             )
 
@@ -656,7 +767,10 @@ generateFor src file typeText keyQualifier caller use fRange fName keyPrefix arg
                             , inKey = not (isLazyCache (uiNames file) (Syntax.value t))
                             , ty = t
                             , range =
-                                List.drop i use.arguments |> List.head |> Maybe.map Syntax.range |> Maybe.withDefault use.range
+                                List.drop i use.arguments
+                                    |> List.head
+                                    |> Maybe.map Syntax.range
+                                    |> Maybe.withDefault use.range
                             , description =
                                 "The " ++ ordinal (i + 1) ++ " argument of " ++ fName
                             , typeText = sourceAt src.source (Syntax.range t)
@@ -677,7 +791,15 @@ generateFor src file typeText keyQualifier caller use fRange fName keyPrefix arg
                                 Just
                                     (report caller.sourceFile
                                         a.range
-                                        (a.description ++ " can't be in a Ui.lazy key: " ++ fName ++ "'s type annotation says it's a `" ++ a.typeText ++ "`, and " ++ e ++ ".")
+                                        (a.description
+                                            ++ " can't be in a Ui.lazy key: "
+                                            ++ fName
+                                            ++ "'s type annotation says it's a `"
+                                            ++ a.typeText
+                                            ++ "`, and "
+                                            ++ e
+                                            ++ "."
+                                        )
                                         "Ui.lazy keeps each call's arguments, to compare them with last frame's with ==, so they can't hold functions, and their types must be ones tools/wire can name."
                                     )
 
@@ -689,7 +811,13 @@ generateFor src file typeText keyQualifier caller use fRange fName keyPrefix arg
                     |> List.filterMap identity
 
             variant =
-                String.replace "." "_" callerModule ++ "_" ++ capitalise (String.replace "." "_" fName) ++ "_" ++ String.fromInt use.range.start.row ++ "_" ++ String.fromInt use.range.start.column
+                String.replace "." "_" callerModule
+                    ++ "_"
+                    ++ capitalise (String.replace "." "_" fName)
+                    ++ "_"
+                    ++ String.fromInt use.range.start.row
+                    ++ "_"
+                    ++ String.fromInt use.range.start.column
 
             helperName =
                 "w3_lazy_" ++ variant
@@ -715,7 +843,17 @@ generateFor src file typeText keyQualifier caller use fRange fName keyPrefix arg
                             (\a r ->
                                 case r of
                                     Ok t ->
-                                        List.map (\m -> { module_ = m, sourceFile = caller.sourceFile, range = a.range, argument = a.description, function = fName, typeText = a.typeText }) t.modules
+                                        List.map
+                                            (\m ->
+                                                { module_ = m
+                                                , sourceFile = caller.sourceFile
+                                                , range = a.range
+                                                , argument = a.description
+                                                , function = fName
+                                                , typeText = a.typeText
+                                                }
+                                            )
+                                            t.modules
 
                                     Err _ ->
                                         []
@@ -814,7 +952,9 @@ addImports file modules source =
             lines =
                 String.lines source
         in
-        String.join "\n" (List.take afterRow lines ++ List.map (\m -> "import " ++ m) modules ++ List.drop afterRow lines)
+        String.join
+            "\n"
+            (List.take afterRow lines ++ List.map (\m -> "import " ++ m) modules ++ List.drop afterRow lines)
 
 
 writeCaller : String -> List Generated -> String
@@ -1001,7 +1141,11 @@ isLazyCache ui annotation =
 
 parenthesise : String -> String
 parenthesise text =
-    if String.contains " " text && not (String.startsWith "(" text && String.endsWith ")" text) && not (String.startsWith "{" text) then
+    if
+        String.contains " " text
+            && not (String.startsWith "(" text && String.endsWith ")" text)
+            && not (String.startsWith "{" text)
+    then
         "(" ++ text ++ ")"
 
     else

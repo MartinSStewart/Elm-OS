@@ -35,7 +35,15 @@ withApps apps =
         started =
             send
                 [ HostMessage.Displays
-                    [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+                    [ { id = 33
+                      , name = "eDP-1"
+                      , position = Coord.xy 0 0
+                      , size = Coord.xy 1920 1080
+                      , sizeMm = ( 0, 0 )
+                      , refreshHz = 60
+                      , chosenScale = Nothing
+                      }
+                    ]
                 ]
                 Main.persistConfig.init
     in
@@ -218,7 +226,8 @@ allButEditor =
 closingWithKey : List (Main.Model -> Main.Model)
 closingWithKey =
     [ \model -> send [ HostMessage.Key 1 True False ] { model | showAppList = True }
-    , \model -> send [ HostMessage.Key 125 True False, HostMessage.Key 125 False False, HostMessage.Key 125 True False ] model
+    , \model ->
+        send [ HostMessage.Key 125 True False, HostMessage.Key 125 False False, HostMessage.Key 125 True False ] model
     ]
 
 
@@ -275,7 +284,8 @@ suite =
             (\_ -> doubleShiftSearches False |> Expect.equal False)
         , Test.test "keys don't reach an app there was no room for"
             (\_ ->
-                typedInEditor [ UiId.CodeApp, UiId.PaintApp, UiId.HackerNewsApp, UiId.WebViewerApp, UiId.VectorEditorApp ]
+                typedInEditor
+                    [ UiId.CodeApp, UiId.PaintApp, UiId.HackerNewsApp, UiId.WebViewerApp, UiId.VectorEditorApp ]
                     |> Expect.equal ""
             )
         , Test.test "opening an app closes the oldest one when they can't all have a window"
@@ -297,6 +307,50 @@ suite =
                     |> (\model -> ( SeqDict.keys model.appDisplays, model.showAppList ))
                     |> Expect.equal ( [ UiId.CalculatorApp ], True )
             )
+        , Test.test "Close others closes the other apps on that screen, and the app list stays"
+            (\_ ->
+                -- Close others is left of Close, on the System info app's window in the left half.
+                clickInList 786 25 (withApps [ UiId.SystemInfoApp, UiId.CalculatorApp ])
+                    |> (\model -> ( SeqDict.keys model.appDisplays, model.showAppList ))
+                    |> Expect.equal ( [ UiId.SystemInfoApp ], True )
+            )
+        , Test.test "Close others leaves the apps on another screen open"
+            (\_ ->
+                let
+                    twoScreens : Main.Model
+                    twoScreens =
+                        send
+                            [ HostMessage.Displays
+                                [ { id = 33
+                                  , name = "eDP-1"
+                                  , position = Coord.xy 0 0
+                                  , size = Coord.xy 1920 1080
+                                  , sizeMm = ( 0, 0 )
+                                  , refreshHz = 60
+                                  , chosenScale = Nothing
+                                  }
+                                , { id = 34
+                                  , name = "HDMI-A-1"
+                                  , position = Coord.xy 1920 0
+                                  , size = Coord.xy 1920 1080
+                                  , sizeMm = ( 0, 0 )
+                                  , refreshHz = 60
+                                  , chosenScale = Nothing
+                                  }
+                                ]
+                            ]
+                            (withApps [ UiId.SystemInfoApp, UiId.CalculatorApp ])
+                in
+                clickInList
+                    786
+                    25
+                    { twoScreens
+                        | appDisplays = SeqDict.insert UiId.HackerNewsApp "HDMI-A-1" twoScreens.appDisplays
+                    }
+                    |> .appDisplays
+                    |> SeqDict.keys
+                    |> Expect.equal [ UiId.SystemInfoApp, UiId.HackerNewsApp ]
+            )
         , Test.test "every window's Close button can be reached, also with a window in every eighth"
             (\_ ->
                 let
@@ -317,11 +371,12 @@ suite =
                         let
                             left : Main.Model
                             left =
-                                clickInList (x - 36) (y + 17) (withApps apps)
+                                clickInList (x - 36) y (withApps apps)
                         in
                         List.filter (\app -> not (SeqDict.member app left.appDisplays)) apps
                 in
-                List.concatMap (\y -> List.map (\x -> ( x, y )) [ 474, 956, 1438, 1920 ]) [ 0, 544 ]
+                -- 57 down is where the button is when it is under a volume slider.
+                List.concatMap (\y -> List.map (\x -> ( x, y )) [ 474, 956, 1438, 1920 ]) [ 17, 561, 57, 601 ]
                     |> List.concatMap closedAt
                     |> SeqSet.fromList
                     |> SeqSet.size
@@ -344,7 +399,10 @@ suite =
                     |> Expect.equal (List.map (\app -> Just (UiId.AppFrame app)) allButEditor)
             )
         , Test.test "a click in the text editor's window beside the text goes to its text box"
-            (\_ -> (clickAt 3 3 (withApps [ UiId.EditorApp ])).uiState.focus |> Expect.equal (Just (UiId.Editor Editor.Types.Input)))
+            (\_ ->
+                (clickAt 3 3 (withApps [ UiId.EditorApp ])).uiState.focus
+                    |> Expect.equal (Just (UiId.Editor Editor.Types.Input))
+            )
         , Test.test "a click in another app's window moves the focus there"
             (\_ ->
                 -- The System info app has the left half, 956 wide.

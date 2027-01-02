@@ -54,7 +54,11 @@ suite =
                                         |> Expect.equal (CodeEditor.text undone)
                                 , \_ ->
                                     String.length (CodeEditor.text undone)
-                                        |> Expect.equal (String.length (CodeEditor.text edited) + String.length before - String.length after)
+                                        |> Expect.equal
+                                            (String.length (CodeEditor.text edited)
+                                                + String.length before
+                                                - String.length after
+                                            )
                                 , \_ -> (times steps CodeEditor.undo undone).revision |> Expect.equal 0
                                 ]
                                 ()
@@ -100,7 +104,12 @@ suite =
                     |> CodeEditor.undo
                     |> CodeEditor.history
                     |> CodeEditor.withHistory
-                    |> (\editor -> ( CodeEditor.isSaved editor, CodeEditor.text (CodeEditor.redo editor), CodeEditor.text (CodeEditor.undo editor) ))
+                    |> (\editor ->
+                            ( CodeEditor.isSaved editor
+                            , CodeEditor.text (CodeEditor.redo editor)
+                            , CodeEditor.text (CodeEditor.undo editor)
+                            )
+                       )
                     |> Expect.equal ( True, "abc", "a" )
             )
         ]

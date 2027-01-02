@@ -51,8 +51,12 @@ model old =
 migrate_Main_Model : Evergreen.V71.Main.Model -> Evergreen.V72.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
-    , windowSlots = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , windowSlots =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -73,7 +77,10 @@ migrate_Main_Model old =
     , capsLock = old.capsLock
     , lastPressedKeys = old.lastPressedKeys
     , clipboard = old.clipboard
-    , textCursor = Maybe.map (\w3_r2 -> { display = w3_r2.display, cursor = migrate_TextCursor_Cursor migrate_UiId_UiId w3_r2.cursor }) old.textCursor
+    , textCursor =
+        Maybe.map
+            (\w3_r2 -> { display = w3_r2.display, cursor = migrate_TextCursor_Cursor migrate_UiId_UiId w3_r2.cursor })
+            old.textCursor
     , selectingText = old.selectingText
     , network = old.network
     , weather = old.weather
@@ -90,7 +97,9 @@ migrate_Main_Model old =
     , bootInfo = old.bootInfo
     , brightness = old.brightness
     , volume = old.volume
-    , appVolumes = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
+    , appVolumes =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
     , news = old.news
     , hackerNews = old.hackerNews
     , email = old.email
@@ -153,11 +162,23 @@ migrate_Main_Model old =
     }
 
 
-migrate_ActiveTime_ActiveTime : (old_app -> new_app) -> Evergreen.V71.ActiveTime.ActiveTime old_app -> Evergreen.V71.ActiveTime.ActiveTime new_app
+migrate_ActiveTime_ActiveTime :
+    (old_app -> new_app)
+    -> Evergreen.V71.ActiveTime.ActiveTime old_app
+    -> Evergreen.V71.ActiveTime.ActiveTime new_app
 migrate_ActiveTime_ActiveTime migrate_app old =
     case old of
         Evergreen.V71.ActiveTime.ActiveTime w3_x0 ->
-            Evergreen.V71.ActiveTime.ActiveTime ((\w3_r1 -> { days = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_ActiveTime_HourUse migrate_app)) w3_r1.days, input = w3_r1.input, used = Maybe.map (\w3_r3 -> { app = Maybe.map migrate_app w3_r3.app, at = w3_r3.at }) w3_r1.used, lastTick = w3_r1.lastTick }) w3_x0)
+            Evergreen.V71.ActiveTime.ActiveTime
+                ((\w3_r1 ->
+                    { days = SeqDict.map (\_ -> SeqDict.map (\_ -> migrate_ActiveTime_HourUse migrate_app)) w3_r1.days
+                    , input = w3_r1.input
+                    , used = Maybe.map (\w3_r3 -> { app = Maybe.map migrate_app w3_r3.app, at = w3_r3.at }) w3_r1.used
+                    , lastTick = w3_r1.lastTick
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_FilePicker_Model : Evergreen.V71.FilePicker.Model -> Evergreen.V72.FilePicker.Model
@@ -225,7 +246,10 @@ migrate_Replay_Model old =
     }
 
 
-migrate_TextCursor_Cursor : (old_id -> new_id) -> Evergreen.V70.TextCursor.Cursor old_id -> Evergreen.V70.TextCursor.Cursor new_id
+migrate_TextCursor_Cursor :
+    (old_id -> new_id)
+    -> Evergreen.V70.TextCursor.Cursor old_id
+    -> Evergreen.V70.TextCursor.Cursor new_id
 migrate_TextCursor_Cursor migrate_id old =
     { scope = Maybe.map migrate_id old.scope
     , start = old.start
@@ -243,7 +267,9 @@ migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V71.Ui.Model old_id -> Evergr
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
     , uiState = migrate_Ui_UiState migrate_id old.uiState
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -595,10 +621,20 @@ migrate_Workers_Job old =
             Evergreen.V72.Workers.UnpackWad w3_x0
 
 
-migrate_ActiveTime_HourUse : (old_app -> new_app) -> Evergreen.V71.ActiveTime.HourUse old_app -> Evergreen.V71.ActiveTime.HourUse new_app
+migrate_ActiveTime_HourUse :
+    (old_app -> new_app)
+    -> Evergreen.V71.ActiveTime.HourUse old_app
+    -> Evergreen.V71.ActiveTime.HourUse new_app
 migrate_ActiveTime_HourUse migrate_app old =
     { total = Quantity.unsafe (Quantity.unwrap old.total)
-    , apps = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_app w3_p1_k, (\w3_e1 -> Quantity.unsafe (Quantity.unwrap w3_e1)) w3_p1_v )) (SeqDict.toList old.apps))
+    , apps =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_app w3_p1_k, (\w3_e1 -> Quantity.unsafe (Quantity.unwrap w3_e1)) w3_p1_v )
+                )
+                (SeqDict.toList old.apps)
+            )
     }
 
 
@@ -676,7 +712,10 @@ migrate_Ui_UiState : (old_id -> new_id) -> Evergreen.V71.Ui.UiState old_id -> Ev
 migrate_Ui_UiState migrate_id old =
     case old of
         Evergreen.V71.Ui.UiState w3_x0 ->
-            Evergreen.V71.Ui.UiState (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList w3_x0)))
+            Evergreen.V71.Ui.UiState
+                (SeqDict.fromList
+                    (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList w3_x0))
+                )
 
 
 migrate_MidiViewer_Types_UiId : Evergreen.V69.MidiViewer.Types.UiId -> Evergreen.V72.MidiViewer.Types.UiId

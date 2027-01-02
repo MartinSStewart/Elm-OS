@@ -22,10 +22,17 @@ suite =
                         ]
             )
         , Test.test "text without any is one piece"
-            (\_ -> Links.inText "nothing at http:// here" |> Expect.equal [ { text = "nothing at http:// here", link = Nothing } ])
+            (\_ ->
+                Links.inText "nothing at http:// here"
+                    |> Expect.equal [ { text = "nothing at http:// here", link = Nothing } ]
+            )
         , Test.test "an address in another is part of it"
             (\_ ->
                 Links.inText "https://a.example/https://b.example"
-                    |> Expect.equal [ { text = "https://a.example/https://b.example", link = Just "https://a.example/https://b.example" } ]
+                    |> Expect.equal
+                        [ { text = "https://a.example/https://b.example"
+                          , link = Just "https://a.example/https://b.example"
+                          }
+                        ]
             )
         ]

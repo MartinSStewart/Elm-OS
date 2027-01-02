@@ -170,17 +170,37 @@ vertexDecoder =
 
 sectorDecoder : Decoder MapSector
 sectorDecoder =
-    Decode.succeed MapSector |> keep short |> keep short |> keep Wad.name8 |> keep Wad.name8 |> keep short |> keep short |> keep short
+    Decode.succeed MapSector
+        |> keep short
+        |> keep short
+        |> keep Wad.name8
+        |> keep Wad.name8
+        |> keep short
+        |> keep short
+        |> keep short
 
 
 sideDecoder : Decoder MapSide
 sideDecoder =
-    Decode.succeed MapSide |> keep short |> keep short |> keep Wad.name8 |> keep Wad.name8 |> keep Wad.name8 |> keep index
+    Decode.succeed MapSide
+        |> keep short
+        |> keep short
+        |> keep Wad.name8
+        |> keep Wad.name8
+        |> keep Wad.name8
+        |> keep index
 
 
 lineDecoder : Decoder MapLine
 lineDecoder =
-    Decode.succeed MapLine |> keep index |> keep index |> keep short |> keep short |> keep short |> keep short |> keep short
+    Decode.succeed MapLine
+        |> keep index
+        |> keep index
+        |> keep short
+        |> keep short
+        |> keep short
+        |> keep short
+        |> keep short
 
 
 subsectorDecoder : Decoder ( Int, Int )
@@ -205,7 +225,10 @@ nodeDecoder : Decoder Node
 nodeDecoder =
     let
         box =
-            Decode.map4 (\t b l r -> { top = Fixed.fromInt t, bottom = Fixed.fromInt b, left = Fixed.fromInt l, right = Fixed.fromInt r })
+            Decode.map4
+                (\t b l r ->
+                    { top = Fixed.fromInt t, bottom = Fixed.fromInt b, left = Fixed.fromInt l, right = Fixed.fromInt r }
+                )
                 short
                 short
                 short
@@ -222,7 +245,8 @@ nodeDecoder =
                             Level.ChildNode c
                     )
     in
-    Decode.map4 (\x y dx dy -> { x = Fixed.fromInt x, y = Fixed.fromInt y, dx = Fixed.fromInt dx, dy = Fixed.fromInt dy })
+    Decode.map4
+        (\x y dx dy -> { x = Fixed.fromInt x, y = Fixed.fromInt y, dx = Fixed.fromInt dx, dy = Fixed.fromInt dy })
         short
         short
         short

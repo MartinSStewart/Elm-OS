@@ -33,10 +33,13 @@ module Color exposing
     , codeOperatorColor
     , codeStringColor
     , codeTypeColor
+    , copyOffsetColor
     , dangerColor
     , dimTextColor
     , dotGridColor
     , errorColor
+    , faintNodeColor
+    , faintSelectedNodeColor
     , fillColor
     , fillColor2
     , fillColor3
@@ -76,7 +79,9 @@ module Color exposing
     , midiRollColor
     , midiStartPointColor
     , midiUserKeyColor
+    , mirrorLineColor
     , multiply
+    , nodeHighlightColor
     , outlineColor
     , paintPalette
     , pressColor
@@ -416,6 +421,39 @@ scrollbarMarkColor =
 pressColor : Int -> Color
 pressColor alpha =
     rgba255 232 226 220 alpha
+
+
+{-| The Vector editor's points that the shape leaves out (on the far side of a mirror).
+-}
+faintNodeColor : Color
+faintNodeColor =
+    rgba255 232 226 220 80
+
+
+faintSelectedNodeColor : Color
+faintSelectedNodeColor =
+    rgba255 0 204 26 90
+
+
+{-| The point under the mouse in the Vector editor, which a press would grab.
+-}
+nodeHighlightColor : Color
+nodeHighlightColor =
+    rgb255 90 140 255
+
+
+{-| A Mirror modifier's line and point.
+-}
+mirrorLineColor : Color
+mirrorLineColor =
+    rgb255 245 150 40
+
+
+{-| A Copy modifier's offset and point.
+-}
+copyOffsetColor : Color
+copyOffsetColor =
+    rgb255 40 190 215
 
 
 {-| The paint program's colours, in the order its palette shows them. The canvas starts

@@ -54,7 +54,10 @@ module there is, the packages' too, as an app can't have those. `changedHere` ar
 with local changes, which a place that can't be found is likely to come from. The error says
 what to do about it.
 -}
-create : { main : String, uiId : String, moduleNames : List String, changedHere : List String } -> String -> Result String NewApp
+create :
+    { main : String, uiId : String, moduleNames : List String, changedHere : List String }
+    -> String
+    -> Result String NewApp
 create modules name =
     let
         main_ : List String
@@ -80,8 +83,14 @@ create modules name =
                             ]
                         }
                     )
-                    (wireMain names (appIdVariants uiId) (variantsOf "App" uiId) main_ |> Result.andThen (parsed "Main") |> Result.mapError (withLocalChanges modules.changedHere))
-                    (wireUiId names uiId |> Result.andThen (parsed "UiId") |> Result.mapError (withLocalChanges modules.changedHere))
+                    (wireMain names (appIdVariants uiId) (variantsOf "App" uiId) main_
+                        |> Result.andThen (parsed "Main")
+                        |> Result.mapError (withLocalChanges modules.changedHere)
+                    )
+                    (wireUiId names uiId
+                        |> Result.andThen (parsed "UiId")
+                        |> Result.mapError (withLocalChanges modules.changedHere)
+                    )
             )
 
 
@@ -194,7 +203,21 @@ mapFirst change text =
 keywords : Set String
 keywords =
     Set.fromList
-        [ "if", "then", "else", "case", "of", "let", "in", "type", "module", "where", "import", "exposing", "as", "port" ]
+        [ "if"
+        , "then"
+        , "else"
+        , "case"
+        , "of"
+        , "let"
+        , "in"
+        , "type"
+        , "module"
+        , "where"
+        , "import"
+        , "exposing"
+        , "as"
+        , "port"
+        ]
 
 
 {-| Whether nothing has the app's names yet. Modules' names are compared without upper and
@@ -242,12 +265,20 @@ checkFree moduleNames main_ uiId names =
 
                 [] ->
                     if List.any (String.startsWith (names.field ++ " :")) fields then
-                        Err ("Main's Model has a field called " ++ names.field ++ " already. Pick another name for the app.")
+                        Err
+                            ("Main's Model has a field called "
+                                ++ names.field
+                                ++ " already. Pick another name for the app."
+                            )
 
                     else
                         case List.filter declaresValue [ names.field, names.wiring ] of
                             taken :: _ ->
-                                Err ("Main has a function called " ++ taken ++ " already. Pick another name for the app.")
+                                Err
+                                    ("Main has a function called "
+                                        ++ taken
+                                        ++ " already. Pick another name for the app."
+                                    )
 
                             [] ->
                                 Ok names
@@ -274,7 +305,13 @@ wireUiId names lines =
                 "type UiId"
                 (\body ->
                     lastIndex (\line -> appIdVariant line /= Nothing) body
-                        |> Maybe.map (\i -> insertAt (i + 1) [ "    | " ++ names.module_ ++ " " ++ names.module_ ++ ".Types.UiId" ] body)
+                        |> Maybe.map
+                            (\i ->
+                                insertAt
+                                    (i + 1)
+                                    [ "    | " ++ names.module_ ++ " " ++ names.module_ ++ ".Types.UiId" ]
+                                    body
+                            )
                 )
             )
         |> Result.andThen (inDeclaration "UiId" "type App" (\body -> Just (body ++ [ "    | " ++ names.app ])))
@@ -307,10 +344,18 @@ wireMain names uiIdVariants appVariants lines =
     addImport names.module_ lines
         |> Result.andThen (addImport (names.module_ ++ ".Types"))
         |> Result.andThen
-            (inDeclaration "Main" "type alias Model =" (beforeLast [ "    , " ++ names.field ++ " : " ++ names.module_ ++ ".Model" ]))
+            (inDeclaration
+                "Main"
+                "type alias Model ="
+                (beforeLast [ "    , " ++ names.field ++ " : " ++ names.module_ ++ ".Model" ])
+            )
         |> Result.andThen (inDeclaration "Main" "allApps =" (beforeLast [ "    , " ++ app ]))
         |> Result.andThen
-            (inDeclaration "Main" "init =" (beforeLast [ "    , " ++ names.field ++ " = " ++ names.module_ ++ ".init" ]))
+            (inDeclaration
+                "Main"
+                "init ="
+                (beforeLast [ "    , " ++ names.field ++ " = " ++ names.module_ ++ ".init" ])
+            )
         |> Result.andThen
             (onUiId "click"
                 [ "        " ++ id ++ " appId ->"
@@ -697,7 +742,9 @@ addBranches variants new body =
                     -- The branch's own lines, and the blank one after it (but for the last).
                     rest : List String
                     rest =
-                        takeWhile (\line -> line == "" || String.startsWith "         " line) (List.drop (last + 1) body)
+                        takeWhile
+                            (\line -> line == "" || String.startsWith "         " line)
+                            (List.drop (last + 1) body)
 
                     end : Int
                     end =

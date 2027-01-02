@@ -55,8 +55,12 @@ model old =
 migrate_Main_Model : Evergreen.V67.Main.Model -> Evergreen.V68.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
-    , windowSlots = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , windowSlots =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -91,7 +95,9 @@ migrate_Main_Model old =
     , bootInfo = old.bootInfo
     , brightness = old.brightness
     , volume = old.volume
-    , appVolumes = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
+    , appVolumes =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
     , news = old.news
     , hackerNews = old.hackerNews
     , email = old.email
@@ -213,8 +219,18 @@ migrate_Syncthing_Model old =
     , address = old.address
     , trying = Maybe.map migrate_Syncthing_Opening old.trying
     , download = Maybe.map migrate_Syncthing_Download old.download
-    , joining = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Syncthing_JoinId w3_p1_k, migrate_Syncthing_Joining w3_p1_v )) (SeqDict.toList old.joining))
-    , reading = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_Syncthing_FileNumber w3_p1_k, migrate_Syncthing_Joining w3_p1_v )) (SeqDict.toList old.reading))
+    , joining =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_Syncthing_JoinId w3_p1_k, migrate_Syncthing_Joining w3_p1_v ))
+                (SeqDict.toList old.joining)
+            )
+    , reading =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_Syncthing_FileNumber w3_p1_k, migrate_Syncthing_Joining w3_p1_v ))
+                (SeqDict.toList old.reading)
+            )
     , studying = SeqDict.map (\_ -> migrate_Syncthing_File) old.studying
     , next = old.next
     , count = old.count
@@ -226,7 +242,9 @@ migrate_Syncthing_Model old =
     }
 
 
-migrate_SystemInfo_Types_FrameTiming : Evergreen.V64.DebugInfo.Types.FrameTiming -> Evergreen.V68.SystemInfo.Types.FrameTiming
+migrate_SystemInfo_Types_FrameTiming :
+    Evergreen.V64.DebugInfo.Types.FrameTiming
+    -> Evergreen.V68.SystemInfo.Types.FrameTiming
 migrate_SystemInfo_Types_FrameTiming old =
     { interval = old.interval
     , elm = old.elm
@@ -238,7 +256,9 @@ migrate_SystemInfo_Types_FrameTiming old =
     }
 
 
-migrate_SystemInfo_Types_RendererInfo : Evergreen.V64.DebugInfo.Types.RendererInfo -> Evergreen.V68.SystemInfo.Types.RendererInfo
+migrate_SystemInfo_Types_RendererInfo :
+    Evergreen.V64.DebugInfo.Types.RendererInfo
+    -> Evergreen.V68.SystemInfo.Types.RendererInfo
 migrate_SystemInfo_Types_RendererInfo old =
     { gpu = old.gpu
     , name = old.name
@@ -253,7 +273,9 @@ migrate_SystemInfo_Types_Sleeps old =
     }
 
 
-migrate_SystemInfo_Types_SystemStats : Evergreen.V64.DebugInfo.Types.SystemStats -> Evergreen.V68.SystemInfo.Types.SystemStats
+migrate_SystemInfo_Types_SystemStats :
+    Evergreen.V64.DebugInfo.Types.SystemStats
+    -> Evergreen.V68.SystemInfo.Types.SystemStats
 migrate_SystemInfo_Types_SystemStats old =
     { cores = old.cores
     , cpu = old.cpu
@@ -274,7 +296,9 @@ migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V67.Ui.Model old_id -> Evergr
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
     , uiState = migrate_Ui_UiState migrate_id old.uiState
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -725,7 +749,9 @@ migrate_Syncthing_Opening old =
     }
 
 
-migrate_SystemInfo_Types_SleepReport : Evergreen.V64.DebugInfo.Types.SleepReport -> Evergreen.V68.SystemInfo.Types.SleepReport
+migrate_SystemInfo_Types_SleepReport :
+    Evergreen.V64.DebugInfo.Types.SleepReport
+    -> Evergreen.V68.SystemInfo.Types.SleepReport
 migrate_SystemInfo_Types_SleepReport old =
     { at = old.at
     , asleepS = old.asleepS
@@ -742,7 +768,10 @@ migrate_Ui_UiState : (old_id -> new_id) -> Evergreen.V67.Ui.UiState old_id -> Ev
 migrate_Ui_UiState migrate_id old =
     case old of
         Evergreen.V67.Ui.UiState w3_x0 ->
-            Evergreen.V67.Ui.UiState (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList w3_x0)))
+            Evergreen.V67.Ui.UiState
+                (SeqDict.fromList
+                    (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, w3_p1_v )) (SeqDict.toList w3_x0))
+                )
 
 
 migrate_Editor_Types_UiId : Evergreen.V64.Editor.Types.UiId -> Evergreen.V68.Editor.Types.UiId
@@ -894,7 +923,12 @@ migrate_Syncthing_Connection : Evergreen.V67.Syncthing.Connection -> Evergreen.V
 migrate_Syncthing_Connection old =
     { id = old.id
     , done = old.done
-    , lists = List.map (\w3_r2 -> { number = migrate_Syncthing_ListNumber w3_r2.number, isWhole = w3_r2.isWhole, body = w3_r2.body }) old.lists
+    , lists =
+        List.map
+            (\w3_r2 ->
+                { number = migrate_Syncthing_ListNumber w3_r2.number, isWhole = w3_r2.isWhole, body = w3_r2.body }
+            )
+            old.lists
     , accepted = old.accepted
     , heardAt = old.heardAt
     , sentAt = old.sentAt

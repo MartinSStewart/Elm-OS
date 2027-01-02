@@ -202,7 +202,10 @@ type ExprNode region info
 
 
 type alias ElseIf region info =
-    { comments : List Evergreen.V60.Compiler.IR.Source.FComment, condition : Expr region info, then_ : Expr region info }
+    { comments : List Evergreen.V60.Compiler.IR.Source.FComment
+    , condition : Expr region info
+    , then_ : Expr region info
+    }
 
 
 {-| `region` is its name. The layout is `MultiLine` when the value is below the name.
@@ -254,7 +257,13 @@ type AnnotationNode region info
     | TypeVariable String
     | NamedType Layout Reference (List (Annotation region info))
     | RecordType Layout (List (TypeField region info)) (List Evergreen.V60.Compiler.IR.Source.FComment)
-    | ExtensibleRecordType Layout { comments : Comments, name : String } (List (TypeField region info)) (List Evergreen.V60.Compiler.IR.Source.FComment)
+    | ExtensibleRecordType
+        Layout
+        { comments : Comments
+        , name : String
+        }
+        (List (TypeField region info))
+        (List Evergreen.V60.Compiler.IR.Source.FComment)
     | UnitType
     | TupleType Layout (Annotation region info) (Annotation region info) (List (Annotation region info))
 

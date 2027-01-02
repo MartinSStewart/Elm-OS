@@ -1,4 +1,4 @@
-module WireGen.Freeze exposing (Frozen, Source, freeze, freezeLocal, freezeLocalNew)
+module WireGen.Freeze exposing (Frozen, Source, freeze, freezeLocal, freezeLocalNew, normalise)
 
 {-| How `make migration` freezes the code: the program's modules are copied into
 `Evergreen.V<n>`, so that a migration can call any of it (an app's `init`, say) and
@@ -93,7 +93,11 @@ freeze :
     -> Roots
     -> Frozen
 freeze version program earlier roots =
-    freezeAs (frozenPrefix version) (latestEarlier version earlier |> Dict.map (\_ ( j, s ) -> ( frozenPrefix j, s ))) program roots
+    freezeAs
+        (frozenPrefix version)
+        (latestEarlier version earlier |> Dict.map (\_ ( j, s ) -> ( frozenPrefix j, s )))
+        program
+        roots
 
 
 {-| The copies of `program`'s modules as `Evergreen.Local.<Module>`: the running
@@ -158,7 +162,10 @@ freezeAs prefix earlierByModule program roots =
                 roots.modules
 
         kept =
-            reachAll infos (List.concatMap (\info -> List.concatMap (refsOf infos info) info.decls) rootInfos ++ roots.names) Set.empty
+            reachAll
+                infos
+                (List.concatMap (\info -> List.concatMap (refsOf infos info) info.decls) rootInfos ++ roots.names)
+                Set.empty
 
         plan =
             planOf prefix earlierByModule infos roots.always kept
@@ -221,7 +228,14 @@ value that would have the version copy a module it otherwise shares (by using a 
 the earlier copy doesn't have, say) is left out, since the types in that module would then
 be new ones, which the migration has to convert.
 -}
-withStartingValues : String -> Dict String ( String, Source ) -> Dict String Info -> List String -> Plan -> List ( String, String ) -> Plan
+withStartingValues :
+    String
+    -> Dict String ( String, Source )
+    -> Dict String Info
+    -> List String
+    -> Plan
+    -> List ( String, String )
+    -> Plan
 withStartingValues prefix earlierByModule infos always plan values =
     let
         more =
@@ -344,7 +358,10 @@ frozenFiles prefix infos rootModules plan =
                             Just { path = path, source = supplement c info old }
 
                         _ ->
-                            Just { path = path, source = copy c (\d -> Set.member ( info.source.name, d.key ) plan.kept) Nothing info }
+                            Just
+                                { path = path
+                                , source = copy c (\d -> Set.member ( info.source.name, d.key ) plan.kept) Nothing info
+                                }
                 )
     , homes = Dict.map (\_ -> .shared) c.homes
     , roots =
@@ -524,7 +541,9 @@ compareWithEarlier c info old =
             keptDecls
                 |> List.filter
                     (\d ->
-                        (Dict.get d.key oldDecls /= Just (normalise (renameModules rename (declText info.source.source d))))
+                        (Dict.get d.key oldDecls
+                            /= Just (normalise (renameModules rename (declText info.source.source d)))
+                        )
                             || List.any supplemented (refsOfKey d.key)
                     )
                 |> List.map .key
@@ -534,7 +553,11 @@ compareWithEarlier c info old =
             let
                 more =
                     keptDecls
-                        |> List.filter (\d -> not (Set.member d.key found) && List.any (\( n, key ) -> n == m && Set.member key found) (refsOfKey d.key))
+                        |> List.filter
+                            (\d ->
+                                not (Set.member d.key found)
+                                    && List.any (\( n, key ) -> n == m && Set.member key found) (refsOfKey d.key)
+                            )
                         |> List.map .key
             in
             if List.isEmpty more then
@@ -560,7 +583,8 @@ compareWithEarlier c info old =
 
         importsSame =
             info.imports
-                |> List.filter (\i -> i.original /= m && Set.member i.original c.programNames && Set.member i.original used)
+                |> List.filter
+                    (\i -> i.original /= m && Set.member i.original c.programNames && Set.member i.original used)
                 |> List.all
                     (\i ->
                         let
@@ -569,7 +593,13 @@ compareWithEarlier c info old =
                                     |> List.filter (\n -> not (isExtra c i.original n))
                         in
                         List.any
-                            (\( key, exposed ) -> key == ( Dict.get i.original c.homes |> Maybe.map .shared |> Maybe.withDefault "", i.alias ) && List.all (covers exposed) wanted)
+                            (\( key, exposed ) ->
+                                key
+                                    == ( Dict.get i.original c.homes |> Maybe.map .shared |> Maybe.withDefault ""
+                                       , i.alias
+                                       )
+                                    && List.all (covers exposed) wanted
+                            )
                             oldImports
                     )
 
@@ -627,7 +657,10 @@ declText source d =
 
 
 {-| Code with its comments left out and each run of white space as one space, for
-comparing two copies: elm-format may have laid them out a little differently.
+comparing two copies. The formatter may have laid them out differently (a copy's longer names,
+`Evergreen.V2.Ui.Model`, make its lines longer, and long lines are broken), so there is no space
+after an opening bracket, or before a closing one or a comma: those come and go with the line
+breaks.
 -}
 normalise : String -> String
 normalise source =
@@ -638,7 +671,7 @@ stripComments : List Char -> List String -> Bool -> String
 stripComments chars out space =
     let
         sep =
-            if space then
+            if space && List.head out /= Just "(" && List.head out /= Just "[" && List.head out /= Just "{" then
                 [ " " ]
 
             else
@@ -678,6 +711,9 @@ stripComments chars out space =
         ch :: rest ->
             if ch == ' ' || ch == '\n' || ch == '\t' || ch == '\u{000D}' then
                 stripComments rest out True
+
+            else if ch == ',' || ch == ')' || ch == ']' || ch == '}' then
+                stripComments rest (String.fromChar ch :: out) False
 
             else
                 stripComments rest (String.fromChar ch :: sep ++ out) False
@@ -729,9 +765,19 @@ redirect prefix homes s =
                                             line home.shared exposed
 
                                           else
-                                            line home.shared (List.filter (\n -> n == ".." || not (Set.member (exposedName n) home.extra)) exposed)
+                                            line
+                                                home.shared
+                                                (List.filter
+                                                    (\n -> n == ".." || not (Set.member (exposedName n) home.extra))
+                                                    exposed
+                                                )
                                                 ++ "\n"
-                                                ++ line (prefix ++ m) (List.filter (\n -> n == ".." || Set.member (exposedName n) home.extra) exposed)
+                                                ++ line
+                                                    (prefix ++ m)
+                                                    (List.filter
+                                                        (\n -> n == ".." || Set.member (exposedName n) home.extra)
+                                                        exposed
+                                                    )
                                         )
 
                             Nothing ->
@@ -861,7 +907,9 @@ moduleInfo moduleName s =
     , declares =
         decls
             |> List.concatMap (\d -> List.map (\n -> ( n, d.key )) d.names)
-            |> List.foldl (\( n, key ) acc -> Dict.update n (\keys -> Just (key :: Maybe.withDefault [] keys)) acc) Dict.empty
+            |> List.foldl
+                (\( n, key ) acc -> Dict.update n (\keys -> Just (key :: Maybe.withDefault [] keys)) acc)
+                Dict.empty
     , imports =
         List.map
             (\(Node range i) ->
@@ -885,10 +933,20 @@ declOf : Node Declaration -> Maybe Decl
 declOf (Node range decl) =
     let
         from docs =
-            { range | start = List.foldl earliest range.start (List.filterMap (Maybe.map (Syntax.range >> .start)) docs) }
+            { range
+                | start = List.foldl earliest range.start (List.filterMap (Maybe.map (Syntax.range >> .start)) docs)
+            }
 
         plain key names r =
-            Just { key = key, names = names, range = r, isPort = False, isLazyKey = Nothing, isValue = False, valueOf = Nothing }
+            Just
+                { key = key
+                , names = names
+                , range = r
+                , isPort = False
+                , isLazyKey = Nothing
+                , isValue = False
+                , valueOf = Nothing
+                }
     in
     case decl of
         FunctionDeclaration f ->
@@ -896,11 +954,28 @@ declOf (Node range decl) =
                 name =
                     Syntax.value (Syntax.value f.declaration).name
             in
-            plain name [ name ] (from [ Maybe.map (Syntax.map (\_ -> ())) f.documentation, Maybe.map (Syntax.map (\_ -> ())) f.signature ])
-                |> Maybe.map (\d -> { d | isValue = True, valueOf = Maybe.andThen (Syntax.value >> .typeAnnotation >> Syntax.value >> typeNamed) f.signature })
+            plain
+                name
+                [ name ]
+                (from
+                    [ Maybe.map (Syntax.map (\_ -> ())) f.documentation, Maybe.map (Syntax.map (\_ -> ())) f.signature ]
+                )
+                |> Maybe.map
+                    (\d ->
+                        { d
+                            | isValue = True
+                            , valueOf =
+                                Maybe.andThen
+                                    (Syntax.value >> .typeAnnotation >> Syntax.value >> typeNamed)
+                                    f.signature
+                        }
+                    )
 
         AliasDeclaration a ->
-            plain (Syntax.value a.name) [ Syntax.value a.name ] (from [ Maybe.map (Syntax.map (\_ -> ())) a.documentation ])
+            plain
+                (Syntax.value a.name)
+                [ Syntax.value a.name ]
+                (from [ Maybe.map (Syntax.map (\_ -> ())) a.documentation ])
 
         CustomTypeDeclaration t ->
             let
@@ -924,7 +999,15 @@ declOf (Node range decl) =
                 }
 
         PortDeclaration sig ->
-            Just { key = Syntax.value sig.name, names = [ Syntax.value sig.name ], range = range, isPort = True, isLazyKey = Nothing, isValue = False, valueOf = Nothing }
+            Just
+                { key = Syntax.value sig.name
+                , names = [ Syntax.value sig.name ]
+                , range = range
+                , isPort = True
+                , isLazyKey = Nothing
+                , isValue = False
+                , valueOf = Nothing
+                }
 
 
 {-| `Paint.Model` for the type `Paint.Model`, and nothing for a function's, a record's ...
@@ -1093,7 +1176,9 @@ split token =
             takeWhile startsUpper segments
     in
     if List.length capitals == List.length segments then
-        ( List.take (List.length segments - 1) segments, List.drop (List.length segments - 1) segments |> String.concat )
+        ( List.take (List.length segments - 1) segments
+        , List.drop (List.length segments - 1) segments |> String.concat
+        )
 
     else
         ( capitals, List.drop (List.length capitals) segments |> List.head |> Maybe.withDefault "" )
@@ -1113,7 +1198,9 @@ copy c keep extraImport info =
             info.source
 
         keptModule m =
-            Dict.get m c.infos |> Maybe.map (\target -> List.any (\d -> Set.member ( m, d.key ) c.kept) target.decls) |> Maybe.withDefault False
+            Dict.get m c.infos
+                |> Maybe.map (\target -> List.any (\d -> Set.member ( m, d.key ) c.kept) target.decls)
+                |> Maybe.withDefault False
 
         removed =
             info.decls |> List.filter (not << keep) |> List.map (\d -> ( d.range, "" ))
@@ -1149,7 +1236,16 @@ copy c keep extraImport info =
 
                                 [] ->
                                     s.file.comments
-                                        |> List.filter (\(Node r comment) -> String.startsWith "{-|" comment && List.all (\d -> ( r.end.row, r.end.column ) < ( d.range.start.row, d.range.start.column )) info.decls)
+                                        |> List.filter
+                                            (\(Node r comment) ->
+                                                String.startsWith "{-|" comment
+                                                    && List.all
+                                                        (\d ->
+                                                            ( r.end.row, r.end.column )
+                                                                < ( d.range.start.row, d.range.start.column )
+                                                        )
+                                                        info.decls
+                                            )
                                         |> List.head
                                         |> Maybe.map (Syntax.range >> .end)
                                         |> Maybe.withDefault (Syntax.range s.file.moduleDefinition).end
@@ -1234,7 +1330,11 @@ renamer c self info =
                 moduleName =
                     String.join "." qualifier
             in
-            if not (List.isEmpty qualifier) && Set.member moduleName c.programNames && not (Set.member moduleName aliases) then
+            if
+                not (List.isEmpty qualifier)
+                    && Set.member moduleName c.programNames
+                    && not (Set.member moduleName aliases)
+            then
                 homeOfName c moduleName name ++ String.dropLeft (String.length moduleName) token
 
             else
@@ -1257,9 +1357,15 @@ importText c i =
                 importLine home.shared i.alias exposed
 
             else
-                importLine home.shared i.alias (List.filter (\n -> n == ".." || not (Set.member (exposedName n) home.extra)) exposed)
+                importLine
+                    home.shared
+                    i.alias
+                    (List.filter (\n -> n == ".." || not (Set.member (exposedName n) home.extra)) exposed)
                     ++ "\n"
-                    ++ importLine (c.prefix ++ i.original) i.alias (List.filter (\n -> n == ".." || Set.member (exposedName n) home.extra) exposed)
+                    ++ importLine
+                        (c.prefix ++ i.original)
+                        i.alias
+                        (List.filter (\n -> n == ".." || Set.member (exposedName n) home.extra) exposed)
 
         Nothing ->
             importLine (c.prefix ++ i.original) i.alias exposed
@@ -1475,7 +1581,12 @@ or comments): a run of letters, digits and `_`, with `.` between them, such as
 -}
 renameModules : (Bool -> String -> String) -> String -> String
 renameModules rename source =
-    lex (\name token () -> ( rename name.isModuleName token, () )) (String.toList source) { lastWord = "", lastChar = ' ' } [] ()
+    lex
+        (\name token () -> ( rename name.isModuleName token, () ))
+        (String.toList source)
+        { lastWord = "", lastChar = ' ' }
+        []
+        ()
         |> Tuple.first
 
 
@@ -1486,7 +1597,13 @@ type alias Before =
     { lastWord : String, lastChar : Char }
 
 
-lex : ({ isModuleName : Bool, isField : Bool } -> String -> a -> ( String, a )) -> List Char -> Before -> List String -> a -> ( String, a )
+lex :
+    ({ isModuleName : Bool, isField : Bool } -> String -> a -> ( String, a ))
+    -> List Char
+    -> Before
+    -> List String
+    -> a
+    -> ( String, a )
 lex onName chars before out acc =
     let
         lastWord =
@@ -1543,10 +1660,18 @@ lex onName chars before out acc =
                     isField =
                         Char.isLower c
                             && not (String.contains "." word)
-                            && (before.lastChar == '.' || (List.member before.lastChar [ '{', ',', '|' ] && List.member (nextChar rest2) [ ':', '=' ]))
+                            && (before.lastChar
+                                    == '.'
+                                    || (List.member before.lastChar [ '{', ',', '|' ]
+                                            && List.member (nextChar rest2) [ ':', '=' ]
+                                       )
+                               )
 
                     ( text, acc2 ) =
-                        onName { isModuleName = lastWord == "module" || lastWord == "import", isField = isField } word acc
+                        onName
+                            { isModuleName = lastWord == "module" || lastWord == "import", isField = isField }
+                            word
+                            acc
                 in
                 lex onName rest2 { lastWord = word, lastChar = 'a' } (text :: out) acc2
 

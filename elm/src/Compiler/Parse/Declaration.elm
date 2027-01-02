@@ -169,25 +169,50 @@ valueDecl maybeDocs docComments start =
                                         (\postNameComments ->
                                             P.oneOf E.DeclDefEquals
                                                 [ P.word1 ':' E.DeclDefEquals
-                                                    |> P.andThen (\_ -> Space.chompAndCheckIndent E.DeclDefSpace E.DeclDefIndentType)
+                                                    |> P.andThen
+                                                        (\_ ->
+                                                            Space.chompAndCheckIndent E.DeclDefSpace E.DeclDefIndentType
+                                                        )
                                                     |> P.andThen
                                                         (\preTypeComments ->
                                                             P.specialize E.DeclDefType (Type.expression preTypeComments)
                                                                 |> P.andThen
                                                                     (\( ( ( preTipeComments, postTipeComments, _ ), tipe ), _ ) ->
                                                                         Space.checkFreshLine E.DeclDefNameRepeat
-                                                                            |> P.andThen (\_ -> Var.matchingLower E.DeclDefNameRepeat E.DeclDefNameMatch name)
+                                                                            |> P.andThen
+                                                                                (\_ ->
+                                                                                    Var.matchingLower
+                                                                                        E.DeclDefNameRepeat
+                                                                                        E.DeclDefNameMatch
+                                                                                        name
+                                                                                )
                                                                             |> P.andThen
                                                                                 (\defName ->
-                                                                                    Space.chompAndCheckIndent E.DeclDefSpace E.DeclDefIndentEquals
+                                                                                    Space.chompAndCheckIndent
+                                                                                        E.DeclDefSpace
+                                                                                        E.DeclDefIndentEquals
                                                                                         |> P.andThen
                                                                                             (\preArgComments ->
                                                                                                 let
                                                                                                     typeAnnotation : Maybe (Src.C1 (Src.C2 Src.Type))
                                                                                                     typeAnnotation =
-                                                                                                        Just ( postTipeComments, ( ( postNameComments, preTipeComments ), tipe ) )
+                                                                                                        Just
+                                                                                                            ( postTipeComments
+                                                                                                            , ( ( postNameComments
+                                                                                                                , preTipeComments
+                                                                                                                )
+                                                                                                              , tipe
+                                                                                                              )
+                                                                                                            )
                                                                                                 in
-                                                                                                chompDefArgsAndBody maybeDocs docComments start defName typeAnnotation preArgComments []
+                                                                                                chompDefArgsAndBody
+                                                                                                    maybeDocs
+                                                                                                    docComments
+                                                                                                    start
+                                                                                                    defName
+                                                                                                    typeAnnotation
+                                                                                                    preArgComments
+                                                                                                    []
                                                                                             )
                                                                                 )
                                                                     )
@@ -197,7 +222,14 @@ valueDecl maybeDocs docComments start =
                                                     locatedName =
                                                         A.at start end name
                                                   in
-                                                  chompDefArgsAndBody maybeDocs docComments start locatedName Nothing postNameComments []
+                                                  chompDefArgsAndBody
+                                                    maybeDocs
+                                                    docComments
+                                                    start
+                                                    locatedName
+                                                    Nothing
+                                                    postNameComments
+                                                    []
                                                 ]
                                         )
                                 )
@@ -231,7 +263,14 @@ chompDefArgsAndBody maybeDocs docComments start name tipe preArgComments revArgs
                     Space.chompAndCheckIndent E.DeclDefSpace E.DeclDefIndentEquals
                         |> P.andThen
                             (\postArgComments ->
-                                chompDefArgsAndBody maybeDocs docComments start name tipe postArgComments (( preArgComments, arg ) :: revArgs)
+                                chompDefArgsAndBody
+                                    maybeDocs
+                                    docComments
+                                    start
+                                    name
+                                    tipe
+                                    postArgComments
+                                    (( preArgComments, arg ) :: revArgs)
                             )
                 )
         , P.word1 '=' E.DeclDefEquals
@@ -244,7 +283,13 @@ chompDefArgsAndBody maybeDocs docComments start name tipe preArgComments revArgs
                                 let
                                     value : Src.Value
                                     value =
-                                        Src.Value { comments = docComments, name = ( preArgComments, name ), args = List.reverse revArgs, body = ( preBodyComments, body ), tipe = tipe }
+                                        Src.Value
+                                            { comments = docComments
+                                            , name = ( preArgComments, name )
+                                            , args = List.reverse revArgs
+                                            , body = ( preBodyComments, body )
+                                            , tipe = tipe
+                                            }
 
                                     avalue : A.Located Src.Value
                                     avalue =
@@ -289,13 +334,20 @@ typeDecl maybeDocs start =
                                                                             end
                                                                             (Src.Alias
                                                                                 { comments = postTypeComments
-                                                                                , name = ( ( preComments, postComments ), name )
+                                                                                , name =
+                                                                                    ( ( preComments, postComments )
+                                                                                    , name
+                                                                                    )
                                                                                 , args = args
                                                                                 , tipe = ( preTypeComments, tipe )
                                                                                 }
                                                                             )
                                                                 in
-                                                                ( ( ( preTipeComments, postTipeComments ), Alias maybeDocs alias_ ), end )
+                                                                ( ( ( preTipeComments, postTipeComments )
+                                                                  , Alias maybeDocs alias_
+                                                                  )
+                                                                , end
+                                                                )
                                                             )
                                                 )
                                     )
@@ -313,7 +365,10 @@ typeDecl maybeDocs start =
                                                                 let
                                                                     union : A.Located Src.Union
                                                                     union =
-                                                                        A.at start end (Src.Union name args firstVariant variants)
+                                                                        A.at
+                                                                            start
+                                                                            end
+                                                                            (Src.Union name args firstVariant variants)
                                                                 in
                                                                 ( ( ( [], [] ), Union maybeDocs union ), end )
                                                             )
@@ -333,7 +388,12 @@ typeDecl maybeDocs start =
 result holds the name, the variables each with the comments before it, the
 comments just before the `=`, and then the comments after the `=`.
 -}
-chompAliasNameToEquals : P.Parser E.TypeAlias ( ( A.Located Name, List (Src.C1 (A.Located Name)), Src.FComments ), Src.FComments )
+chompAliasNameToEquals :
+    P.Parser
+        E.TypeAlias
+        ( ( A.Located Name, List (Src.C1 (A.Located Name)), Src.FComments )
+        , Src.FComments
+        )
 chompAliasNameToEquals =
     P.addLocation (Var.upper E.AliasName)
         |> P.andThen
@@ -381,13 +441,16 @@ given the comments before the name. The name is returned with those comments
 and the comments just before the `=`, each variable with the comments before
 it, and all of it with the comments after the `=`.
 -}
-chompCustomNameToEquals : Src.FComments -> P.Parser E.CustomType (Src.C1 ( Src.C2 (A.Located Name), List (Src.C1 (A.Located Name)) ))
+chompCustomNameToEquals :
+    Src.FComments
+    -> P.Parser E.CustomType (Src.C1 ( Src.C2 (A.Located Name), List (Src.C1 (A.Located Name)) ))
 chompCustomNameToEquals preNameComments =
     P.addLocation (Var.upper E.CT_Name)
         |> P.andThen
             (\name ->
                 Space.chompAndCheckIndent E.CT_Space E.CT_IndentEquals
-                    |> P.andThen (\trailingComments -> chompCustomNameToEqualsHelp trailingComments ( preNameComments, name ) [])
+                    |> P.andThen
+                        (\trailingComments -> chompCustomNameToEqualsHelp trailingComments ( preNameComments, name ) [])
             )
 
 
@@ -395,18 +458,28 @@ chompCustomNameToEquals preNameComments =
 `trailingComments` are those read since the previous token; they go with the
 next variable, or, at the `=`, with the name.
 -}
-chompCustomNameToEqualsHelp : Src.FComments -> Src.C1 (A.Located Name) -> List (Src.C1 (A.Located Name)) -> P.Parser E.CustomType (Src.C1 ( Src.C2 (A.Located Name), List (Src.C1 (A.Located Name)) ))
+chompCustomNameToEqualsHelp :
+    Src.FComments
+    -> Src.C1 (A.Located Name)
+    -> List (Src.C1 (A.Located Name))
+    -> P.Parser E.CustomType (Src.C1 ( Src.C2 (A.Located Name), List (Src.C1 (A.Located Name)) ))
 chompCustomNameToEqualsHelp trailingComments (( preNameComments, name_ ) as name) args =
     P.oneOf E.CT_Equals
         [ P.addLocation (Var.lower E.CT_Equals)
             |> P.andThen
                 (\arg ->
                     Space.chompAndCheckIndent E.CT_Space E.CT_IndentEquals
-                        |> P.andThen (\postArgComments -> chompCustomNameToEqualsHelp postArgComments name (( trailingComments, arg ) :: args))
+                        |> P.andThen
+                            (\postArgComments ->
+                                chompCustomNameToEqualsHelp postArgComments name (( trailingComments, arg ) :: args)
+                            )
                 )
         , P.word1 '=' E.CT_Equals
             |> P.andThen (\_ -> Space.chompAndCheckIndent E.CT_Space E.CT_IndentAfterEquals)
-            |> P.map (\postEqualComments -> ( postEqualComments, ( ( ( preNameComments, trailingComments ), name_ ), List.reverse args ) ))
+            |> P.map
+                (\postEqualComments ->
+                    ( postEqualComments, ( ( ( preNameComments, trailingComments ), name_ ), List.reverse args ) )
+                )
         ]
 
 
@@ -415,7 +488,10 @@ given the further variants read so far, newest first, and where the last one
 ended. Each `|` must be indented. It returns the further variants in source
 order (not the first variant) and where the last one ends.
 -}
-chompVariants : List (Src.C2Eol ( A.Located Name, List (Src.C1 Src.Type) )) -> A.Position -> Space.Parser E.CustomType (List (Src.C2Eol ( A.Located Name, List (Src.C1 Src.Type) )))
+chompVariants :
+    List (Src.C2Eol ( A.Located Name, List (Src.C1 Src.Type) ))
+    -> A.Position
+    -> Space.Parser E.CustomType (List (Src.C2Eol ( A.Located Name, List (Src.C1 Src.Type) )))
 chompVariants variants end =
     P.oneOfWithFallback
         [ Space.checkIndent end E.CT_IndentBar
@@ -447,7 +523,8 @@ portDecl maybeDocs =
                                     |> P.andThen
                                         (\postNameComments ->
                                             P.word1 ':' E.PortColon
-                                                |> P.andThen (\_ -> Space.chompAndCheckIndent E.PortSpace E.PortIndentType)
+                                                |> P.andThen
+                                                    (\_ -> Space.chompAndCheckIndent E.PortSpace E.PortIndentType)
                                                 |> P.andThen
                                                     (\typeComments ->
                                                         P.specialize E.PortType (Type.expression [])
@@ -456,9 +533,18 @@ portDecl maybeDocs =
                                                                     let
                                                                         port_ : Src.Port
                                                                         port_ =
-                                                                            Src.Port typeComments ( ( preNameComments, postNameComments ), name ) tipe
+                                                                            Src.Port
+                                                                                typeComments
+                                                                                ( ( preNameComments, postNameComments )
+                                                                                , name
+                                                                                )
+                                                                                tipe
                                                                     in
-                                                                    ( ( ( preTipeComments, postTipeComments ), Port maybeDocs port_ ), end )
+                                                                    ( ( ( preTipeComments, postTipeComments )
+                                                                      , Port maybeDocs port_
+                                                                      )
+                                                                    , end
+                                                                    )
                                                                 )
                                                     )
                                         )
@@ -520,11 +606,17 @@ infix_ =
                                                         |> P.andThen
                                                             (\op ->
                                                                 P.word1 ')' err
-                                                                    |> P.andThen (\_ -> Space.chompAndCheckIndent err_ err)
+                                                                    |> P.andThen
+                                                                        (\_ -> Space.chompAndCheckIndent err_ err)
                                                                     |> P.andThen
                                                                         (\postOpComments ->
                                                                             P.word1 '=' err
-                                                                                |> P.andThen (\_ -> Space.chompAndCheckIndent err_ err)
+                                                                                |> P.andThen
+                                                                                    (\_ ->
+                                                                                        Space.chompAndCheckIndent
+                                                                                            err_
+                                                                                            err
+                                                                                    )
                                                                                 |> P.andThen
                                                                                     (\preNameComments ->
                                                                                         Var.lower err
@@ -533,21 +625,39 @@ infix_ =
                                                                                                     P.getPosition
                                                                                                         |> P.andThen
                                                                                                             (\end ->
-                                                                                                                Space.chomp err_
+                                                                                                                Space.chomp
+                                                                                                                    err_
                                                                                                                     |> P.andThen
                                                                                                                         (\comments ->
                                                                                                                             let
                                                                                                                                 infixDecl : Src.Infix
                                                                                                                                 infixDecl =
                                                                                                                                     Src.Infix
-                                                                                                                                        { op = ( ( preOpComments, postOpComments ), op )
+                                                                                                                                        { op =
+                                                                                                                                            ( ( preOpComments
+                                                                                                                                              , postOpComments
+                                                                                                                                              )
+                                                                                                                                            , op
+                                                                                                                                            )
                                                                                                                                         , associativity = associativity
                                                                                                                                         , precedence = precedence
-                                                                                                                                        , name = ( preNameComments, name )
+                                                                                                                                        , name =
+                                                                                                                                            ( preNameComments
+                                                                                                                                            , name
+                                                                                                                                            )
                                                                                                                                         }
                                                                                                                             in
-                                                                                                                            Space.checkFreshLine err
-                                                                                                                                |> P.map (\_ -> ( comments, A.at start end infixDecl ))
+                                                                                                                            Space.checkFreshLine
+                                                                                                                                err
+                                                                                                                                |> P.map
+                                                                                                                                    (\_ ->
+                                                                                                                                        ( comments
+                                                                                                                                        , A.at
+                                                                                                                                            start
+                                                                                                                                            end
+                                                                                                                                            infixDecl
+                                                                                                                                        )
+                                                                                                                                    )
                                                                                                                         )
                                                                                                             )
                                                                                                 )

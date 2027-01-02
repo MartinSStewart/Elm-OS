@@ -62,7 +62,12 @@ codeOnly : State -> String -> String
 codeOnly state line =
     if
         (state == Normal)
-            && not (String.contains "--" line || String.contains "{-" line || String.contains "\"" line || String.contains "'" line)
+            && not
+                (String.contains "--" line
+                    || String.contains "{-" line
+                    || String.contains "\"" line
+                    || String.contains "'" line
+                )
     then
         line
 

@@ -20,6 +20,7 @@ module AtChat.LocalState exposing
     , ConnectionData
     , DeleteOrphanedFilesStatus(..)
     , DiscordCategory
+    , DiscordChannelGroups
     , DiscordFrontendChannel
     , DiscordFrontendGuild
     , DiscordGatewayStatus
@@ -49,19 +50,29 @@ module AtChat.LocalState exposing
     , announcementChannel
     , callEndedText
     , callStartedText
+    , canSendDiscordMessage
+    , canViewDiscordGuild
     , channelToFrontend
+    , compareDiscordPosition
     , createChannelFrontend
     , createChannelMessageFrontend
+    , createDiscordDmMessageFrontend
     , createGuild
     , createMessageFrontend
     , createThreadMessageFrontend
     , defaultChannelName
     , deleteChannelFrontend
+    , deleteForumPostFrontend
     , deleteMessageFrontend
     , deleteMessageFrontendHelper
     , deleteMessageFrontendNoThread
+    , discordChannelsInDiscordOrder
+    , discordDmForgetEditTyping
     , discordDmMemberIsEditTypingFrontend
     , discordDmMemberIsTyping
+    , discordGuildChannelMentions
+    , discordThreadMentionName
+    , discordTopicToDescription
     , dmForgetEditTyping
     , dmMemberIsEditTypingFrontend
     , dmMemberIsTyping
@@ -83,11 +94,14 @@ module AtChat.LocalState exposing
     , isAuthor
     , isOwnMessageFrontend
     , markAllChannelsAndThreadsAsViewedFrontend
+    , markAllDiscordChannelsAndThreadsAsViewedFrontend
+    , markDiscordDmAsViewedFrontend
     , memberIsEditTypingFrontend
     , memberIsTyping
     , memberPosted
     , messageDeleted
     , messageToString
+    , notEnoughDiscordMessagesError
     , onlyNewMessageIsUnread
     , ownMessageIsReadFrontend
     , previouslyLastViewedMessage
@@ -95,7 +109,9 @@ module AtChat.LocalState exposing
     , removeReactionEmojiFrontend
     , removeReactionEmojiFrontendHelper
     , repliedToUserIdFrontend
+    , sentEnoughDiscordDmMessages
     , setDmE2ee
+    , slackChannelMentions
     , threadMentionName
     , threadName
     , updateChannel
@@ -107,7 +123,7 @@ import AtChat.BackendMsgLog as BackendMsgLog exposing (BackendMsgLogData)
 import AtChat.Call as Call
 import AtChat.ChannelDescription as ChannelDescription exposing (ChannelDescription)
 import AtChat.ChannelName as ChannelName exposing (ChannelName)
-import AtChat.Discord as Discord
+import AtChat.Discord as Discord exposing (OptionalData)
 import AtChat.DiscordUserData as DiscordUserData exposing (DiscordUserLoadingData)
 import AtChat.DmChannel as DmChannel exposing (DiscordFrontendDmChannel, FrontendDmChannel)
 import AtChat.DmChannelId as DmChannelId exposing (DmChannelId, GuildOrFullDmId(..))
@@ -122,8 +138,9 @@ import AtChat.Encryption as Encryption exposing (BytesHash, EncryptedData)
 import AtChat.FileStatus as FileStatus exposing (BackendFileData, FileHash, PeerToPeerId)
 import AtChat.Game as Game
 import AtChat.GuildName as GuildName exposing (GuildName)
-import AtChat.Id as Id exposing (AnyGuildOrDmId(..), ChannelId, ChannelMessageId, CustomEmojiId, GamePublicId, GuildId, GuildOrDmId(..), Id, InviteLinkId, StickerId, ThreadMessageId, ThreadRoute(..), ThreadRouteWithMaybeMessage(..), ThreadRouteWithMessage(..), UserId, Viewing_ChannelId, Viewing_DmId)
+import AtChat.Id as Id exposing (AnyGuildOrDmId(..), ChannelId, ChannelMessageId, CustomEmojiId, DiscordGuildOrDmId(..), GamePublicId, GuildId, GuildOrDmId(..), Id, InviteLinkId, SlackGuildOrDmId(..), StickerId, ThreadMessageId, ThreadRoute(..), ThreadRouteWithMaybeMessage(..), ThreadRouteWithMessage(..), UserId, Viewing_ChannelId, Viewing_DmId)
 import AtChat.IdArray as IdArray exposing (IdArray)
+import AtChat.LinkedAndOtherDiscordUsers as LinkedAndOtherDiscordUsers
 import AtChat.Log as Log exposing (Log)
 import AtChat.MembersAndOwner as MembersAndOwner exposing (MembersAndOwner)
 import AtChat.Message as Message exposing (ChangeAttachments, Message(..), MessageContent)
@@ -139,6 +156,7 @@ import AtChat.Slack as Slack
 import AtChat.TextEditor as TextEditor
 import AtChat.Thread as Thread exposing (BackendThread, DiscordFrontendThread, FrontendGenericThread, FrontendThread, LastTypedAt, SlackFrontendThread)
 import AtChat.ToBackendLog as ToBackendLog exposing (ToBackendLogData)
+import AtChat.UInt64 as UInt64
 import AtChat.Unsafe as Unsafe
 import AtChat.Url as Url exposing (Url)
 import AtChat.User as User exposing (BackendUser, FrontendCurrentUser, LocalUser)
@@ -156,6 +174,11 @@ import SeqSet exposing (SeqSet)
 callEndedText : String
 callEndedText =
     "Call ended"
+
+
+notEnoughDiscordMessagesError : String
+notEnoughDiscordMessagesError =
+    "Send at least 4 messages using Discord first"
 
 
 type alias LocalState =
@@ -216,7 +239,12 @@ type alias DiscordFrontendGuild =
     , icon : Maybe FileHash
     , channels : SeqDict (Discord.Id Discord.ChannelId) DiscordFrontendChannel
     , categories : SeqDict (Discord.Id Discord.ChannelId) DiscordCategory
-    , membersAndOwner : MembersAndOwner (Discord.Id Discord.UserId) { joinedAt : Maybe Time.Posix, roles : SeqSet (Discord.Id Discord.RoleId) }
+    , membersAndOwner :
+        MembersAndOwner
+            (Discord.Id Discord.UserId)
+            { joinedAt : Maybe Time.Posix
+            , roles : SeqSet (Discord.Id Discord.RoleId)
+            }
     , stickers : SeqSet (Id StickerId)
     , customEmojis : SeqSet (Id CustomEmojiId)
     , roles : SeqDict (Discord.Id Discord.RoleId) DiscordRole
@@ -367,6 +395,29 @@ setDmE2ee { otherUserId } e2ee local =
     }
 
 
+slackChannelMentions :
+    SlackGuildOrDmId
+    -> LocalState
+    -> SeqDict ( Slack.Id Slack.ChannelId, Maybe (Id ChannelMessageId) ) { name : String }
+slackChannelMentions guildOrDmId local =
+    case guildOrDmId of
+        SlackGuildOrDmId_Workspace { teamId } ->
+            case SeqDict.get teamId local.slackWorkspaces of
+                Just workspace ->
+                    SeqDict.foldl
+                        (\channelId channel dict ->
+                            SeqDict.insert ( channelId, Nothing ) { name = ChannelName.toString channel.name } dict
+                        )
+                        SeqDict.empty
+                        workspace.channels
+
+                Nothing ->
+                    SeqDict.empty
+
+        SlackGuildOrDmId_Dm _ ->
+            SeqDict.empty
+
+
 threadMentionName :
     Id ChannelMessageId
     -> { a | name : ChannelName, messages : MessageArray ChannelMessageId (Id UserId) (Id ChannelId) }
@@ -389,6 +440,32 @@ threadMentionName threadId channel localUser =
         )
 
 
+discordThreadMentionName :
+    Id ChannelMessageId
+    ->
+        { a
+            | name : ChannelName
+            , messages : MessageArray ChannelMessageId (Discord.Id Discord.UserId) (Discord.Id Discord.ChannelId)
+        }
+    -> LocalUser
+    -> String
+discordThreadMentionName threadId channel localUser =
+    threadName
+        channel.name
+        (case MessageArray.get threadId channel.messages of
+            Just message ->
+                messageToString
+                    localUser.timezone
+                    (LinkedAndOtherDiscordUsers.allDiscordUsers localUser.discordUsers)
+                    SeqDict.empty
+                    SeqDict.empty
+                    message
+
+            Nothing ->
+                "<missing>"
+        )
+
+
 guildChannelMentions :
     LocalUser
     -> SeqDict (Id ChannelId) FrontendChannel
@@ -401,6 +478,27 @@ guildChannelMentions localUser channels =
                     SeqDict.insert
                         ( channelId, Just threadId )
                         { name = threadMentionName threadId channel localUser }
+                        dict2
+                )
+                (SeqDict.insert ( channelId, Nothing ) { name = ChannelName.toString channel.name } dict)
+                channel.threads
+        )
+        SeqDict.empty
+        channels
+
+
+discordGuildChannelMentions :
+    LocalUser
+    -> SeqDict (Discord.Id Discord.ChannelId) DiscordFrontendChannel
+    -> SeqDict ( Discord.Id Discord.ChannelId, Maybe (Id ChannelMessageId) ) { name : String }
+discordGuildChannelMentions localUser channels =
+    SeqDict.foldl
+        (\channelId channel dict ->
+            SeqDict.foldl
+                (\threadId _ dict2 ->
+                    SeqDict.insert
+                        ( channelId, Just threadId )
+                        { name = discordThreadMentionName threadId channel localUser }
                         dict2
                 )
                 (SeqDict.insert ( channelId, Nothing ) { name = ChannelName.toString channel.name } dict)
@@ -530,6 +628,18 @@ channelToFrontend guildId channelId threadRoute goMatchPublicIds channel =
 
         ChannelDeleted _ ->
             Nothing
+
+
+{-| We can only see a Discord guild for as long as one of our linked Discord accounts is
+still a member of it.
+-}
+canViewDiscordGuild :
+    SeqDict (Discord.Id Discord.UserId) a
+    -> MembersAndOwner (Discord.Id Discord.UserId) b
+    -> Bool
+canViewDiscordGuild linkedDiscordUsers membersAndOwner =
+    SeqDict.member (MembersAndOwner.owner membersAndOwner) linkedDiscordUsers
+        || not (SeqDict.isEmpty (SeqDict.intersect (MembersAndOwner.members membersAndOwner) linkedDiscordUsers))
 
 
 type alias Archived =
@@ -843,6 +953,24 @@ createChannelMessageFrontend message channel =
     createMessageFrontend (SeqDict.keys channel.threads) message channel
 
 
+{-| Discord DMs don't have threads, so there are no thread starters to hold on to.
+-}
+createDiscordDmMessageFrontend :
+    Message ChannelMessageId userId channelId
+    ->
+        { d
+            | messages : MessageArray ChannelMessageId userId channelId
+            , visibleMessages : VisibleMessages ChannelMessageId
+        }
+    ->
+        { d
+            | messages : MessageArray ChannelMessageId userId channelId
+            , visibleMessages : VisibleMessages ChannelMessageId
+        }
+createDiscordDmMessageFrontend message channel =
+    createMessageFrontend [] message channel
+
+
 {-| `keep` is the messages to hold on to if the new message pushes the oldest visible message out,
 see `VisibleMessages.unloadHidden`.
 -}
@@ -910,6 +1038,19 @@ createGuild time userId guildName =
 defaultChannelName : ChannelName
 defaultChannelName =
     Unsafe.channelName "general"
+
+
+discordTopicToDescription : OptionalData (Maybe String) -> ChannelDescription -> ChannelDescription
+discordTopicToDescription topic existingDescription =
+    case topic of
+        Discord.Included (Just topic2) ->
+            ChannelDescription.fromStringLossy topic2
+
+        Discord.Included Nothing ->
+            ChannelDescription.empty
+
+        Discord.Missing ->
+            existingDescription
 
 
 createChannelFrontend : Time.Posix -> Id UserId -> ChannelName -> ChannelDescription -> FrontendGuild -> FrontendGuild
@@ -1035,7 +1176,10 @@ memberIsEditTypingFrontend userId time channelId threadRoute guild =
                     | lastTypedAt =
                         SeqDict.insert
                             userId
-                            { channelId = channelId, threadRoute = Id.threadRouteWithJustMessage threadRoute, time = time }
+                            { channelId = channelId
+                            , threadRoute = Id.threadRouteWithJustMessage threadRoute
+                            , time = time
+                            }
                             guild.lastTypedAt
                 }
                     |> Ok
@@ -1183,6 +1327,108 @@ announcementChannel guild =
     SeqDict.keys guild.channels |> List.head |> Maybe.withDefault (Id.fromInt 0)
 
 
+type alias DiscordChannelGroups channel =
+    { uncategorized : List ( Discord.Id Discord.ChannelId, channel )
+    , categories :
+        List
+            { categoryId : Discord.Id Discord.ChannelId
+            , category : DiscordCategory
+            , channels : List ( Discord.Id Discord.ChannelId, channel )
+            }
+    }
+
+
+{-| Orders a guild's channels the way Discord's channel list does: channels outside any category
+first, then each category, both by position with ties broken by id. A channel whose category we
+don't have is treated as outside any category. Categories with none of the channels in them are left
+out.
+-}
+discordChannelsInDiscordOrder :
+    { a
+        | channels :
+            SeqDict
+                (Discord.Id Discord.ChannelId)
+                { b
+                    | position : Int
+                    , parentId : Maybe (Discord.Id Discord.ChannelId)
+                }
+        , categories : SeqDict (Discord.Id Discord.ChannelId) DiscordCategory
+    }
+    -> DiscordChannelGroups { b | position : Int, parentId : Maybe (Discord.Id Discord.ChannelId) }
+discordChannelsInDiscordOrder guild =
+    let
+        byCategory :
+            SeqDict
+                (Maybe (Discord.Id Discord.ChannelId))
+                (List
+                    ( Discord.Id Discord.ChannelId
+                    , { b | position : Int, parentId : Maybe (Discord.Id Discord.ChannelId) }
+                    )
+                )
+        byCategory =
+            SeqDict.foldr
+                (\channelId channel dict ->
+                    let
+                        categoryId : Maybe (Discord.Id Discord.ChannelId)
+                        categoryId =
+                            case channel.parentId of
+                                Just parentId ->
+                                    if SeqDict.member parentId guild.categories then
+                                        Just parentId
+
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    Nothing
+                    in
+                    SeqDict.update
+                        categoryId
+                        (\maybeList -> ( channelId, channel ) :: Maybe.withDefault [] maybeList |> Just)
+                        dict
+                )
+                SeqDict.empty
+                guild.channels
+    in
+    { uncategorized =
+        SeqDict.get Nothing byCategory
+            |> Maybe.withDefault []
+            |> List.sortWith (\( idA, a ) ( idB, b ) -> compareDiscordPosition idA a.position idB b.position)
+    , categories =
+        SeqDict.toList guild.categories
+            |> List.sortWith (\( idA, a ) ( idB, b ) -> compareDiscordPosition idA a.position idB b.position)
+            |> List.filterMap
+                (\( categoryId, category ) ->
+                    case SeqDict.get (Just categoryId) byCategory of
+                        Just channels ->
+                            { categoryId = categoryId
+                            , category = category
+                            , channels =
+                                List.sortWith
+                                    (\( idA, a ) ( idB, b ) -> compareDiscordPosition idA a.position idB b.position)
+                                    channels
+                            }
+                                |> Just
+
+                        Nothing ->
+                            Nothing
+                )
+    }
+
+
+compareDiscordPosition : Discord.Id Discord.ChannelId -> Int -> Discord.Id Discord.ChannelId -> Int -> Order
+compareDiscordPosition idA positionA idB positionB =
+    case compare positionA positionB of
+        EQ ->
+            UInt64.compare (Discord.idToUInt64 idA) (Discord.idToUInt64 idB)
+
+        LT ->
+            LT
+
+        GT ->
+            GT
+
+
 addReactionEmojiFrontend :
     EmojiOrCustomEmoji
     -> userId
@@ -1243,8 +1489,18 @@ editMessageFrontendHelper :
     -> Nonempty (RichText userId channelId)
     -> ChangeAttachments
     -> ThreadRouteWithMessage
-    -> { b | messages : MessageArray ChannelMessageId userId channelId, threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId) }
-    -> Result () { b | messages : MessageArray ChannelMessageId userId channelId, threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId) }
+    ->
+        { b
+            | messages : MessageArray ChannelMessageId userId channelId
+            , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+        }
+    ->
+        Result
+            ()
+            { b
+                | messages : MessageArray ChannelMessageId userId channelId
+                , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+            }
 editMessageFrontendHelper time editedBy newContent attachedFiles threadRoute channel =
     case threadRoute of
         ViewThreadWithMessage threadMessageIndex messageId ->
@@ -1298,14 +1554,32 @@ editEncryptedMessageFrontendHelper :
     -> SeqSet FileHash
     -> EncryptedData (MessageContent userId (Id ChannelId))
     -> ThreadRouteWithMessage
-    -> { b | messages : MessageArray ChannelMessageId userId channelId, threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId) }
-    -> Result () { b | messages : MessageArray ChannelMessageId userId channelId, threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId) }
+    ->
+        { b
+            | messages : MessageArray ChannelMessageId userId channelId
+            , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+        }
+    ->
+        Result
+            ()
+            { b
+                | messages : MessageArray ChannelMessageId userId channelId
+                , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+            }
 editEncryptedMessageFrontendHelper time editedBy fileHashes newContent threadRoute channel =
     case threadRoute of
         ViewThreadWithMessage threadMessageIndex messageId ->
             case SeqDict.get threadMessageIndex channel.threads of
                 Just thread ->
-                    case editEncryptedMessageFrontendHelperNoThread time editedBy fileHashes newContent messageId thread of
+                    case
+                        editEncryptedMessageFrontendHelperNoThread
+                            time
+                            editedBy
+                            fileHashes
+                            newContent
+                            messageId
+                            thread
+                    of
                         Ok thread2 ->
                             Ok { channel | threads = SeqDict.insert threadMessageIndex thread2 channel.threads }
 
@@ -1402,6 +1676,24 @@ dmForgetEditTyping editedBy threadRoute lastTypedAt =
             lastTypedAt
 
 
+discordDmForgetEditTyping :
+    userId
+    -> Id messageId
+    -> SeqDict userId { time : Time.Posix, messageIndex : Maybe (Id messageId) }
+    -> SeqDict userId { time : Time.Posix, messageIndex : Maybe (Id messageId) }
+discordDmForgetEditTyping editedBy messageIndex lastTypedAt =
+    case SeqDict.get editedBy lastTypedAt of
+        Just typing ->
+            if typing.messageIndex == Just messageIndex then
+                SeqDict.remove editedBy lastTypedAt
+
+            else
+                lastTypedAt
+
+        Nothing ->
+            lastTypedAt
+
+
 removeReactionEmojiFrontend :
     EmojiOrCustomEmoji
     -> userId
@@ -1466,7 +1758,9 @@ markAllChannelsAndThreadsAsViewedFrontend guildId guild user =
                     SeqDict.foldl
                         (\threadId thread state2 ->
                             SeqDict.insert
-                                ( GuildOrDmId (GuildOrDmId_Guild { guildId = guildId, channelId = channelId }), threadId )
+                                ( GuildOrDmId (GuildOrDmId_Guild { guildId = guildId, channelId = channelId })
+                                , threadId
+                                )
                                 (DmChannel.latestFrontendThreadMessageId thread)
                                 state2
                         )
@@ -1475,6 +1769,58 @@ markAllChannelsAndThreadsAsViewedFrontend guildId guild user =
                 )
                 user.lastViewedThreadMessage
                 guild.channels
+    }
+
+
+markAllDiscordChannelsAndThreadsAsViewedFrontend :
+    Discord.Id Discord.UserId
+    -> Discord.Id Discord.GuildId
+    -> DiscordFrontendGuild
+    -> FrontendCurrentUser
+    -> FrontendCurrentUser
+markAllDiscordChannelsAndThreadsAsViewedFrontend currentUserId guildId guild user =
+    SeqDict.foldl
+        (\channelId channel user2 ->
+            let
+                guildOrDmId : AnyGuildOrDmId
+                guildOrDmId =
+                    DiscordGuildOrDmId
+                        (DiscordGuildOrDmId_Guild
+                            { guildId = guildId, channelId = channelId, currentUserId = currentUserId }
+                        )
+            in
+            { user2
+                | lastViewedMessage =
+                    SeqDict.insert guildOrDmId (DmChannel.latestFrontendMessageId channel) user2.lastViewedMessage
+                , lastViewedThreadMessage =
+                    SeqDict.foldl
+                        (\threadId thread state ->
+                            SeqDict.insert
+                                ( guildOrDmId, threadId )
+                                (DmChannel.latestFrontendThreadMessageId thread)
+                                state
+                        )
+                        user2.lastViewedThreadMessage
+                        channel.threads
+            }
+        )
+        user
+        guild.channels
+
+
+markDiscordDmAsViewedFrontend :
+    Discord.Id Discord.UserId
+    -> Discord.Id Discord.PrivateChannelId
+    -> DiscordFrontendDmChannel
+    -> FrontendCurrentUser
+    -> FrontendCurrentUser
+markDiscordDmAsViewedFrontend currentUserId channelId dmChannel user =
+    { user
+        | lastViewedMessage =
+            SeqDict.insert
+                (DiscordGuildOrDmId (DiscordGuildOrDmId_Dm { currentUserId = currentUserId, channelId = channelId }))
+                (DmChannel.latestFrontendMessageId dmChannel)
+                user.lastViewedMessage
     }
 
 
@@ -1586,6 +1932,57 @@ deleteMessageFrontendHelper threadRoute channel =
 
         NoThreadWithMessage messageId ->
             deleteMessageFrontendNoThread messageId channel
+
+
+{-| Deleting a post in a guild forum deletes the post's title along with everything written
+in it. Deleting the message a thread in a normal channel hangs off of leaves the thread
+alone instead, which is why this isn't the same as deleting the title on its own.
+-}
+deleteForumPostFrontend :
+    channelId
+    -> Id ChannelMessageId
+    ->
+        { a
+            | channels :
+                SeqDict
+                    channelId
+                    { c
+                        | messages : MessageArray ChannelMessageId userId channelId
+                        , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+                    }
+        }
+    ->
+        { a
+            | channels :
+                SeqDict
+                    channelId
+                    { c
+                        | messages : MessageArray ChannelMessageId userId channelId
+                        , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+                    }
+        }
+deleteForumPostFrontend channelId messageId guild =
+    case SeqDict.get channelId guild.channels of
+        Just channel ->
+            let
+                channel2 :
+                    { c
+                        | messages : MessageArray ChannelMessageId userId channelId
+                        , threads : SeqDict (Id ChannelMessageId) (FrontendGenericThread userId channelId)
+                    }
+                channel2 =
+                    deleteMessageFrontendNoThread messageId channel
+            in
+            { guild
+                | channels =
+                    SeqDict.insert
+                        channelId
+                        { channel2 | threads = SeqDict.remove messageId channel2.threads }
+                        guild.channels
+            }
+
+        Nothing ->
+            guild
 
 
 deleteMessageFrontendNoThread :
@@ -1831,7 +2228,10 @@ usersMentionedOrRepliedToFrontend threadRouteWithRepliedTo content channel =
         |> List.foldl SeqSet.insert (RichText.mentionsUser content)
 
 
-repliedToUserIdFrontend : Maybe (Id messageId) -> { a | messages : MessageArray messageId userId channelId } -> Maybe userId
+repliedToUserIdFrontend :
+    Maybe (Id messageId)
+    -> { a | messages : MessageArray messageId userId channelId }
+    -> Maybe userId
 repliedToUserIdFrontend maybeRepliedTo channel =
     case maybeRepliedTo of
         Just repliedTo ->
@@ -1861,6 +2261,53 @@ repliedToUserIdFrontend maybeRepliedTo channel =
 
         Nothing ->
             Nothing
+
+
+{-| False if Discord's spam bot heuristics is likely to get triggered by sending a message
+-}
+canSendDiscordMessage : LocalState -> DiscordGuildOrDmId -> Result String ()
+canSendDiscordMessage local guildOrDmId =
+    case guildOrDmId of
+        DiscordGuildOrDmId_Guild _ ->
+            Ok ()
+
+        DiscordGuildOrDmId_Dm data ->
+            case LinkedAndOtherDiscordUsers.getLinkedUser data.currentUserId local.localUser.discordUsers of
+                Just linkedUser ->
+                    if linkedUser.needsAuthAgain then
+                        Err "Please link your Discord account again"
+
+                    else
+                        case SeqDict.get data.channelId local.discordDmChannels of
+                            Just channel ->
+                                if sentEnoughDiscordDmMessages data.currentUserId channel then
+                                    Ok ()
+
+                                else
+                                    Err notEnoughDiscordMessagesError
+
+                            Nothing ->
+                                Err "Channel not found"
+
+                Nothing ->
+                    Err "This Discord user isn't linked to your account"
+
+
+{-| Discord's spam bot heuristics are likely to trigger if we send messages on behalf of a
+linked account in a DM channel it has barely used, so we require a few messages to have
+been sent with Discord itself first.
+-}
+sentEnoughDiscordDmMessages :
+    Discord.Id Discord.UserId
+    -> { a | members : NonemptyDict (Discord.Id Discord.UserId) { messagesSent : Int } }
+    -> Bool
+sentEnoughDiscordDmMessages currentUserId channel =
+    case NonemptyDict.get currentUserId channel.members of
+        Just member ->
+            member.messagesSent >= 4
+
+        Nothing ->
+            False
 
 
 {-| Where the last viewed message of a channel sat before the user opened it. Entering a

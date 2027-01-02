@@ -731,7 +731,10 @@ typeVariables tipe =
             List.foldl (\argument -> Set.union (typeVariables argument)) Set.empty arguments
 
         Compiler.IR.Canonical.TRecord fields _ ->
-            Dict.foldl (\_ (Compiler.IR.Canonical.FieldType _ field) -> Set.union (typeVariables field)) Set.empty fields
+            Dict.foldl
+                (\_ (Compiler.IR.Canonical.FieldType _ field) -> Set.union (typeVariables field))
+                Set.empty
+                fields
 
         Compiler.IR.Canonical.TUnit ->
             Set.empty
@@ -788,7 +791,10 @@ partOfSource (Term _ _ node) =
                     let
                         from : List ( Scheme, Term )
                         from =
-                            List.map2 (\argumentType argument -> ( argumentTypes argumentType |> Tuple.second, argument )) types arguments
+                            List.map2
+                                (\argumentType argument -> ( argumentTypes argumentType |> Tuple.second, argument ))
+                                types
+                                arguments
                                 |> List.filter (\( given, _ ) -> Set.member name (typeVariables given))
                     in
                     if List.all (\( given, _ ) -> given == tipe) from then
@@ -822,7 +828,9 @@ typeOf (Term _ _ node) =
     let
         inside : Term -> (Scheme -> Maybe Scheme) -> Maybe ( Scheme, List Scheme, List Term )
         inside whole change =
-            typeOf whole |> Maybe.andThen (\( tipe, types, arguments ) -> Maybe.map (\own -> ( own, types, arguments )) (change tipe))
+            typeOf whole
+                |> Maybe.andThen
+                    (\( tipe, types, arguments ) -> Maybe.map (\own -> ( own, types, arguments )) (change tipe))
 
         typeArgument : Int -> Scheme -> Maybe Scheme
         typeArgument index tipe =
@@ -860,7 +868,11 @@ typeOf (Term _ _ node) =
                         (\tipe ->
                             case tipe of
                                 Compiler.IR.Canonical.TTuple first second third ->
-                                    first :: second :: (Maybe.map List.singleton third |> Maybe.withDefault []) |> List.drop index |> List.head
+                                    first
+                                        :: second
+                                        :: (Maybe.map List.singleton third |> Maybe.withDefault [])
+                                        |> List.drop index
+                                        |> List.head
 
                                 _ ->
                                     Nothing
@@ -871,7 +883,8 @@ typeOf (Term _ _ node) =
                         (\tipe ->
                             case tipe of
                                 Compiler.IR.Canonical.TRecord fields _ ->
-                                    Dict.get name fields |> Maybe.map (\(Compiler.IR.Canonical.FieldType _ field) -> field)
+                                    Dict.get name fields
+                                        |> Maybe.map (\(Compiler.IR.Canonical.FieldType _ field) -> field)
 
                                 _ ->
                                     Nothing
@@ -1136,7 +1149,11 @@ plus times second first =
 linearName : Linear -> String
 linearName sum =
     String.fromFloat sum.constant
-        ++ String.concat (List.map (\( name, { count } ) -> " + " ++ String.fromFloat count ++ " * " ++ name) (Dict.toList sum.times))
+        ++ String.concat
+            (List.map
+                (\( name, { count } ) -> " + " ++ String.fromFloat count ++ " * " ++ name)
+                (Dict.toList sum.times)
+            )
 
 
 minus : Linear -> Linear -> Linear
@@ -1205,7 +1222,16 @@ linear ((Term _ _ node) as term) =
 lengths : Set String
 lengths =
     Set.fromList
-        [ "List.length", "String.length", "Dict.size", "Set.size", "Array.length", "Bytes.width", "SeqDict.size", "SeqSet.size", "FlatArray.length" ]
+        [ "List.length"
+        , "String.length"
+        , "Dict.size"
+        , "Set.size"
+        , "Array.length"
+        , "Bytes.width"
+        , "SeqDict.size"
+        , "SeqSet.size"
+        , "FlatArray.length"
+        ]
 
 
 {-| How many are in a list, a string, a `Dict` or so.
@@ -1265,7 +1291,31 @@ collectionLength ((Term _ _ node) as term) =
 sameLength : Set String
 sameLength =
     Set.fromList
-        [ "List.reverse", "List.map", "List.indexedMap", "List.sort", "List.sortBy", "List.sortWith", "String.toList", "String.fromList", "String.reverse", "Array.toList", "Array.fromList", "Array.map", "Array.indexedMap", "Array.toIndexedList", "Dict.toList", "Dict.keys", "Dict.values", "Dict.map", "Set.toList", "SeqDict.toList", "SeqDict.keys", "SeqDict.values", "SeqDict.map", "SeqSet.toList" ]
+        [ "List.reverse"
+        , "List.map"
+        , "List.indexedMap"
+        , "List.sort"
+        , "List.sortBy"
+        , "List.sortWith"
+        , "String.toList"
+        , "String.fromList"
+        , "String.reverse"
+        , "Array.toList"
+        , "Array.fromList"
+        , "Array.map"
+        , "Array.indexedMap"
+        , "Array.toIndexedList"
+        , "Dict.toList"
+        , "Dict.keys"
+        , "Dict.values"
+        , "Dict.map"
+        , "Set.toList"
+        , "SeqDict.toList"
+        , "SeqDict.keys"
+        , "SeqDict.values"
+        , "SeqDict.map"
+        , "SeqSet.toList"
+        ]
 
 
 {-| Those whose result is at most as long as their last argument.
@@ -1273,7 +1323,41 @@ sameLength =
 shorter : Set String
 shorter =
     Set.fromList
-        [ "List.filter", "List.filterMap", "List.drop", "List.take", "String.filter", "String.trim", "String.trimLeft", "String.trimRight", "String.dropLeft", "String.dropRight", "String.left", "String.right", "String.slice", "Array.filter", "Array.slice", "Dict.remove", "Dict.filter", "Dict.fromList", "Dict.diff", "Dict.intersect", "Set.remove", "Set.filter", "Set.fromList", "Set.diff", "Set.intersect", "SeqDict.remove", "SeqDict.filter", "SeqDict.fromList", "SeqDict.diff", "SeqSet.remove", "SeqSet.filter", "SeqSet.fromList", "SeqSet.diff", "FlatArray.slice" ]
+        [ "List.filter"
+        , "List.filterMap"
+        , "List.drop"
+        , "List.take"
+        , "String.filter"
+        , "String.trim"
+        , "String.trimLeft"
+        , "String.trimRight"
+        , "String.dropLeft"
+        , "String.dropRight"
+        , "String.left"
+        , "String.right"
+        , "String.slice"
+        , "Array.filter"
+        , "Array.slice"
+        , "Dict.remove"
+        , "Dict.filter"
+        , "Dict.fromList"
+        , "Dict.diff"
+        , "Dict.intersect"
+        , "Set.remove"
+        , "Set.filter"
+        , "Set.fromList"
+        , "Set.diff"
+        , "Set.intersect"
+        , "SeqDict.remove"
+        , "SeqDict.filter"
+        , "SeqDict.fromList"
+        , "SeqDict.diff"
+        , "SeqSet.remove"
+        , "SeqSet.filter"
+        , "SeqSet.fromList"
+        , "SeqSet.diff"
+        , "FlatArray.slice"
+        ]
 
 
 substituteLinear : Dict String Term -> Linear -> Linear
@@ -1845,7 +1929,10 @@ shorterFacts isAtLeast facts self function arguments =
                             [ isShorter ]
 
                     _ ->
-                        if String.endsWith ".remove" function && List.any (\key -> Set.member ( nameOf key, nameOf whole ) facts.members) before then
+                        if
+                            String.endsWith ".remove" function
+                                && List.any (\key -> Set.member ( nameOf key, nameOf whole ) facts.members) before
+                        then
                             [ plusConstant -1 isShorter ]
 
                         else

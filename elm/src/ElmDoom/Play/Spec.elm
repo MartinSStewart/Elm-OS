@@ -69,7 +69,9 @@ crossSpecialLine env lineId side thingId world =
 
 isMissile : MobjType.MobjType -> Bool
 isMissile t =
-    List.member t [ MobjType.Rocket, MobjType.Plasma, MobjType.Bfg, MobjType.Troopshot, MobjType.Headshot, MobjType.Bruisershot ]
+    List.member
+        t
+        [ MobjType.Rocket, MobjType.Plasma, MobjType.Bfg, MobjType.Troopshot, MobjType.Headshot, MobjType.Bruisershot ]
 
 
 monsterCrossable : List Int
@@ -445,7 +447,9 @@ playerInSpecialSector env pnum world =
                         let
                             hurtWorld =
                                 world
-                                    |> World.updatePlayer pnum (\pl -> { pl | cheats = Flags.clear Defs.cfGodmode pl.cheats })
+                                    |> World.updatePlayer
+                                        pnum
+                                        (\pl -> { pl | cheats = Flags.clear Defs.cfGodmode pl.cheats })
                                     |> hurt 20
 
                             health =

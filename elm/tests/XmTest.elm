@@ -23,18 +23,37 @@ suite =
         , Test.test "a row plays again for a delay, and rows for a loop"
             (\_ ->
                 -- Row 1 three times over, then rows 2 and 3 twice
-                seconds [ [ note, effect 0x0E 0xE2, effect 0x0E 0x60, effect 0x0E 0x61 ] ] |> Expect.equal (Ok (0.12 * 8))
+                seconds [ [ note, effect 0x0E 0xE2, effect 0x0E 0x60, effect 0x0E 0x61 ] ]
+                    |> Expect.equal (Ok (0.12 * 8))
             )
         , Test.test "a break goes to a row of the next pattern, and a jump back ends the song"
             (\_ ->
-                seconds [ [ note, effect 0x0D 0x02, note ], [ note, note, note, effect 0x0B 0, note ] ] |> Expect.equal (Ok (0.12 * 4))
+                seconds [ [ note, effect 0x0D 0x02, note ], [ note, note, note, effect 0x0B 0, note ] ]
+                    |> Expect.equal (Ok (0.12 * 4))
             )
         , Test.test "a song that stops itself ends there"
             (\_ -> seconds [ [ note, effect 0x0F 0, note ] ] |> Expect.equal (Ok 0.12))
         , Test.test "middle C plays its sample at 8,363 Hz, and an octave up at twice that"
             (\_ ->
                 -- The sample is a wave 32 long, which goes up through 0 once.
-                List.map (\key -> crossings (left [ [ { noCell | note = key, instrument = 1 }, noCell, noCell, noCell, noCell, noCell, noCell, noCell, noCell ] ])) [ 49, 61 ]
+                List.map
+                    (\key ->
+                        crossings
+                            (left
+                                [ [ { noCell | note = key, instrument = 1 }
+                                  , noCell
+                                  , noCell
+                                  , noCell
+                                  , noCell
+                                  , noCell
+                                  , noCell
+                                  , noCell
+                                  , noCell
+                                  ]
+                                ]
+                            )
+                    )
+                    [ 49, 61 ]
                     -- Whole waves in 1.08 s
                     |> Expect.equal [ 282, 564 ]
             )
@@ -42,11 +61,16 @@ suite =
             (\_ ->
                 let
                     samples =
-                        left [ [ { note | volume = 0x50 }, { noCell | volume = 0x30 }, { noCell | note = 97 }, noCell ] ]
+                        left
+                            [ [ { note | volume = 0x50 }, { noCell | volume = 0x30 }, { noCell | note = 97 }, noCell ] ]
 
                     -- Halfway through each row
                     loudest row =
-                        List.drop (5760 * row + 2880) samples |> List.take 960 |> List.map abs |> List.maximum |> Maybe.withDefault 0
+                        List.drop (5760 * row + 2880) samples
+                            |> List.take 960
+                            |> List.map abs
+                            |> List.maximum
+                            |> Maybe.withDefault 0
                 in
                 Expect.all
                     [ \_ -> loudest 1 / loudest 0 |> Expect.within (Expect.Absolute 0.01) 0.5
@@ -59,7 +83,18 @@ suite =
                 let
                     song =
                         LargeData.set
-                            (file [ [ note, effect 4 0x84, effect 1 0x03, { note | volume = 0xF4 }, effect 0x0A 0x02, effect 0x1B 0x02, effect 9 0x01, note ] ])
+                            (file
+                                [ [ note
+                                  , effect 4 0x84
+                                  , effect 1 0x03
+                                  , { note | volume = 0xF4 }
+                                  , effect 0x0A 0x02
+                                  , effect 0x1B 0x02
+                                  , effect 9 0x01
+                                  , note
+                                  ]
+                                ]
+                            )
                 in
                 blocks (Xm.startAt song 30) |> Expect.equal (blocks (Xm.startAt song 0) |> List.drop 30)
             )
@@ -76,16 +111,24 @@ suite =
                         AudioFile.fromBytes (LargeData.set (file [ [ note, noCell ] ]))
 
                     firstBlock audioFile =
-                        AudioFile.nextBlock audioFile (AudioFile.decoderAt 1 audioFile) |> Maybe.map (\( samples, _ ) -> FlatArray.toList samples)
+                        AudioFile.nextBlock audioFile (AudioFile.decoderAt 1 audioFile)
+                            |> Maybe.map (\( samples, _ ) -> FlatArray.toList samples)
 
                     received =
                         Result.toMaybe sent
-                            |> Maybe.andThen (\audioFile -> Bytes.Decode.decode AudioFile.decode (Bytes.Encode.encode (AudioFile.encode { onDisk = False } audioFile)))
+                            |> Maybe.andThen
+                                (\audioFile ->
+                                    Bytes.Decode.decode
+                                        AudioFile.decode
+                                        (Bytes.Encode.encode (AudioFile.encode { onDisk = False } audioFile))
+                                )
                             |> Maybe.andThen identity
                 in
                 Expect.all
                     [ \_ -> Maybe.map AudioFile.sampleCount received |> Expect.equal (Just 11520)
-                    , \_ -> Maybe.andThen firstBlock received |> Expect.equal (Result.toMaybe sent |> Maybe.andThen firstBlock)
+                    , \_ ->
+                        Maybe.andThen firstBlock received
+                            |> Expect.equal (Result.toMaybe sent |> Maybe.andThen firstBlock)
                     ]
                     ()
             )
@@ -93,7 +136,12 @@ suite =
             (\_ ->
                 List.range 0 40
                     |> List.map (\i -> cut (i * Bytes.width (file [ [ note, note ] ]) // 41) (file [ [ note, note ] ]))
-                    |> List.filterMap (\bytes -> Xm.info (LargeData.set bytes) |> Result.toMaybe |> Maybe.map (\_ -> blocks (Xm.startAt (LargeData.set bytes) 0) |> List.length))
+                    |> List.filterMap
+                        (\bytes ->
+                            Xm.info (LargeData.set bytes)
+                                |> Result.toMaybe
+                                |> Maybe.map (\_ -> blocks (Xm.startAt (LargeData.set bytes) 0) |> List.length)
+                        )
                     |> List.all (\count -> count > 0)
                     |> Expect.equal True
             )
@@ -126,7 +174,8 @@ speed =
 
 seconds : List (List Cell) -> Result String Float
 seconds patterns =
-    AudioFile.fromBytes (LargeData.set (file patterns)) |> Result.map (\audioFile -> Duration.inSeconds (AudioFile.duration audioFile))
+    AudioFile.fromBytes (LargeData.set (file patterns))
+        |> Result.map (\audioFile -> Duration.inSeconds (AudioFile.duration audioFile))
 
 
 blocks : Xm.Decoder -> List (List Float)
@@ -160,7 +209,9 @@ left patterns =
 -}
 crossings : List Float -> Int
 crossings samples =
-    List.map2 (\before after -> before < 0 && after >= 0) samples (List.drop 1 samples) |> List.filter identity |> List.length
+    List.map2 (\before after -> before < 0 && after >= 0) samples (List.drop 1 samples)
+        |> List.filter identity
+        |> List.length
 
 
 cut : Int -> Bytes -> Bytes

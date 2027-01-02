@@ -26,7 +26,11 @@ outlineSize =
 {-| Where to put it in a window of this size, and the popup: nothing once 5 seconds have
 passed since `lastAdjusted`. `level` is 0 to 1; `text` is written on the slider's handle.
 -}
-view : Coord Units.UiPixels -> Time.Posix -> { lastAdjusted : Time.Posix, level : Float, text : String } -> ( Coord Units.UiPixels, Ui.Element id )
+view :
+    Coord Units.UiPixels
+    -> Time.Posix
+    -> { lastAdjusted : Time.Posix, level : Float, text : String }
+    -> ( Coord Units.UiPixels, Ui.Element id )
 view windowSize time { lastAdjusted, level, text } =
     let
         t =

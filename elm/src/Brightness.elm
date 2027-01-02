@@ -69,7 +69,10 @@ view : Coord Units.UiPixels -> Time.Posix -> Model -> ( Coord Units.UiPixels, Ui
 view windowSize time model =
     case ( model.lastAdjusted, model.level ) of
         ( Just lastAdjusted, Just level ) ->
-            LevelPopup.view windowSize time { lastAdjusted = lastAdjusted, level = level, text = String.fromInt (round (100 * level)) }
+            LevelPopup.view
+                windowSize
+                time
+                { lastAdjusted = lastAdjusted, level = level, text = String.fromInt (round (100 * level)) }
 
         _ ->
             ( Coord.origin, Ui.empty )
@@ -209,7 +212,9 @@ attributes =
 write : Model -> List Effect
 write model =
     Maybe.map2
-        (\backlight level -> [ Effect.WriteSys { path = backlight.path ++ "/brightness", text = String.fromInt (raw backlight level) } ])
+        (\backlight level ->
+            [ Effect.WriteSys { path = backlight.path ++ "/brightness", text = String.fromInt (raw backlight level) } ]
+        )
         model.backlight
         model.level
         |> Maybe.withDefault []
@@ -263,7 +268,9 @@ choose files =
         candidate : String -> Maybe ( Int, ( Backlight, Int ) )
         candidate dir =
             Maybe.map2
-                (\max current -> ( rank (Maybe.withDefault "" (value dir "type")), ( { path = dir, max = max }, current ) ))
+                (\max current ->
+                    ( rank (Maybe.withDefault "" (value dir "type")), ( { path = dir, max = max }, current ) )
+                )
                 (value dir "max_brightness" |> Maybe.andThen String.toInt |> Maybe.andThen positive)
                 (value dir "brightness" |> Maybe.andThen String.toInt)
 

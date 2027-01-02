@@ -50,7 +50,10 @@ suite =
     Test.describe "Ui scrolling"
         [ Test.test "touchpad pixels move the content at once"
             (\_ ->
-                Ui.init |> scroll (Scroll.ScrollPixels (Units.ui 12.5)) |> offset |> Expect.within (Expect.Absolute 1.0e-9) -12.5
+                Ui.init
+                    |> scroll (Scroll.ScrollPixels (Units.ui 12.5))
+                    |> offset
+                    |> Expect.within (Expect.Absolute 1.0e-9) -12.5
             )
         , Test.test "momentum glides on, slowing down, and stops"
             (\_ ->
@@ -79,7 +82,11 @@ suite =
             )
         , Test.test "a glide stops at the end of the content"
             (\_ ->
-                Ui.init |> scroll (Scroll.Momentum 8000) |> frames 300 |> offset |> Expect.within (Expect.Absolute 1.0e-9) -900
+                Ui.init
+                    |> scroll (Scroll.Momentum 8000)
+                    |> frames 300
+                    |> offset
+                    |> Expect.within (Expect.Absolute 1.0e-9) -900
             )
         , Test.test "content shorter than the viewport doesn't scroll"
             (\_ ->
@@ -117,7 +124,18 @@ suite =
                 Expect.all
                     [ \_ -> offset pressed |> Expect.within (Expect.Absolute 1.0e-9) 0
                     , \_ -> offset dragged |> Expect.within (Expect.Absolute 1.0e-9) -900
-                    , \_ -> offset (Ui.dragScrollbar () (Coord.xy 8 2000) { position = Coord.origin, viewportHeight = Units.ui 100, contentSize = Coord.xy 10 1000 } (Ui.onMouseUp pressed)) |> Expect.within (Expect.Absolute 1.0e-9) 0
+                    , \_ ->
+                        offset
+                            (Ui.dragScrollbar
+                                ()
+                                (Coord.xy 8 2000)
+                                { position = Coord.origin
+                                , viewportHeight = Units.ui 100
+                                , contentSize = Coord.xy 10 1000
+                                }
+                                (Ui.onMouseUp pressed)
+                            )
+                            |> Expect.within (Expect.Absolute 1.0e-9) 0
                     ]
                     ()
             )
@@ -224,7 +242,8 @@ suite =
                 case Interned.byId screenshot.frame.root screenshot.nodes |> Maybe.map Interned.value of
                     Just (Ui.CompactViewport { state } _) ->
                         Expect.all
-                            [ \_ -> Quantity.unwrap state.offset |> Expect.within (Expect.Absolute 1.0e-9) (offset scrolled)
+                            [ \_ ->
+                                Quantity.unwrap state.offset |> Expect.within (Expect.Absolute 1.0e-9) (offset scrolled)
                             , \_ -> offset scrolled |> Expect.notWithin (Expect.Absolute 1.0e-9) 0
                             ]
                             ()

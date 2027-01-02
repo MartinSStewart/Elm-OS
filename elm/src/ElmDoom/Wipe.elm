@@ -181,7 +181,10 @@ redraw (VI.Framebuffer screen) (VI.Framebuffer from) (VI.Framebuffer to) moved =
                                 ( Just toCol, Just fromCol ) ->
                                     VI.splice c.old
                                         Video.height
-                                        (Array.append (Array.slice c.old c.new toCol) (Array.slice 0 (Video.height - c.new) fromCol))
+                                        (Array.append
+                                            (Array.slice c.old c.new toCol)
+                                            (Array.slice 0 (Video.height - c.new) fromCol)
+                                        )
                                         col
 
                                 _ ->

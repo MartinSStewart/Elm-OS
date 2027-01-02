@@ -58,7 +58,9 @@ suite =
             )
         , Test.test "a resolver can take a clash's place"
             (\_ ->
-                Code.Merge.merge (\o t -> Just (o ++ t)) { base = lines [ "a", "b", "c" ], ours = lines [ "a", "x", "c" ], theirs = lines [ "a", "y", "c" ] }
+                Code.Merge.merge
+                    (\o t -> Just (o ++ t))
+                    { base = lines [ "a", "b", "c" ], ours = lines [ "a", "x", "c" ], theirs = lines [ "a", "y", "c" ] }
                     |> Expect.equal { text = lines [ "a", "x", "y", "c" ], conflicts = 0 }
             )
         , Test.test "markers are found"

@@ -151,7 +151,12 @@ type alias Folder =
       isPaused : Bool
     , files : Files
     , -- How far in a device's list of files this is, and the list's id.
-      progress : SeqDict Evergreen.V63.Syncthing.DeviceId.DeviceId { indexId : Evergreen.V56.Syncthing.Protobuf.Long, sequence : Int }
+      progress :
+        SeqDict
+            Evergreen.V63.Syncthing.DeviceId.DeviceId
+            { indexId : Evergreen.V56.Syncthing.Protobuf.Long
+            , sequence : Int
+            }
     }
 
 
@@ -225,7 +230,11 @@ type JoinId
 
 
 type alias Joining =
-    { folder : Evergreen.V63.Syncthing.FolderId.FolderId, path : String, device : Evergreen.V63.Syncthing.DeviceId.DeviceId, version : Evergreen.V67.Syncthing.Protocol.Version }
+    { folder : Evergreen.V63.Syncthing.FolderId.FolderId
+    , path : String
+    , device : Evergreen.V63.Syncthing.DeviceId.DeviceId
+    , version : Evergreen.V67.Syncthing.Protocol.Version
+    }
 
 
 {-| `address` tells it apart from every other file.

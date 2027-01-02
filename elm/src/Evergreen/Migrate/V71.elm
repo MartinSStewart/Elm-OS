@@ -101,8 +101,12 @@ model old =
 migrate_Main_Model : Evergreen.V70.Main.Model -> Evergreen.V71.Main.Model
 migrate_Main_Model old =
     { displays = old.displays
-    , appDisplays = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
-    , windowSlots = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
+    , appDisplays =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appDisplays))
+    , windowSlots =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.windowSlots))
     , mouse = old.mouse
     , colorIndex = old.colorIndex
     , pressed = old.pressed
@@ -123,7 +127,10 @@ migrate_Main_Model old =
     , capsLock = old.capsLock
     , lastPressedKeys = old.lastPressedKeys
     , clipboard = old.clipboard
-    , textCursor = Maybe.map (\w3_r2 -> { display = w3_r2.display, cursor = migrate_TextCursor_Cursor migrate_UiId_UiId w3_r2.cursor }) old.textCursor
+    , textCursor =
+        Maybe.map
+            (\w3_r2 -> { display = w3_r2.display, cursor = migrate_TextCursor_Cursor migrate_UiId_UiId w3_r2.cursor })
+            old.textCursor
     , selectingText = old.selectingText
     , network = old.network
     , weather = old.weather
@@ -142,7 +149,9 @@ migrate_Main_Model old =
     , bootInfo = old.bootInfo
     , brightness = old.brightness
     , volume = old.volume
-    , appVolumes = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
+    , appVolumes =
+        SeqDict.fromList
+            (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_UiId_App w3_p1_k, w3_p1_v )) (SeqDict.toList old.appVolumes))
     , news = old.news
     , hackerNews = old.hackerNews
     , email = old.email
@@ -160,7 +169,10 @@ migrate_Main_Model old =
     , notifications = old.notifications
     , uiState = migrate_Ui_Model migrate_UiId_UiId old.uiState
     , showUiBorders = old.showUiBorders
-    , uiSourceMap = Maybe.map (\w3_r2 -> { display = w3_r2.display, sources = List.map migrate_Ui_Source w3_r2.sources }) old.uiSourceMap
+    , uiSourceMap =
+        Maybe.map
+            (\w3_r2 -> { display = w3_r2.display, sources = List.map migrate_Ui_Source w3_r2.sources })
+            old.uiSourceMap
     , mediaViewer = migrate_MediaViewer_Model old.mediaViewer
     , install = old.install
     , git = old.git
@@ -227,14 +239,24 @@ migrate_AtChat_Model old =
     , dmKeys = old.dmKeys
     , decrypted = SeqDict.map (\_ -> migrate_AtChat_Decrypted) old.decrypted
     , ivCounter = old.ivCounter
-    , pictures = SeqDict.map (\_ -> \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }) old.pictures
+    , pictures =
+        SeqDict.map
+            (\_ ->
+                \w3_r2 -> { number = w3_r2.number, state = migrate_AtChat_PictureState w3_r2.state, key = w3_r2.key }
+            )
+            old.pictures
     , pictureCounter = old.pictureCounter
     , uploadCounter = old.uploadCounter
     , call = old.call
     , lamderaId = old.lamderaId
     , callVoices = old.callVoices
     , callSound = old.callSound
-    , callVideos = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_CallVideoId w3_p1_k, w3_p1_v )) (SeqDict.toList old.callVideos))
+    , callVideos =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_CallVideoId w3_p1_k, w3_p1_v ))
+                (SeqDict.toList old.callVideos)
+            )
     , callVideoCounter = old.callVideoCounter
     , bigCallVideo = old.bigCallVideo
     , microphone = migrate_AtChat_MicrophoneState old.microphone
@@ -323,10 +345,19 @@ migrate_Main_ScreenCapture : Evergreen.V70.Main.ScreenCapture -> Evergreen.V71.M
 migrate_Main_ScreenCapture old =
     case old of
         Evergreen.V70.Main.PrintScreenHeld w3_x0 ->
-            Evergreen.V71.Main.PrintScreenHeld ((\w3_r1 -> { display = w3_r1.display, screenshot = migrate_Ui_Screenshot w3_r1.screenshot, since = w3_r1.since }) w3_x0)
+            Evergreen.V71.Main.PrintScreenHeld
+                ((\w3_r1 ->
+                    { display = w3_r1.display
+                    , screenshot = migrate_Ui_Screenshot w3_r1.screenshot
+                    , since = w3_r1.since
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V70.Main.Recording w3_x0 ->
-            Evergreen.V71.Main.Recording ((\w3_r1 -> { display = w3_r1.display, recording = migrate_Ui_ScreenRecording w3_r1.recording }) w3_x0)
+            Evergreen.V71.Main.Recording
+                ((\w3_r1 -> { display = w3_r1.display, recording = migrate_Ui_ScreenRecording w3_r1.recording }) w3_x0)
 
 
 migrate_MediaViewer_Item : Evergreen.V70.MediaViewer.Item -> Evergreen.V71.MediaViewer.Item
@@ -413,7 +444,9 @@ migrate_SavedPictures_Model old =
     }
 
 
-migrate_SystemInfo_Types_FrameTiming : Evergreen.V69.SystemInfo.Types.FrameTiming -> Evergreen.V71.SystemInfo.Types.FrameTiming
+migrate_SystemInfo_Types_FrameTiming :
+    Evergreen.V69.SystemInfo.Types.FrameTiming
+    -> Evergreen.V71.SystemInfo.Types.FrameTiming
 migrate_SystemInfo_Types_FrameTiming old =
     { interval = old.interval
     , elm = old.elm
@@ -425,7 +458,9 @@ migrate_SystemInfo_Types_FrameTiming old =
     }
 
 
-migrate_SystemInfo_Types_RendererInfo : Evergreen.V69.SystemInfo.Types.RendererInfo -> Evergreen.V71.SystemInfo.Types.RendererInfo
+migrate_SystemInfo_Types_RendererInfo :
+    Evergreen.V69.SystemInfo.Types.RendererInfo
+    -> Evergreen.V71.SystemInfo.Types.RendererInfo
 migrate_SystemInfo_Types_RendererInfo old =
     { gpu = old.gpu
     , name = old.name
@@ -440,7 +475,9 @@ migrate_SystemInfo_Types_Sleeps old =
     }
 
 
-migrate_SystemInfo_Types_SystemStats : Evergreen.V69.SystemInfo.Types.SystemStats -> Evergreen.V71.SystemInfo.Types.SystemStats
+migrate_SystemInfo_Types_SystemStats :
+    Evergreen.V69.SystemInfo.Types.SystemStats
+    -> Evergreen.V71.SystemInfo.Types.SystemStats
 migrate_SystemInfo_Types_SystemStats old =
     { cores = old.cores
     , cpu = old.cpu
@@ -452,7 +489,10 @@ migrate_SystemInfo_Types_SystemStats old =
     }
 
 
-migrate_TextCursor_Cursor : (old_id -> new_id) -> Evergreen.V70.TextCursor.Cursor old_id -> Evergreen.V70.TextCursor.Cursor new_id
+migrate_TextCursor_Cursor :
+    (old_id -> new_id)
+    -> Evergreen.V70.TextCursor.Cursor old_id
+    -> Evergreen.V70.TextCursor.Cursor new_id
 migrate_TextCursor_Cursor migrate_id old =
     { scope = Maybe.map migrate_id old.scope
     , start = old.start
@@ -470,7 +510,9 @@ migrate_Ui_Model : (old_id -> new_id) -> Evergreen.V70.Ui.Model old_id -> Evergr
 migrate_Ui_Model migrate_id old =
     { focus = Maybe.map migrate_id old.focus
     , uiState = migrate_Ui_UiState migrate_id old.uiState
-    , mouseStill = (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) }) old.mouseStill
+    , mouseStill =
+        (\w3_r1 -> { at = w3_r1.at, seconds = Quantity.unsafe (Quantity.unwrap w3_r1.seconds) })
+            old.mouseStill
     }
 
 
@@ -814,7 +856,12 @@ migrate_WorldMap_Model old =
     , zoom = old.zoom
     , zoomScrolled = old.zoomScrolled
     , dragging = old.dragging
-    , tiles = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_WorldMap_TileId w3_p1_k, migrate_WorldMap_Tile w3_p1_v )) (SeqDict.toList old.tiles))
+    , tiles =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_WorldMap_TileId w3_p1_k, migrate_WorldMap_Tile w3_p1_v ))
+                (SeqDict.toList old.tiles)
+            )
     , refused = old.refused
     , typed = old.typed
     , search = migrate_WorldMap_Search old.search
@@ -830,11 +877,23 @@ migrate_YouTube_Model old =
     , forward = List.map migrate_YouTube_Visit old.forward
     , player = Maybe.map migrate_YouTube_Player_Player old.player
     , subscriptions = List.map migrate_YouTube_Api_Channel old.subscriptions
-    , feeds = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_YouTube_Types_ChannelId w3_p1_k, List.map migrate_YouTube_Api_Video w3_p1_v )) (SeqDict.toList old.feeds))
+    , feeds =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) ->
+                    ( migrate_YouTube_Types_ChannelId w3_p1_k, List.map migrate_YouTube_Api_Video w3_p1_v )
+                )
+                (SeqDict.toList old.feeds)
+            )
     , feedRequests = SeqDict.map (\_ -> migrate_YouTube_Types_ChannelId) old.feedRequests
     , history = List.map migrate_YouTube_Watched old.history
     , filter = migrate_YouTube_Types_Filter old.filter
-    , hiddenChannels = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_YouTube_Types_ChannelId w3_p1_k, w3_p1_v )) (SeqDict.toList old.hiddenChannels))
+    , hiddenChannels =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_YouTube_Types_ChannelId w3_p1_k, w3_p1_v ))
+                (SeqDict.toList old.hiddenChannels)
+            )
     , nameRequests = SeqDict.map (\_ -> migrate_YouTube_Types_ChannelId) old.nameRequests
     , hiddenThumbnails = SeqSet.empty
     , quality = old.quality
@@ -875,7 +934,13 @@ migrate_AtChat_Connection old =
 
 migrate_AtChat_Decrypted : Evergreen.V70.AtChat.Decrypted -> Evergreen.V71.AtChat.Decrypted
 migrate_AtChat_Decrypted old =
-    SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_Encryption_EncryptedData w3_p1_k, Maybe.map migrate_AtChat_Content w3_p1_v )) (SeqDict.toList old))
+    SeqDict.fromList
+        (List.map
+            (\( w3_p1_k, w3_p1_v ) ->
+                ( migrate_AtChat_Encryption_EncryptedData w3_p1_k, Maybe.map migrate_AtChat_Content w3_p1_v )
+            )
+            (SeqDict.toList old)
+        )
 
 
 migrate_AtChat_MicrophoneState : Evergreen.V70.AtChat.MicrophoneState -> Evergreen.V71.AtChat.MicrophoneState
@@ -1111,19 +1176,33 @@ migrate_GameBoy_Search old =
 
 migrate_Ui_ScreenRecording : Evergreen.V70.Ui.ScreenRecording -> Evergreen.V71.Ui.ScreenRecording
 migrate_Ui_ScreenRecording old =
-    { nodes = List.foldl (\w3_p1_v w3_p1_acc -> Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)) Interned.empty (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
+    { nodes =
+        List.foldl
+            (\w3_p1_v w3_p1_acc ->
+                Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)
+            )
+            Interned.empty
+            (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
     , frames = migrate_NonemptyArray_NonemptyArray migrate_Ui_Frame old.frames
     }
 
 
 migrate_Ui_Screenshot : Evergreen.V70.Ui.Screenshot -> Evergreen.V71.Ui.Screenshot
 migrate_Ui_Screenshot old =
-    { nodes = List.foldl (\w3_p1_v w3_p1_acc -> Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)) Interned.empty (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
+    { nodes =
+        List.foldl
+            (\w3_p1_v w3_p1_acc ->
+                Tuple.second (Interned.intern (migrate_Ui_ElementCompact (Interned.value w3_p1_v)) w3_p1_acc)
+            )
+            Interned.empty
+            (List.filterMap (\w3_p1_i -> Interned.byId w3_p1_i old.nodes) (List.range 0 (Interned.size old.nodes - 1)))
     , frame = migrate_Ui_Frame old.frame
     }
 
 
-migrate_SavedPictures_SavedPicture : Evergreen.V64.SavedPictures.SavedPicture -> Evergreen.V71.SavedPictures.SavedPicture
+migrate_SavedPictures_SavedPicture :
+    Evergreen.V64.SavedPictures.SavedPicture
+    -> Evergreen.V71.SavedPictures.SavedPicture
 migrate_SavedPictures_SavedPicture old =
     { shownAt = old.shownAt
     , address = old.address
@@ -1247,7 +1326,9 @@ migrate_SavedPictures_Save old =
     }
 
 
-migrate_SystemInfo_Types_SleepReport : Evergreen.V69.SystemInfo.Types.SleepReport -> Evergreen.V71.SystemInfo.Types.SleepReport
+migrate_SystemInfo_Types_SleepReport :
+    Evergreen.V69.SystemInfo.Types.SleepReport
+    -> Evergreen.V71.SystemInfo.Types.SleepReport
 migrate_SystemInfo_Types_SleepReport old =
     { at = old.at
     , asleepS = old.asleepS
@@ -1264,7 +1345,13 @@ migrate_Ui_UiState : (old_id -> new_id) -> Evergreen.V70.Ui.UiState old_id -> Ev
 migrate_Ui_UiState migrate_id old =
     case old of
         Evergreen.V70.Ui.UiState w3_x0 ->
-            Evergreen.V71.Ui.UiState (SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, migrate_Ui_ElementState w3_p1_v )) (SeqDict.toList w3_x0)))
+            Evergreen.V71.Ui.UiState
+                (SeqDict.fromList
+                    (List.map
+                        (\( w3_p1_k, w3_p1_v ) -> ( migrate_id w3_p1_k, migrate_Ui_ElementState w3_p1_v ))
+                        (SeqDict.toList w3_x0)
+                    )
+                )
 
 
 migrate_Doom_Types_UiId : Evergreen.V70.Doom.Types.UiId -> Evergreen.V71.Doom.Types.UiId
@@ -1532,7 +1619,18 @@ migrate_WebViewer_Page old =
             Evergreen.V71.WebViewer.Loading w3_x0
 
         Evergreen.V70.WebViewer.Loaded w3_x0 ->
-            Evergreen.V71.WebViewer.Loaded ((\w3_r1 -> { url = w3_r1.url, status = w3_r1.status, html = w3_r1.html, blocks = w3_r1.blocks, article = w3_r1.article, images = Array.map migrate_WebViewer_PageImage w3_r1.images }) w3_x0)
+            Evergreen.V71.WebViewer.Loaded
+                ((\w3_r1 ->
+                    { url = w3_r1.url
+                    , status = w3_r1.status
+                    , html = w3_r1.html
+                    , blocks = w3_r1.blocks
+                    , article = w3_r1.article
+                    , images = Array.map migrate_WebViewer_PageImage w3_r1.images
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V70.WebViewer.SoundPage w3_x0 ->
             Evergreen.V71.WebViewer.SoundPage (migrate_WebViewer_Sound w3_x0)
@@ -1667,7 +1765,26 @@ migrate_YouTube_Player_Player : Evergreen.V70.YouTube.Player.Player -> Evergreen
 migrate_YouTube_Player_Player old =
     case old of
         Evergreen.V70.YouTube.Player.Player w3_x0 ->
-            Evergreen.V71.YouTube.Player.Player ((\w3_r1 -> { id = migrate_YouTube_Types_VideoId w3_r1.id, info = Maybe.map migrate_YouTube_Api_Info w3_r1.info, asking = migrate_YouTube_Player_Asking w3_r1.asking, isStale = w3_r1.isStale, stage = migrate_YouTube_Player_Stage w3_r1.stage, quality = w3_r1.quality, position = w3_r1.position, playingSince = w3_r1.playingSince, wantsToPlay = w3_r1.wantsToPlay, lastFrame = w3_r1.lastFrame, waitingFor = SeqDict.map (\_ -> migrate_YouTube_Player_Wanted) w3_r1.waitingFor, failures = w3_r1.failures, retryAt = w3_r1.retryAt, error = w3_r1.error }) w3_x0)
+            Evergreen.V71.YouTube.Player.Player
+                ((\w3_r1 ->
+                    { id = migrate_YouTube_Types_VideoId w3_r1.id
+                    , info = Maybe.map migrate_YouTube_Api_Info w3_r1.info
+                    , asking = migrate_YouTube_Player_Asking w3_r1.asking
+                    , isStale = w3_r1.isStale
+                    , stage = migrate_YouTube_Player_Stage w3_r1.stage
+                    , quality = w3_r1.quality
+                    , position = w3_r1.position
+                    , playingSince = w3_r1.playingSince
+                    , wantsToPlay = w3_r1.wantsToPlay
+                    , lastFrame = w3_r1.lastFrame
+                    , waitingFor = SeqDict.map (\_ -> migrate_YouTube_Player_Wanted) w3_r1.waitingFor
+                    , failures = w3_r1.failures
+                    , retryAt = w3_r1.retryAt
+                    , error = w3_r1.error
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_YouTube_Types_ChannelId : Evergreen.V69.YouTube.Types.ChannelId -> Evergreen.V71.YouTube.Types.ChannelId
@@ -1708,7 +1825,9 @@ migrate_AtChat_Content old =
     old
 
 
-migrate_AtChat_Encryption_EncryptedData : Evergreen.V59.AtChat.Encryption.EncryptedData old_a -> Evergreen.V59.AtChat.Encryption.EncryptedData new_a
+migrate_AtChat_Encryption_EncryptedData :
+    Evergreen.V59.AtChat.Encryption.EncryptedData old_a
+    -> Evergreen.V59.AtChat.Encryption.EncryptedData new_a
 migrate_AtChat_Encryption_EncryptedData old =
     case old of
         Evergreen.V59.AtChat.Encryption.EncryptedData w3_x0 ->
@@ -1720,7 +1839,12 @@ migrate_AtChat_LoggedInData old =
     { local = old.local
     , selected = old.selected
     , thread = old.thread
-    , composers = SeqDict.fromList (List.map (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_ConversationId w3_p1_k, migrate_AtChat_Composer w3_p1_v )) (SeqDict.toList old.composers))
+    , composers =
+        SeqDict.fromList
+            (List.map
+                (\( w3_p1_k, w3_p1_v ) -> ( migrate_AtChat_ConversationId w3_p1_k, migrate_AtChat_Composer w3_p1_v ))
+                (SeqDict.toList old.composers)
+            )
     , confirmingDelete = old.confirmingDelete
     , highlighted = old.highlighted
     , revealed = old.revealed
@@ -1930,7 +2054,10 @@ migrate_GameBoy_StateNotice old =
             Evergreen.V71.GameBoy.SlotEmpty w3_x0
 
 
-migrate_NonemptyArray_NonemptyArray : (old_a -> new_a) -> Evergreen.V52.NonemptyArray.NonemptyArray old_a -> Evergreen.V52.NonemptyArray.NonemptyArray new_a
+migrate_NonemptyArray_NonemptyArray :
+    (old_a -> new_a)
+    -> Evergreen.V52.NonemptyArray.NonemptyArray old_a
+    -> Evergreen.V52.NonemptyArray.NonemptyArray new_a
 migrate_NonemptyArray_NonemptyArray migrate_a old =
     case old of
         Evergreen.V52.NonemptyArray.NonemptyArray w3_x0 w3_x1 ->
@@ -1953,7 +2080,20 @@ migrate_Ui_ElementCompact old =
             Evergreen.V71.Ui.CompactText w3_x0
 
         Evergreen.V70.Ui.CompactButton w3_x0 w3_x1 ->
-            Evergreen.V71.Ui.CompactButton ((\w3_r1 -> { state = migrate_Ui_ButtonPress w3_r1.state, pad = migrate_Ui_Padding w3_r1.pad, style = migrate_Ui_Style w3_r1.style, borderAndFillFocus = migrate_Ui_Style w3_r1.borderAndFillFocus, borderAndFillHover = migrate_Ui_Style w3_r1.borderAndFillHover, cachedSize = w3_r1.cachedSize, inFront = List.map migrate_Ui_NodeId w3_r1.inFront }) w3_x0) (migrate_Ui_NodeId w3_x1)
+            Evergreen.V71.Ui.CompactButton
+                ((\w3_r1 ->
+                    { state = migrate_Ui_ButtonPress w3_r1.state
+                    , pad = migrate_Ui_Padding w3_r1.pad
+                    , style = migrate_Ui_Style w3_r1.style
+                    , borderAndFillFocus = migrate_Ui_Style w3_r1.borderAndFillFocus
+                    , borderAndFillHover = migrate_Ui_Style w3_r1.borderAndFillHover
+                    , cachedSize = w3_r1.cachedSize
+                    , inFront = List.map migrate_Ui_NodeId w3_r1.inFront
+                    }
+                 )
+                    w3_x0
+                )
+                (migrate_Ui_NodeId w3_x1)
 
         Evergreen.V70.Ui.CompactRow w3_x0 w3_x1 ->
             Evergreen.V71.Ui.CompactRow (migrate_Ui_RowColumn w3_x0) (List.map migrate_Ui_NodeId w3_x1)
@@ -1962,10 +2102,22 @@ migrate_Ui_ElementCompact old =
             Evergreen.V71.Ui.CompactColumn (migrate_Ui_RowColumn w3_x0) (List.map migrate_Ui_NodeId w3_x1)
 
         Evergreen.V70.Ui.CompactSingle w3_x0 w3_x1 ->
-            Evergreen.V71.Ui.CompactSingle ((\w3_r1 -> { pad = migrate_Ui_Padding w3_r1.pad, style = migrate_Ui_Style w3_r1.style, cachedSize = w3_r1.cachedSize, hasId = w3_r1.hasId }) w3_x0) (migrate_Ui_NodeId w3_x1)
+            Evergreen.V71.Ui.CompactSingle
+                ((\w3_r1 ->
+                    { pad = migrate_Ui_Padding w3_r1.pad
+                    , style = migrate_Ui_Style w3_r1.style
+                    , cachedSize = w3_r1.cachedSize
+                    , hasId = w3_r1.hasId
+                    }
+                 )
+                    w3_x0
+                )
+                (migrate_Ui_NodeId w3_x1)
 
         Evergreen.V70.Ui.CompactInFront w3_x0 w3_x1 ->
-            Evergreen.V71.Ui.CompactInFront w3_x0 (List.map (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_Ui_NodeId w3_t2_1 )) w3_x1)
+            Evergreen.V71.Ui.CompactInFront
+                w3_x0
+                (List.map (\( w3_t2_0, w3_t2_1 ) -> ( w3_t2_0, migrate_Ui_NodeId w3_t2_1 )) w3_x1)
 
         Evergreen.V70.Ui.CompactQuads w3_x0 ->
             Evergreen.V71.Ui.CompactQuads w3_x0
@@ -1977,7 +2129,15 @@ migrate_Ui_ElementCompact old =
             Evergreen.V71.Ui.CompactEmpty
 
         Evergreen.V70.Ui.CompactViewport w3_x0 w3_x1 ->
-            Evergreen.V71.Ui.CompactViewport ((\w3_r1 -> { state = migrate_Ui_ViewportModel w3_r1.state, viewportHeight = Quantity.unsafe (Quantity.unwrap w3_r1.viewportHeight) }) w3_x0) (migrate_Ui_NodeId w3_x1)
+            Evergreen.V71.Ui.CompactViewport
+                ((\w3_r1 ->
+                    { state = migrate_Ui_ViewportModel w3_r1.state
+                    , viewportHeight = Quantity.unsafe (Quantity.unwrap w3_r1.viewportHeight)
+                    }
+                 )
+                    w3_x0
+                )
+                (migrate_Ui_NodeId w3_x1)
 
 
 migrate_Ui_Frame : Evergreen.V70.Ui.Frame -> Evergreen.V71.Ui.Frame
@@ -2140,7 +2300,15 @@ migrate_Wikipedia_PageState old =
             Evergreen.V71.Wikipedia.Results w3_x0
 
         Evergreen.V70.Wikipedia.Article w3_x0 ->
-            Evergreen.V71.Wikipedia.Article ((\w3_r1 -> { title = w3_r1.title, blocks = w3_r1.blocks, images = Array.map migrate_WebViewer_PageImage w3_r1.images }) w3_x0)
+            Evergreen.V71.Wikipedia.Article
+                ((\w3_r1 ->
+                    { title = w3_r1.title
+                    , blocks = w3_r1.blocks
+                    , images = Array.map migrate_WebViewer_PageImage w3_r1.images
+                    }
+                 )
+                    w3_x0
+                )
 
         Evergreen.V70.Wikipedia.Failed w3_x0 ->
             Evergreen.V71.Wikipedia.Failed w3_x0
@@ -2462,7 +2630,17 @@ migrate_ElmDoom_Engine_Model : Evergreen.V70.ElmDoom.Engine.Model -> Evergreen.V
 migrate_ElmDoom_Engine_Model old =
     case old of
         Evergreen.V70.ElmDoom.Engine.Model w3_x0 ->
-            Evergreen.V71.ElmDoom.Engine.Model ((\w3_r1 -> { shell = migrate_ElmDoom_Shell_Shell w3_r1.shell, events = w3_r1.events, pendingMs = w3_r1.pendingMs, frames = w3_r1.frames, meltStarted = w3_r1.meltStarted }) w3_x0)
+            Evergreen.V71.ElmDoom.Engine.Model
+                ((\w3_r1 ->
+                    { shell = migrate_ElmDoom_Shell_Shell w3_r1.shell
+                    , events = w3_r1.events
+                    , pendingMs = w3_r1.pendingMs
+                    , frames = w3_r1.frames
+                    , meltStarted = w3_r1.meltStarted
+                    }
+                 )
+                    w3_x0
+                )
 
 
 migrate_YouTube_Api_Source : Evergreen.V69.YouTube.Api.Source -> Evergreen.V71.YouTube.Api.Source
@@ -2558,14 +2736,18 @@ migrate_ElmDoom_Automap_Model old =
             Evergreen.V71.ElmDoom.Automap.Model (migrate_ElmDoom_Automap_State w3_x0)
 
 
-migrate_ElmDoom_Render_Data_Precache : Evergreen.V70.ElmDoom.Render.Data.Precache -> Evergreen.V71.ElmDoom.Render.Data.Precache
+migrate_ElmDoom_Render_Data_Precache :
+    Evergreen.V70.ElmDoom.Render.Data.Precache
+    -> Evergreen.V71.ElmDoom.Render.Data.Precache
 migrate_ElmDoom_Render_Data_Precache old =
     case old of
         Evergreen.V70.ElmDoom.Render.Data.Precache w3_x0 w3_x1 ->
             Evergreen.V71.ElmDoom.Render.Data.Precache (migrate_ElmDoom_Render_Data_Item w3_x0) w3_x1
 
 
-migrate_ElmDoom_Render_Data_RenderData : Evergreen.V70.ElmDoom.Render.Data.RenderData -> Evergreen.V71.ElmDoom.Render.Data.RenderData
+migrate_ElmDoom_Render_Data_RenderData :
+    Evergreen.V70.ElmDoom.Render.Data.RenderData
+    -> Evergreen.V71.ElmDoom.Render.Data.RenderData
 migrate_ElmDoom_Render_Data_RenderData old =
     migrate_ElmDoom_Render_Internal_RenderData old
 
@@ -2640,11 +2822,15 @@ migrate_ElmDoom_Render_Data_Item old =
             Evergreen.V71.ElmDoom.Render.Data.Lump w3_x0
 
 
-migrate_ElmDoom_Render_Internal_RenderData : Evergreen.V70.ElmDoom.Render.Internal.RenderData -> Evergreen.V71.ElmDoom.Render.Internal.RenderData
+migrate_ElmDoom_Render_Internal_RenderData :
+    Evergreen.V70.ElmDoom.Render.Internal.RenderData
+    -> Evergreen.V71.ElmDoom.Render.Internal.RenderData
 migrate_ElmDoom_Render_Internal_RenderData old =
     case old of
         Evergreen.V70.ElmDoom.Render.Internal.RenderData w3_x0 w3_x1 ->
-            Evergreen.V71.ElmDoom.Render.Internal.RenderData (migrate_ElmDoom_Render_Internal_Static w3_x0) (migrate_ElmDoom_Render_Internal_Cache w3_x1)
+            Evergreen.V71.ElmDoom.Render.Internal.RenderData
+                (migrate_ElmDoom_Render_Internal_Static w3_x0)
+                (migrate_ElmDoom_Render_Internal_Cache w3_x1)
 
 
 migrate_ElmDoom_Automap_Point : Evergreen.V70.ElmDoom.Automap.Point -> Evergreen.V71.ElmDoom.Automap.Point
@@ -2654,7 +2840,9 @@ migrate_ElmDoom_Automap_Point old =
     }
 
 
-migrate_ElmDoom_Render_Internal_Cache : Evergreen.V70.ElmDoom.Render.Internal.Cache -> Evergreen.V71.ElmDoom.Render.Internal.Cache
+migrate_ElmDoom_Render_Internal_Cache :
+    Evergreen.V70.ElmDoom.Render.Internal.Cache
+    -> Evergreen.V71.ElmDoom.Render.Internal.Cache
 migrate_ElmDoom_Render_Internal_Cache old =
     { lumps = migrate_ElmDoom_Render_Internal_Lumps old.lumps
     , textures = migrate_ElmDoom_Render_Internal_Textures old.textures
@@ -2667,26 +2855,36 @@ migrate_ElmDoom_Render_Internal_Cache old =
     }
 
 
-migrate_ElmDoom_Render_Internal_Static : Evergreen.V70.ElmDoom.Render.Internal.Static -> Evergreen.V71.ElmDoom.Render.Internal.Static
+migrate_ElmDoom_Render_Internal_Static :
+    Evergreen.V70.ElmDoom.Render.Internal.Static
+    -> Evergreen.V71.ElmDoom.Render.Internal.Static
 migrate_ElmDoom_Render_Internal_Static old =
     Evergreen.V71.ElmDoom.Render.Internal.noStatic
 
 
-migrate_ElmDoom_Render_Internal_Flats : Evergreen.V70.ElmDoom.Render.Internal.Flats -> Evergreen.V71.ElmDoom.Render.Internal.Flats
+migrate_ElmDoom_Render_Internal_Flats :
+    Evergreen.V70.ElmDoom.Render.Internal.Flats
+    -> Evergreen.V71.ElmDoom.Render.Internal.Flats
 migrate_ElmDoom_Render_Internal_Flats old =
     Evergreen.V71.ElmDoom.Render.Internal.noFlats
 
 
-migrate_ElmDoom_Render_Internal_Lumps : Evergreen.V70.ElmDoom.Render.Internal.Lumps -> Evergreen.V71.ElmDoom.Render.Internal.Lumps
+migrate_ElmDoom_Render_Internal_Lumps :
+    Evergreen.V70.ElmDoom.Render.Internal.Lumps
+    -> Evergreen.V71.ElmDoom.Render.Internal.Lumps
 migrate_ElmDoom_Render_Internal_Lumps old =
     Evergreen.V71.ElmDoom.Render.Internal.noLumps
 
 
-migrate_ElmDoom_Render_Internal_Textures : Evergreen.V70.ElmDoom.Render.Internal.Textures -> Evergreen.V71.ElmDoom.Render.Internal.Textures
+migrate_ElmDoom_Render_Internal_Textures :
+    Evergreen.V70.ElmDoom.Render.Internal.Textures
+    -> Evergreen.V71.ElmDoom.Render.Internal.Textures
 migrate_ElmDoom_Render_Internal_Textures old =
     Evergreen.V71.ElmDoom.Render.Internal.noTextures
 
 
-migrate_ElmDoom_Render_Internal_View : Evergreen.V70.ElmDoom.Render.Internal.View -> Evergreen.V71.ElmDoom.Render.Internal.View
+migrate_ElmDoom_Render_Internal_View :
+    Evergreen.V70.ElmDoom.Render.Internal.View
+    -> Evergreen.V71.ElmDoom.Render.Internal.View
 migrate_ElmDoom_Render_Internal_View old =
     Evergreen.V71.ElmDoom.Render.Internal.noView

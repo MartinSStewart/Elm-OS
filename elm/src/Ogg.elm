@@ -84,7 +84,10 @@ pageAt read offset =
 
         fields : Bytes.Decode.Decoder { pattern : Int, flags : Int, low : Int, high : Int, stream : Int }
         fields =
-            Bytes.Decode.map5 (\pattern flags low high stream -> { pattern = pattern, flags = flags, low = low, high = high, stream = stream })
+            Bytes.Decode.map5
+                (\pattern flags low high stream ->
+                    { pattern = pattern, flags = flags, low = low, high = high, stream = stream }
+                )
                 (Bytes.Decode.unsignedInt32 Bytes.BE)
                 (Bytes.Decode.map2 (\_ flags -> flags) Bytes.Decode.unsignedInt8 Bytes.Decode.unsignedInt8)
                 (Bytes.Decode.unsignedInt32 Bytes.LE)
@@ -328,8 +331,18 @@ goOn stepsLeft read stream offset ranges =
                         in
                         if first.isEnd then
                             Just
-                                ( { ranges = List.reverse all, page = Nothing, samples = samplesAfter rest page, isLastPage = page.isLast }
-                                , Packets { stream = stream, page = page, at = page.dataAt + first.size, parts = rest, newPage = Just offset }
+                                ( { ranges = List.reverse all
+                                  , page = Nothing
+                                  , samples = samplesAfter rest page
+                                  , isLastPage = page.isLast
+                                  }
+                                , Packets
+                                    { stream = stream
+                                    , page = page
+                                    , at = page.dataAt + first.size
+                                    , parts = rest
+                                    , newPage = Just offset
+                                    }
                                 )
 
                         else

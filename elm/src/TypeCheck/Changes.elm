@@ -85,7 +85,9 @@ toCheck before after =
 
         changed : Set String
         changed =
-            Dict.filter (\name piece -> Maybe.map .text (Dict.get name old) /= Just piece.text) new |> Dict.keys |> Set.fromList
+            Dict.filter (\name piece -> Maybe.map .text (Dict.get name old) /= Just piece.text) new
+                |> Dict.keys
+                |> Set.fromList
 
         -- The names that are new or gone, or may have another type.
         retyped : Set String
@@ -97,7 +99,9 @@ toCheck before after =
 
         names : Set String
         names =
-            Set.union changed (Set.fromList (List.filterMap (\( name, value ) -> ifSo (value.annotation == Nothing) name) values))
+            Set.union
+                changed
+                (Set.fromList (List.filterMap (\( name, value ) -> ifSo (value.annotation == Nothing) name) values))
                 |> Set.union (usersOf (List.length values + Set.size retyped) values (Set.toList retyped) Set.empty)
                 |> constantsUsed values
     in
@@ -177,7 +181,8 @@ moved before after =
     let
         lines : Source -> Dict String Int
         lines source =
-            List.map (\declaration -> ( Tuple.first (pieceOf declaration), declaration.firstLine )) source.declarations |> Dict.fromList
+            List.map (\declaration -> ( Tuple.first (pieceOf declaration), declaration.firstLine )) source.declarations
+                |> Dict.fromList
 
         old : Dict String Int
         old =
@@ -393,7 +398,12 @@ usersOf stepsLeft values names found =
 mentions : String -> String -> Bool
 mentions name text =
     String.indexes name text
-        |> List.any (\index -> not (isNamePart (String.slice (index - 1) index text)) && not (isNamePart (String.slice (index + String.length name) (index + String.length name + 1) text)))
+        |> List.any
+            (\index ->
+                not (isNamePart (String.slice (index - 1) index text))
+                    && not
+                        (isNamePart (String.slice (index + String.length name) (index + String.length name + 1) text))
+            )
 
 
 isNamePart : String -> Bool
@@ -425,8 +435,13 @@ constantsUsed values names =
                         let
                             used : List ( String, Value )
                             used =
-                                List.filter (\( name, _ ) -> not (Set.member name found) && mentions name value.text) constants
+                                List.filter
+                                    (\( name, _ ) -> not (Set.member name found) && mentions name value.text)
+                                    constants
                         in
                         visit (stepsLeft - 1) (used ++ rest) (List.foldl (\( name, _ ) -> Set.insert name) found used)
     in
-    visit (List.length values + List.length constants) (List.filter (\( name, _ ) -> Set.member name names) constants) names
+    visit
+        (List.length values + List.length constants)
+        (List.filter (\( name, _ ) -> Set.member name names) constants)
+        names

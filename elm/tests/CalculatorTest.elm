@@ -108,7 +108,9 @@ suite =
             , Test.test "largest plain number" (\_ -> Calculator.format 999999999999 |> Expect.equal "999999999999")
             , Test.test "a trillion" (\_ -> Calculator.format 1.0e12 |> Expect.equal "1e12")
             , Test.test "big" (\_ -> Calculator.format 1.5e15 |> Expect.equal "1.5e15")
-            , Test.test "rounds up to the next power of ten" (\_ -> Calculator.format 9.9999999999999e15 |> Expect.equal "1e16")
+            , Test.test
+                "rounds up to the next power of ten"
+                (\_ -> Calculator.format 9.9999999999999e15 |> Expect.equal "1e16")
             , Test.test "a millionth" (\_ -> Calculator.format 1.0e-6 |> Expect.equal "0.000001")
             , Test.test "small" (\_ -> Calculator.format 2.5e-7 |> Expect.equal "2.5e-7")
             , Test.test "huge" (\_ -> Calculator.format 1.0e300 |> Expect.equal "1e300")
@@ -119,16 +121,31 @@ suite =
             , Test.test "Escape clears"
                 (\_ -> Calculator.fromKeyboard Keyboard.Escape |> Expect.equal (Just Calculator.Types.Clear))
             , Test.test "number pad plus"
-                (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = False, capsLock = False } 78) |> Expect.equal (Just (Calculator.Types.Operator Calculator.Types.Add)))
+                (\_ ->
+                    Calculator.fromKeyboard (Keyboard.fromCode { shift = False, capsLock = False } 78)
+                        |> Expect.equal (Just (Calculator.Types.Operator Calculator.Types.Add))
+                )
             , Test.test "number pad 7"
-                (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = False, capsLock = False } 71) |> Expect.equal (Just (Calculator.Types.Digit 7)))
+                (\_ ->
+                    Calculator.fromKeyboard (Keyboard.fromCode { shift = False, capsLock = False } 71)
+                        |> Expect.equal (Just (Calculator.Types.Digit 7))
+                )
             , Test.test "shift 8 is times"
-                (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = True, capsLock = False } 9) |> Expect.equal (Just (Calculator.Types.Operator Calculator.Types.Multiply)))
+                (\_ ->
+                    Calculator.fromKeyboard (Keyboard.fromCode { shift = True, capsLock = False } 9)
+                        |> Expect.equal (Just (Calculator.Types.Operator Calculator.Types.Multiply))
+                )
             , Test.test "Ctrl+C copies the number shown"
                 (\_ -> ctrl "c" "" (run "7/2=") |> Tuple.second |> Expect.equal (Calculator.Copy "3.5"))
             , Test.test "Ctrl+V types a number, as people write them"
                 (\_ ->
-                    List.map (\text -> ctrl "v" text (run "2+") |> Tuple.first |> Calculator.press Calculator.Types.Equals |> Calculator.display)
+                    List.map
+                        (\text ->
+                            ctrl "v" text (run "2+")
+                                |> Tuple.first
+                                |> Calculator.press Calculator.Types.Equals
+                                |> Calculator.display
+                        )
                         [ " 40\n", "1,234.5", "1,000", "3,75", "-2", "not 5", "" ]
                         |> Expect.equal [ "42", "1236.5", "1002", "5.75", "0", "4", "4" ]
                 )

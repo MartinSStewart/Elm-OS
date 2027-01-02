@@ -55,7 +55,12 @@ suite =
                 (\_ ->
                     days "Europe/Stockholm"
                         ( day 2026 3 1, day 2026 3 31 )
-                        [ event [ "DTSTART;TZID=America/New_York:20260302T090000", "RRULE:FREQ=WEEKLY;COUNT=5", "SUMMARY:Call" ] ]
+                        [ event
+                            [ "DTSTART;TZID=America/New_York:20260302T090000"
+                            , "RRULE:FREQ=WEEKLY;COUNT=5"
+                            , "SUMMARY:Call"
+                            ]
+                        ]
                         |> Expect.equal
                             [ ( "2026-03-02", "15:00 Call" )
                             , ( "2026-03-09", "14:00 Call" )
@@ -94,7 +99,8 @@ suite =
                     days "Pacific/Auckland"
                         ( day 2026 12 1, day 2026 12 31 )
                         [ event [ "DTSTART;VALUE=DATE:20261224", "DTEND;VALUE=DATE:20261227", "SUMMARY:Holiday" ] ]
-                        |> Expect.equal [ ( "2026-12-24", "Holiday" ), ( "2026-12-25", "Holiday" ), ( "2026-12-26", "Holiday" ) ]
+                        |> Expect.equal
+                            [ ( "2026-12-24", "Holiday" ), ( "2026-12-25", "Holiday" ), ( "2026-12-26", "Holiday" ) ]
                 )
             , Test.test "a yearly all-day event from long ago"
                 (\_ ->
@@ -115,8 +121,18 @@ suite =
                             , "EXDATE:20260603T100000Z"
                             , "SUMMARY:Gym"
                             ]
-                        , event [ "UID:1", "RECURRENCE-ID:20260608T100000Z", "DTSTART:20260609T170000Z", "SUMMARY:Gym late" ]
-                        , event [ "UID:1", "RECURRENCE-ID:20260610T100000Z", "DTSTART:20260610T100000Z", "STATUS:CANCELLED" ]
+                        , event
+                            [ "UID:1"
+                            , "RECURRENCE-ID:20260608T100000Z"
+                            , "DTSTART:20260609T170000Z"
+                            , "SUMMARY:Gym late"
+                            ]
+                        , event
+                            [ "UID:1"
+                            , "RECURRENCE-ID:20260610T100000Z"
+                            , "DTSTART:20260610T100000Z"
+                            , "STATUS:CANCELLED"
+                            ]
                         ]
                         |> Expect.equal
                             [ ( "2026-06-01", "10:00 Gym" )
@@ -157,7 +173,13 @@ suite =
                 (\_ ->
                     days "UTC"
                         ( day 2026 6 1, day 2026 6 1 )
-                        [ [ "BEGIN:VEVENT", "DTSTART:20260601T100000Z", "SUMMARY:Lunch\\, then", "  a walk", "END:VEVENT" ] ]
+                        [ [ "BEGIN:VEVENT"
+                          , "DTSTART:20260601T100000Z"
+                          , "SUMMARY:Lunch\\, then"
+                          , "  a walk"
+                          , "END:VEVENT"
+                          ]
+                        ]
                         |> Expect.equal [ ( "2026-06-01", "10:00 Lunch, then a walk" ) ]
                 )
             ]
@@ -201,7 +223,10 @@ suite =
 
                         next : Time.Posix -> Maybe Time.Posix
                         next after =
-                            Calendar.nextReminder after { utcOffsetMinutes = Just 120, timeZone = Just "Europe/Stockholm" } model
+                            Calendar.nextReminder
+                                after
+                                { utcOffsetMinutes = Just 120, timeZone = Just "Europe/Stockholm" }
+                                model
                     in
                     ( next (utc 8 0), next (utc 12 50) )
                         |> Expect.equal ( Just (utc 12 50), Nothing )
@@ -262,7 +287,8 @@ days : String -> ( Int, Int ) -> List (List String) -> List ( String, String )
 days zoneName ( first, last ) components =
     case
         ( Calendar.Zone.fromName zoneName
-        , Calendar.ICal.parse (String.join "\u{000D}\n" ("BEGIN:VCALENDAR" :: List.concat components ++ [ "END:VCALENDAR" ]))
+        , Calendar.ICal.parse
+            (String.join "\u{000D}\n" ("BEGIN:VCALENDAR" :: List.concat components ++ [ "END:VCALENDAR" ]))
         )
     of
         ( Just zone, Ok calendar ) ->

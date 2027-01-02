@@ -18,23 +18,28 @@ suite =
             )
         , Test.test "with a name of the module's own in full"
             (\_ ->
-                has "    , notice = Unimplemented {- notice is new in version 2, so this is a guess: -} Evergreen.V2.Main.Quiet\n"
+                has
+                    "    , notice = Unimplemented {- notice is new in version 2, so this is a guess: -} Evergreen.V2.Main.Quiet\n"
             )
         , Test.test "and by the init's name if it's more than that"
             (\_ ->
-                has "    , size = Unimplemented {- size is new in version 2, so this is a guess: -} Evergreen.V2.Main.init.size\n"
+                has
+                    "    , size = Unimplemented {- size is new in version 2, so this is a guess: -} Evergreen.V2.Main.init.size\n"
             )
         , Test.test "without an init for the record, it's one for its type, or empty"
             (\_ ->
-                has "{ name = old.name\n    , notes = Unimplemented {- notes is new in version 2, so this is a guess: -} []\n    , kind = Unimplemented {- kind is new in version 2, so this is a guess: -} Evergreen.V2.Main.NoKind\n    , search = Unimplemented {- search is new in version 2, so this is a guess: -} Evergreen.V2.Main.noSearch\n    , colour = Unimplemented {- colour is new in version 2 -}\n    }"
+                has
+                    "{ name = old.name\n    , notes = Unimplemented {- notes is new in version 2, so this is a guess: -} []\n    , kind = Unimplemented {- kind is new in version 2, so this is a guess: -} Evergreen.V2.Main.NoKind\n    , search = Unimplemented {- search is new in version 2, so this is a guess: -} Evergreen.V2.Main.noSearch\n    , colour = Unimplemented {- colour is new in version 2 -}\n    }"
             )
         , Test.test "a renamed field is the one that's gone"
             (\_ ->
-                has "    { openFiles = Unimplemented {- openFiles is new in version 2 and files is gone, so this is a guess: -} (List.map migrate_Main_File old.files)\n"
+                has
+                    "    { openFiles = Unimplemented {- openFiles is new in version 2 and files is gone, so this is a guess: -} (List.map migrate_Main_File old.files)\n"
             )
         , Test.test "a type that moved and changed is converted, and marked once"
             (\_ ->
-                has "migrate_Git_Commit : Unimplemented {- Git.Commit is new in version 2, so this is a guess: -} Evergreen.V1.History.Commit -> Evergreen.V2.Git.Commit\n"
+                has
+                    "migrate_Git_Commit : Unimplemented {- Git.Commit is new in version 2, so this is a guess: -} Evergreen.V1.History.Commit -> Evergreen.V2.Git.Commit\n"
             )
         , Test.test "one that only moved isn't marked"
             (\_ ->
@@ -43,7 +48,9 @@ suite =
         , Test.test "a value put in a type of its own is marked once too, not where it's used"
             (\_ ->
                 Expect.all
-                    [ \_ -> has "migrate_Git_Id : Unimplemented {- Git.Id is new in version 2, so this is a guess: -} String -> Evergreen.V2.Git.Id\nmigrate_Git_Id old =\n    Evergreen.V2.Git.Id old"
+                    [ \_ ->
+                        has
+                            "migrate_Git_Id : Unimplemented {- Git.Id is new in version 2, so this is a guess: -} String -> Evergreen.V2.Git.Id\nmigrate_Git_Id old =\n    Evergreen.V2.Git.Id old"
                     , \_ -> has "    { id = migrate_Git_Id old.id\n"
                     , \_ -> has "    , picked = Maybe.map migrate_Git_Id old.picked\n"
                     ]
@@ -51,7 +58,8 @@ suite =
             )
         , Test.test "a variant that's gone is the one that can hold the same and has a similar name"
             (\_ ->
-                has "        Evergreen.V1.Main.Map w3_x0 ->\n            Unimplemented {- Map is gone in version 2, so this is a guess: -} (Evergreen.V2.Main.WorldMap w3_x0)"
+                has
+                    "        Evergreen.V1.Main.Map w3_x0 ->\n            Unimplemented {- Map is gone in version 2, so this is a guess: -} (Evergreen.V2.Main.WorldMap w3_x0)"
             )
         , Test.test "but not if there's no telling"
             (\_ ->
@@ -59,11 +67,13 @@ suite =
             )
         , Test.test "one with another argument gets that"
             (\_ ->
-                has "        Evergreen.V1.Main.Reader w3_x0 ->\n            Unimplemented {- Reader's arguments changed in version 2, so this is a guess: -} (Evergreen.V2.Main.Reader w3_x0 False)"
+                has
+                    "        Evergreen.V1.Main.Reader w3_x0 ->\n            Unimplemented {- Reader's arguments changed in version 2, so this is a guess: -} (Evergreen.V2.Main.Reader w3_x0 False)"
             )
         , Test.test "for an element that's gone any id does"
             (\_ ->
-                has "        Evergreen.V1.Main.CloseButton ->\n            Unimplemented {- CloseButton is gone in version 2. Any id will do, such as: -} Evergreen.V2.Main.OpenButton"
+                has
+                    "        Evergreen.V1.Main.CloseButton ->\n            Unimplemented {- CloseButton is gone in version 2. Any id will do, such as: -} Evergreen.V2.Main.OpenButton"
             )
         , Test.test "a type that became something else altogether has no guess"
             (\_ ->
@@ -94,7 +104,12 @@ migration : () -> Result (List String) String
 migration () =
     WireGen.Generate.freeze options Nothing oldProgram
         |> Result.andThen (\frozen -> WireGen.Generate.freeze options Nothing (newProgram ++ frozen))
-        |> Result.map (\files -> List.filter (\file -> file.path == "Evergreen/Migrate/V2.elm") files |> List.map .source |> String.concat)
+        |> Result.map
+            (\files ->
+                List.filter (\file -> file.path == "Evergreen/Migrate/V2.elm") files
+                    |> List.map .source
+                    |> String.concat
+            )
 
 
 options : WireGen.Generate.Options

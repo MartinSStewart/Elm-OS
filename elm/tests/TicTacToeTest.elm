@@ -21,7 +21,17 @@ suite =
         , Test.test "marks alternate"
             (\_ ->
                 (play [ 0, 4 ]).squares
-                    |> Expect.equal [ Just TicTacToe.X, Nothing, Nothing, Nothing, Just TicTacToe.O, Nothing, Nothing, Nothing, Nothing ]
+                    |> Expect.equal
+                        [ Just TicTacToe.X
+                        , Nothing
+                        , Nothing
+                        , Nothing
+                        , Just TicTacToe.O
+                        , Nothing
+                        , Nothing
+                        , Nothing
+                        , Nothing
+                        ]
             )
         , Test.test "a square can't be taken twice"
             (\_ -> Expect.equal (play [ 0, 0 ]) (play [ 0 ]))
@@ -46,11 +56,15 @@ suite =
                     typed : List Keyboard.Key -> TicTacToe.Model
                     typed keys =
                         List.foldl
-                            (\key model -> TicTacToe.onKey TestEvent.event { key = key, repeat = False } model |> Tuple.first)
+                            (\key model ->
+                                TicTacToe.onKey TestEvent.event { key = key, repeat = False } model |> Tuple.first
+                            )
                             TicTacToe.init
                             keys
                 in
-                ( typed (List.map Keyboard.Character [ "7", "5", "3", "0" ]), typed [ Keyboard.Character "7", Keyboard.Enter ] )
+                ( typed (List.map Keyboard.Character [ "7", "5", "3", "0" ])
+                , typed [ Keyboard.Character "7", Keyboard.Enter ]
+                )
                     |> Expect.equal ( play [ 0, 4, 8 ], TicTacToe.init )
             )
         ]

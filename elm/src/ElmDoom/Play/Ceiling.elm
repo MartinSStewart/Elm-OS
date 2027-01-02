@@ -90,7 +90,15 @@ moveDown : Env -> ThinkerId -> Ceiling -> World -> World
 moveDown env id ceiling world =
     let
         ( res, moved ) =
-            Plane.movePlane env ceiling.sector ceiling.speed ceiling.bottomheight ceiling.crush 1 ceiling.direction world
+            Plane.movePlane
+                env
+                ceiling.sector
+                ceiling.speed
+                ceiling.bottomheight
+                ceiling.crush
+                1
+                ceiling.direction
+                world
 
         sounded =
             movingSound ceiling moved
@@ -187,7 +195,11 @@ startCeiling env type_ sec world =
             }
 
         down =
-            { base | bottomheight = Fixed.add s.floorheight (8 * Fixed.fracunit), direction = -1, speed = Thinker.ceilSpeed }
+            { base
+                | bottomheight = Fixed.add s.floorheight (8 * Fixed.fracunit)
+                , direction = -1
+                , speed = Thinker.ceilSpeed
+            }
 
         ceiling =
             case type_ of
@@ -207,7 +219,11 @@ startCeiling env type_ sec world =
                     { down | bottomheight = s.floorheight }
 
                 RaiseToHighest ->
-                    { base | topheight = SpecUtil.findHighestCeilingSurrounding env sec world, direction = 1, speed = Thinker.ceilSpeed }
+                    { base
+                        | topheight = SpecUtil.findHighestCeilingSurrounding env sec world
+                        , direction = 1
+                        , speed = Thinker.ceilSpeed
+                    }
 
         ( id, added ) =
             World.addThinker (CeilingThinker ceiling) world

@@ -108,7 +108,9 @@ collectImport import_ =
     { region = import_.region
     , moduleName = import_.moduleName
     , hasAlias = import_.alias_ /= Nothing
-    , exposes = List.filter (\wanted -> exposesOnly wanted import_) [ ExposesNothing, ExposesType, ExposesTypeAndConstructor ] |> List.head
+    , exposes =
+        List.filter (\wanted -> exposesOnly wanted import_) [ ExposesNothing, ExposesType, ExposesTypeAndConstructor ]
+            |> List.head
     , exposesOperator = exposesOperator import_
     }
 
@@ -142,7 +144,9 @@ collectDeclaration moduleName declaration =
 
 {-| The imports to change.
 -}
-check : ( String, Rules.Rule.Collected (List FromImport) FromDeclaration ) -> List (Rules.Rule.Found Rules.Ast.Region Rules.Ast.Typed)
+check :
+    ( String, Rules.Rule.Collected (List FromImport) FromDeclaration )
+    -> List (Rules.Rule.Found Rules.Ast.Region Rules.Ast.Typed)
 check ( name, { header, declarations } ) =
     let
         all : (FromDeclaration -> List String) -> Set String
@@ -176,7 +180,11 @@ check ( name, { header, declarations } ) =
                 Nothing
 
             else
-                Just (found name { region = import_.region, moduleName = import_.moduleName, wanted = wanted, fixable = fixable })
+                Just
+                    (found
+                        name
+                        { region = import_.region, moduleName = import_.moduleName, wanted = wanted, fixable = fixable }
+                    )
         )
         header
 
@@ -405,7 +413,9 @@ found moduleName reported =
         { region = reported.region
         , message = "Write `" ++ importText reported.moduleName reported.wanted ++ "`, and what it gives qualified"
         , details =
-            [ "Imports have no alias and expose nothing, but for a type named like its module (`import Dict exposing (Dict)`), which is written unqualified, and so is its constructor (`import Quantity exposing (Quantity(..))`). Everything else this module gives is written with its full name (`" ++ reported.moduleName ++ ".x`). The Code app hides imports and adds them from the names the code uses."
+            [ "Imports have no alias and expose nothing, but for a type named like its module (`import Dict exposing (Dict)`), which is written unqualified, and so is its constructor (`import Quantity exposing (Quantity(..))`). Everything else this module gives is written with its full name (`"
+                ++ reported.moduleName
+                ++ ".x`). The Code app hides imports and adds them from the names the code uses."
             , if reported.fixable then
                 "The fix rewrites the module's imports and the uses of their aliases and of the exposed names."
 

@@ -196,7 +196,12 @@ serverFor address =
     let
         domain : String
         domain =
-            String.split "@" address |> List.drop 1 |> List.head |> Maybe.withDefault "" |> String.trim |> String.toLower
+            String.split "@" address
+                |> List.drop 1
+                |> List.head
+                |> Maybe.withDefault ""
+                |> String.trim
+                |> String.toLower
     in
     case domain of
         "gmail.com" ->
@@ -244,7 +249,9 @@ serverFor address =
 -}
 link : Account -> Model -> ( Model, List Effect )
 link account model =
-    startSession ListInbox { model | account = Just account, inbox = [], total = 0, read = SeqDict.empty, page = InboxPage }
+    startSession
+        ListInbox
+        { model | account = Just account, inbox = [], total = 0, read = SeqDict.empty, page = InboxPage }
 
 
 {-| What the email app asks of the OS.
@@ -438,7 +445,17 @@ click uiId model =
                 ( model2, effects ) =
                     closeSession model
             in
-            ( { model2 | account = Nothing, inbox = [], total = 0, read = SeqDict.empty, page = InboxPage, listDue = False, error = Nothing }, effects )
+            ( { model2
+                | account = Nothing
+                , inbox = []
+                , total = 0
+                , read = SeqDict.empty
+                , page = InboxPage
+                , listDue = False
+                , error = Nothing
+              }
+            , effects
+            )
 
         Email.Types.BackButton ->
             ( { model | page = InboxPage }, [] )
@@ -512,7 +529,10 @@ openMessage uid model =
         startSession (ReadMessage uid) opened
 
 
-openNeighbour : ({ newer : Maybe Email.Uid.Uid, older : Maybe Email.Uid.Uid } -> Maybe Email.Uid.Uid) -> Model -> ( Model, List Effect )
+openNeighbour :
+    ({ newer : Maybe Email.Uid.Uid, older : Maybe Email.Uid.Uid } -> Maybe Email.Uid.Uid)
+    -> Model
+    -> ( Model, List Effect )
 openNeighbour which model =
     case model.page of
         MessagePage { uid } ->
@@ -693,7 +713,8 @@ tlsData id bytes model =
     case model.session of
         Just session ->
             if session.id == id then
-                process { model | session = Just { session | buffer = session.buffer ++ Email.Imap.bytesToString bytes } }
+                process
+                    { model | session = Just { session | buffer = session.buffer ++ Email.Imap.bytesToString bytes } }
 
             else
                 ( model, [] )
@@ -754,7 +775,14 @@ respond response model =
                     case response of
                         Email.Imap.Untagged _ ->
                             ( { model | session = Just { session | stage = LoggingIn } }
-                            , [ command session ("a1 LOGIN " ++ Email.Imap.quote account.address ++ " " ++ Email.Imap.quote account.password) ]
+                            , [ command
+                                    session
+                                    ("a1 LOGIN "
+                                        ++ Email.Imap.quote account.address
+                                        ++ " "
+                                        ++ Email.Imap.quote account.password
+                                    )
+                              ]
                             )
 
                         _ ->
@@ -778,7 +806,13 @@ respond response model =
                         Email.Imap.Untagged ((Email.Imap.Text line) :: _) ->
                             case String.words line of
                                 [ "*", count, "EXISTS" ] ->
-                                    ( { model | session = Just { session | exists = String.toInt count |> Maybe.withDefault 0 } }, [] )
+                                    ( { model
+                                        | session =
+                                            Just
+                                                { session | exists = String.toInt count |> Maybe.withDefault 0 }
+                                      }
+                                    , []
+                                    )
 
                                 _ ->
                                     ( model, [] )
@@ -797,7 +831,9 @@ respond response model =
                         Email.Imap.Untagged pieces ->
                             case Email.Imap.fetched pieces of
                                 Just fetched ->
-                                    ( { model | session = Just { session | results = fetched :: session.results } }, [] )
+                                    ( { model | session = Just { session | results = fetched :: session.results } }
+                                    , []
+                                    )
 
                                 Nothing ->
                                     ( model, [] )
@@ -936,7 +972,9 @@ finish session model =
                         | read =
                             SeqDict.insert
                                 uid
-                                (Email.Imap.decodeBody (Email.Imap.parseHeaders fetched.header) fetched.text |> toMessage)
+                                (Email.Imap.decodeBody (Email.Imap.parseHeaders fetched.header) fetched.text
+                                    |> toMessage
+                                )
                                 next.read
                       }
                     , leave ++ listing
@@ -1090,7 +1128,9 @@ view windowSize model =
 
 heading : String -> Ui.Element id
 heading title =
-    Ui.customText Sprite.Small [ { text = title, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+    Ui.customText
+        Sprite.Small
+        [ { text = title, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
 
 
 wrapped : Int -> Color -> String -> Ui.Element id
@@ -1115,7 +1155,10 @@ formView width model =
     Ui.column
         gap
         [ heading "Email"
-        , wrapped width Color.textColor "Link an email account to read its messages. This app only reads: it can't send, delete or change anything."
+        , wrapped
+            width
+            Color.textColor
+            "Link an email account to read its messages. This app only reads: it can't send, delete or change anything."
         , field "Email address" Email.Types.AddressField inputStyle
         , field "App password" Email.Types.PasswordField passwordStyle
         , field "IMAP server (leave empty to guess from the address)" Email.Types.ServerField inputStyle
@@ -1154,7 +1197,10 @@ inboxView windowSize width account model =
             Ui.column
                 gap
                 [ Ui.row gap [ heading "Email", Ui.colorText Color.dimTextColor account.address ]
-                , Ui.rowFromLeft gap [ Ui.fixed2 refresh, Ui.fixed2 signOut, status model ] { width = Just width, height = Nothing }
+                , Ui.rowFromLeft
+                    gap
+                    [ Ui.fixed2 refresh, Ui.fixed2 signOut, status model ]
+                    { width = Just width, height = Nothing }
                 ]
     in
     Ui.column
@@ -1188,7 +1234,9 @@ olderMessages model =
         { pad = Ui.padXY 0 gap, style = Ui.NoBorderOrFill }
         (Ui.row
             gap
-            [ Ui.button { id = UiId.Email Email.Types.OlderMessagesButton, pad = Ui.padXY 6 0 } (Ui.text "Older messages")
+            [ Ui.button
+                { id = UiId.Email Email.Types.OlderMessagesButton, pad = Ui.padXY 6 0 }
+                (Ui.text "Older messages")
             , Ui.colorText
                 Color.dimTextColor
                 (case Maybe.map .job model.session of

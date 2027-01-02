@@ -47,7 +47,10 @@ suite =
             )
         , Test.test "with all its pieces, the pictures are those of the whole file"
             (\_ ->
-                Result.map2 Tuple.pair (Result.map (\streamed -> Streamed.video (withPieces everything streamed)) (clip ())) (whole ())
+                Result.map2
+                    Tuple.pair
+                    (Result.map (\streamed -> Streamed.video (withPieces everything streamed)) (clip ()))
+                    (whole ())
                     |> Result.map (\( pieces, file ) -> ( pictures 0 pieces, pictures 0 file ))
                     |> expectSame
             )
@@ -69,7 +72,13 @@ suite =
                 let
                     readyWith : List ( Streamed.Track, Int ) -> Result String Float
                     readyWith have =
-                        clip () |> Result.map (\streamed -> withPieces have streamed |> Streamed.readyUntil (Duration.seconds 0) |> Duration.inMilliseconds)
+                        clip ()
+                            |> Result.map
+                                (\streamed ->
+                                    withPieces have streamed
+                                        |> Streamed.readyUntil (Duration.seconds 0)
+                                        |> Duration.inMilliseconds
+                                )
                 in
                 [ readyWith []
                 , readyWith [ ( Streamed.Pictures, 0 ) ]
@@ -102,14 +111,22 @@ suite =
                 case clip () of
                     Ok streamed ->
                         let
-                            frame : Float -> Streamed -> ( VideoStream.VideoStreams, List String ) -> ( VideoStream.VideoStreams, List String )
+                            frame :
+                                Float
+                                -> Streamed
+                                -> ( VideoStream.VideoStreams, List String )
+                                -> ( VideoStream.VideoStreams, List String )
                             frame time now ( streams, sent ) =
                                 let
                                     ( after, _, effects ) =
                                         VideoStream.place
                                             [ Streamed.video now ]
                                             streams
-                                            [ Sprite.video (Streamed.video now) (Duration.milliseconds time) (Coord.xy 64 48) ]
+                                            [ Sprite.video
+                                                (Streamed.video now)
+                                                (Duration.milliseconds time)
+                                                (Coord.xy 64 48)
+                                            ]
                                 in
                                 ( after, sent ++ List.filterMap sentPictures effects )
                         in
@@ -176,7 +193,12 @@ whole () =
 
 everything : List ( Streamed.Track, Int )
 everything =
-    [ ( Streamed.Sound, 0 ), ( Streamed.Sound, 1 ), ( Streamed.Sound, 2 ), ( Streamed.Pictures, 0 ), ( Streamed.Pictures, 1 ) ]
+    [ ( Streamed.Sound, 0 )
+    , ( Streamed.Sound, 1 )
+    , ( Streamed.Sound, 2 )
+    , ( Streamed.Pictures, 0 )
+    , ( Streamed.Pictures, 1 )
+    ]
 
 
 withPieces : List ( Streamed.Track, Int ) -> Streamed -> Streamed
@@ -208,7 +230,9 @@ withPieces have streamed =
 -}
 part : Int -> Int -> Bytes -> Bytes
 part from to bytes =
-    Bytes.Decode.decode (Bytes.Decode.map2 (\_ found -> found) (Bytes.Decode.bytes from) (Bytes.Decode.bytes (to - from + 1))) bytes
+    Bytes.Decode.decode
+        (Bytes.Decode.map2 (\_ found -> found) (Bytes.Decode.bytes from) (Bytes.Decode.bytes (to - from + 1)))
+        bytes
         |> Maybe.withDefault (Bytes.Encode.encode (Bytes.Encode.sequence []))
 
 
@@ -250,7 +274,12 @@ sentPictures effect =
                   else
                     ""
                  )
-                    ++ String.join " " (List.map (\picture -> String.fromInt (round (Duration.inMilliseconds picture.time))) data.pictures)
+                    ++ String.join
+                        " "
+                        (List.map
+                            (\picture -> String.fromInt (round (Duration.inMilliseconds picture.time)))
+                            data.pictures
+                        )
                 )
 
         _ ->

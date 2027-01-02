@@ -9,12 +9,22 @@ import Test exposing (Test)
 
 author : String -> String
 author handle =
-    """{"did":"did:plc:abc","handle":\"""" ++ handle ++ """","avatar":"https://cdn.bsky.app/img/avatar/plain/did:plc:abc/pic","labels":[]}"""
+    """{"did":"did:plc:abc","handle":\""""
+        ++ handle
+        ++ """","avatar":"https://cdn.bsky.app/img/avatar/plain/did:plc:abc/pic","labels":[]}"""
 
 
 post : String -> String -> Int -> String
 post uri text likes =
-    "{\"uri\":\"" ++ uri ++ "\",\"author\":" ++ author "a.bsky.social" ++ ",\"record\":{\"text\":\"" ++ text ++ "\",\"createdAt\":\"2026-12-21T12:59:00.122Z\"},\"likeCount\":" ++ String.fromInt likes ++ "}"
+    "{\"uri\":\""
+        ++ uri
+        ++ "\",\"author\":"
+        ++ author "a.bsky.social"
+        ++ ",\"record\":{\"text\":\""
+        ++ text
+        ++ "\",\"createdAt\":\"2026-12-21T12:59:00.122Z\"},\"likeCount\":"
+        ++ String.fromInt likes
+        ++ "}"
 
 
 tests : Test
@@ -32,12 +42,15 @@ tests =
             )
         , Test.test "What is typed in the box"
             (\_ ->
-                List.map Bluesky.Api.screenFromTyped [ "@Alice", "bob.example.com", "did:plc:xyz", "bsky.app/profile/c.test/post/3k", "two words", "" ]
+                List.map
+                    Bluesky.Api.screenFromTyped
+                    [ "@Alice", "bob.example.com", "did:plc:xyz", "bsky.app/profile/c.test/post/3k", "two words", "" ]
                     |> Expect.equal
                         [ Just (Bluesky.Api.ProfileScreen "alice.bsky.social")
                         , Just (Bluesky.Api.ProfileScreen "bob.example.com")
                         , Just (Bluesky.Api.ProfileScreen "did:plc:xyz")
-                        , Just (Bluesky.Api.ThreadScreen (Bluesky.PostUri.fromString "at://c.test/app.bsky.feed.post/3k"))
+                        , Just
+                            (Bluesky.Api.ThreadScreen (Bluesky.PostUri.fromString "at://c.test/app.bsky.feed.post/3k"))
                         , Nothing
                         , Nothing
                         ]
@@ -51,11 +64,22 @@ tests =
             (\_ ->
                 Json.Decode.decodeString Bluesky.Api.decodeFeed
                     ("{\"feed\":[{\"post\":" ++ post "at://1" "hello" 3 ++ "}],\"cursor\":\"next\"}")
-                    |> Result.map (\page -> ( page.cursor, List.map (\entry -> ( entry.post.date, entry.post.author.avatar, entry.post.likes )) page.entries ))
+                    |> Result.map
+                        (\page ->
+                            ( page.cursor
+                            , List.map
+                                (\entry -> ( entry.post.date, entry.post.author.avatar, entry.post.likes ))
+                                page.entries
+                            )
+                        )
                     |> Expect.equal
                         (Ok
                             ( Just "next"
-                            , [ ( Just 1797857940, Just "https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:abc/pic@jpeg", 3 ) ]
+                            , [ ( Just 1797857940
+                                , Just "https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:abc/pic@jpeg"
+                                , 3
+                                )
+                              ]
                             )
                         )
             )
@@ -75,6 +99,14 @@ tests =
                         ++ "}]}]}}"
                     )
                     |> Result.map (List.map (\entry -> ( Bluesky.PostUri.toString entry.post.uri, entry.depth )))
-                    |> Expect.equal (Ok [ ( "at://top", 0 ), ( "at://middle", 0 ), ( "at://many", 1 ), ( "at://deeper", 2 ), ( "at://few", 1 ) ])
+                    |> Expect.equal
+                        (Ok
+                            [ ( "at://top", 0 )
+                            , ( "at://middle", 0 )
+                            , ( "at://many", 1 )
+                            , ( "at://deeper", 2 )
+                            , ( "at://few", 1 )
+                            ]
+                        )
             )
         ]

@@ -90,9 +90,20 @@ focused, and a `Lazy`, `Sourced` or `OnHover` is left out, keeping only what it 
 -}
 type ElementCompact
     = CompactTextInput { state : Evergreen.V63.TextInput.Model, style : Evergreen.V63.TextInput.Style, isValid : Bool }
-    | CompactTextInputMultiline { state : Evergreen.V63.TextInputMultiline.Model, style : Evergreen.V63.TextInputMultiline.Style }
-    | CompactCodeEditor { state : Evergreen.V63.CodeEditor.Model, style : Evergreen.V63.CodeEditor.Style, underlines : Evergreen.V63.CodeEditor.Underlines }
-    | CompactText { fontSize : Evergreen.V63.Sprite.FontSize, segments : List Evergreen.V63.Sprite.Segment, cachedSize : Coord Evergreen.V54.Units.UiPixels }
+    | CompactTextInputMultiline
+        { state : Evergreen.V63.TextInputMultiline.Model
+        , style : Evergreen.V63.TextInputMultiline.Style
+        }
+    | CompactCodeEditor
+        { state : Evergreen.V63.CodeEditor.Model
+        , style : Evergreen.V63.CodeEditor.Style
+        , underlines : Evergreen.V63.CodeEditor.Underlines
+        }
+    | CompactText
+        { fontSize : Evergreen.V63.Sprite.FontSize
+        , segments : List Evergreen.V63.Sprite.Segment
+        , cachedSize : Coord Evergreen.V54.Units.UiPixels
+        }
     | CompactButton
         { state : Evergreen.V59.Button.Model
         , pad : Padding
@@ -105,10 +116,30 @@ type ElementCompact
         NodeId
     | CompactRow RowColumn (List NodeId)
     | CompactColumn RowColumn (List NodeId)
-    | CompactSingle { pad : Padding, style : Style, cachedSize : Coord Evergreen.V54.Units.UiPixels, hasId : Bool } NodeId
-    | CompactInFront { cachedSize : Coord Evergreen.V54.Units.UiPixels } (List ( Coord Evergreen.V54.Units.UiPixels, NodeId ))
-    | CompactQuads { size : Coord Evergreen.V54.Units.UiPixels, triangles : List (Evergreen.V63.Sprite.Triangle Evergreen.V54.Units.UiPixels) }
-    | CompactPicture { size : Coord Evergreen.V54.Units.UiPixels, scale : Float, image : Image, sampling : Evergreen.V63.Sprite.Sampling }
+    | CompactSingle
+        { pad : Padding
+        , style : Style
+        , cachedSize : Coord Evergreen.V54.Units.UiPixels
+        , hasId : Bool
+        }
+        NodeId
+    | CompactInFront
+        { cachedSize : Coord Evergreen.V54.Units.UiPixels }
+        (List
+            ( Coord Evergreen.V54.Units.UiPixels
+            , NodeId
+            )
+        )
+    | CompactQuads
+        { size : Coord Evergreen.V54.Units.UiPixels
+        , triangles : List (Evergreen.V63.Sprite.Triangle Evergreen.V54.Units.UiPixels)
+        }
+    | CompactPicture
+        { size : Coord Evergreen.V54.Units.UiPixels
+        , scale : Float
+        , image : Image
+        , sampling : Evergreen.V63.Sprite.Sampling
+        }
     | CompactEmpty
     | CompactViewport { state : ViewportModel, viewportHeight : Quantity Int Evergreen.V54.Units.UiPixels } NodeId
 
@@ -142,12 +173,30 @@ type Element id
         (Element id)
       -- Elements on top of each other at the same place, each drawn over the ones before
       -- it. `cachedSize` is the first one's size: the others can reach outside it.
-    | InFront { cachedSize : Coord Evergreen.V54.Units.UiPixels } (List ( Coord Evergreen.V54.Units.UiPixels, Element id ))
-    | Quads { size : Coord Evergreen.V54.Units.UiPixels, triangles : List (Evergreen.V63.Sprite.Triangle Evergreen.V54.Units.UiPixels) }
+    | InFront
+        { cachedSize : Coord Evergreen.V54.Units.UiPixels }
+        (List
+            ( Coord Evergreen.V54.Units.UiPixels
+            , Element id
+            )
+        )
+    | Quads
+        { size : Coord Evergreen.V54.Units.UiPixels
+        , triangles : List (Evergreen.V63.Sprite.Triangle Evergreen.V54.Units.UiPixels)
+        }
       -- Quads the mouse can drag along (`slider`).
-    | Slider { id : id, size : Coord Evergreen.V54.Units.UiPixels, triangles : List (Evergreen.V63.Sprite.Triangle Evergreen.V54.Units.UiPixels) }
+    | Slider
+        { id : id
+        , size : Coord Evergreen.V54.Units.UiPixels
+        , triangles : List (Evergreen.V63.Sprite.Triangle Evergreen.V54.Units.UiPixels)
+        }
       -- An image (`image`): its triangles are made in `view`, only for the chunks in sight.
-    | Picture { size : Coord Evergreen.V54.Units.UiPixels, scale : Float, image : Image, sampling : Evergreen.V63.Sprite.Sampling }
+    | Picture
+        { size : Coord Evergreen.V54.Units.UiPixels
+        , scale : Float
+        , image : Image
+        , sampling : Evergreen.V63.Sprite.Sampling
+        }
     | Empty
     | Viewport (ViewportData id) (Element id)
       -- What `lazyKeyed` made: its key (which call it was, with the arguments), and
@@ -192,7 +241,10 @@ type UiState id
 
 init : Model id
 init =
-    { focus = Nothing, uiState = UiState SeqDict.empty, mouseStill = { at = Evergreen.V63.Coord.origin, seconds = Quantity.zero } }
+    { focus = Nothing
+    , uiState = UiState SeqDict.empty
+    , mouseStill = { at = Evergreen.V63.Coord.origin, seconds = Quantity.zero }
+    }
 
 
 type alias ViewportModel =
@@ -259,22 +311,29 @@ empty =
 
 defaultElBorderAndFill : Style
 defaultElBorderAndFill =
-    BorderAndFill { borderWidth = 2, borderColor = Evergreen.V57.Color.outlineColor, fillColor = Evergreen.V57.Color.fillColor }
+    BorderAndFill
+        { borderWidth = 2, borderColor = Evergreen.V57.Color.outlineColor, fillColor = Evergreen.V57.Color.fillColor }
 
 
 defaultButtonBorderAndFill : Style
 defaultButtonBorderAndFill =
-    BorderAndFill { borderWidth = 2, borderColor = Evergreen.V57.Color.outlineColor, fillColor = Evergreen.V57.Color.fillColor2 }
+    BorderAndFill
+        { borderWidth = 2, borderColor = Evergreen.V57.Color.outlineColor, fillColor = Evergreen.V57.Color.fillColor2 }
 
 
 defaultButtonBorderAndFillFocus : Style
 defaultButtonBorderAndFillFocus =
-    BorderAndFill { borderWidth = 2, borderColor = Evergreen.V57.Color.focusedUiColor, fillColor = Evergreen.V57.Color.fillColor2 }
+    BorderAndFill
+        { borderWidth = 2
+        , borderColor = Evergreen.V57.Color.focusedUiColor
+        , fillColor = Evergreen.V57.Color.fillColor2
+        }
 
 
 defaultButtonBorderAndFillHover : Style
 defaultButtonBorderAndFillHover =
-    BorderAndFill { borderWidth = 2, borderColor = Evergreen.V57.Color.outlineColor, fillColor = Evergreen.V57.Color.fillColor3 }
+    BorderAndFill
+        { borderWidth = 2, borderColor = Evergreen.V57.Color.outlineColor, fillColor = Evergreen.V57.Color.fillColor3 }
 
 
 windowBorderAndFill : Style

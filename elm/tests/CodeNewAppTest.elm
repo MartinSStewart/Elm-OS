@@ -25,7 +25,12 @@ textOf name =
 
 create : String -> Result String Code.NewApp.NewApp
 create =
-    Code.NewApp.create { main = textOf "Main", uiId = textOf "UiId", moduleNames = SeqDict.keys SourceCode.sourceCode ++ [ "Dict" ], changedHere = [] }
+    Code.NewApp.create
+        { main = textOf "Main"
+        , uiId = textOf "UiId"
+        , moduleNames = SeqDict.keys SourceCode.sourceCode ++ [ "Dict" ]
+        , changedHere = []
+        }
 
 
 {-| The text of a module of a new app.
@@ -101,7 +106,9 @@ suite =
                     "Dice"
                     |> made "UiId"
                     |> Expect.all
-                        [ \text -> String.contains "    | StopWatch StopWatch.Types.UiId\n    | Dice Dice.Types.UiId\n" text |> Expect.equal True
+                        [ \text ->
+                            String.contains "    | StopWatch StopWatch.Types.UiId\n    | Dice Dice.Types.UiId\n" text
+                                |> Expect.equal True
                         , \text -> String.contains "    | StopWatchApp\n    | DiceApp\n" text |> Expect.equal True
                         ]
             )
@@ -132,7 +139,12 @@ names =
             Result.map .module_ (create name)
     in
     Test.describe "A new app's name"
-        [ Test.test "gives its module's" (\_ -> List.map moduleOf [ " dice ", "to-do list", "StopWatch" ] |> Expect.equal [ Ok "Dice", Ok "ToDoList", Ok "StopWatch" ])
+        [ Test.test
+            "gives its module's"
+            (\_ ->
+                List.map moduleOf [ " dice ", "to-do list", "StopWatch" ]
+                    |> Expect.equal [ Ok "Dice", Ok "ToDoList", Ok "StopWatch" ]
+            )
         , refused "" "Type the app's name"
         , refused "2048" "start with a letter"
         , refused "Rock & roll" "letters A to Z"
@@ -186,7 +198,8 @@ codeApp =
 
         enter : ( Code.Model, Ui.Model UiId ) -> ( Code.Model, Ui.Model UiId )
         enter ( model, uiState ) =
-            Code.onKey TypeCheck.emptyCache (event uiState) { key = Keyboard.Enter, repeat = False } model |> after uiState
+            Code.onKey TypeCheck.emptyCache (event uiState) { key = Keyboard.Enter, repeat = False } model
+                |> after uiState
 
         named : String -> ( Code.Model, Ui.Model UiId )
         named name =
