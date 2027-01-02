@@ -27,6 +27,8 @@ pub enum OnEnter {
     Continue,
     /// Restart the computer.
     Restart,
+    /// Nothing: whoever showed it hides it.
+    Nothing,
 }
 
 #[derive(Clone, Debug)]
@@ -104,7 +106,7 @@ pub fn intercept(msg: &protocol::ToElm) -> bool {
                 log!("host", "restarting, as asked on the error screen");
                 crate::sys::reboot(false);
             }
-            None => {}
+            Some(OnEnter::Nothing) | None => {}
         }
     }
     panicked() || matches!(msg, ToElm::Key { .. } | ToElm::Button { .. } | ToElm::Wheel { .. } | ToElm::Scroll { .. } | ToElm::Gesture { .. })
@@ -136,6 +138,8 @@ const CHAR_H: f32 = 18.0;
 const BEFORE_SPACE: usize = 44;
 
 const BACKGROUND: u32 = 0x3a0d0dff;
+/// When it only says to wait (OnEnter::Nothing).
+const CALM_BACKGROUND: u32 = 0x12171fff;
 const TITLE: u32 = 0xffffffff;
 const TEXT: u32 = 0xe8d8d8ff;
 const HINT: u32 = 0xffd27aff;
@@ -216,7 +220,7 @@ fn triangles(s: &Screen, w: u32, h: u32) -> Vec<Tri> {
 
     let mut tris = Vec::with_capacity(2 + lines.iter().map(|(l, _)| l.len() * 2).sum::<usize>());
     let [su, sv] = atlas::solid();
-    quad(&mut tris, 0.0, 0.0, wf, hf, su, sv, su, sv, BACKGROUND);
+    quad(&mut tris, 0.0, 0.0, wf, hf, su, sv, su, sv, if s.on_enter == OnEnter::Nothing { CALM_BACKGROUND } else { BACKGROUND });
     for (i, (line, rgba)) in lines.iter().enumerate() {
         text(&mut tris, margin, margin + i as f32 * line_h, scale, line, *rgba);
     }

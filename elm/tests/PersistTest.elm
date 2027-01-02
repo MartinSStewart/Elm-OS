@@ -19,6 +19,7 @@ import Network.Types
 import Persist
 import Pieces
 import SeqDict exposing (SeqDict)
+import Snapshot
 import Test exposing (Test)
 import Time
 import Unsafe
@@ -307,9 +308,9 @@ suite : Test
 suite =
     Test.describe "Persist"
         [ Test.test "CRC-32 is zlib's"
-            (\_ -> Persist.crc32 (text "123456789") |> Expect.equal 0xCBF43926)
+            (\_ -> Snapshot.crc32 (text "123456789") |> Expect.equal 0xCBF43926)
         , Test.test "CRC-32 of non-ASCII text is of its UTF-8 bytes"
-            (\_ -> Persist.crc32 (text "é€😀") |> Expect.equal 0x84D8CDA6)
+            (\_ -> Snapshot.crc32 (text "é€😀") |> Expect.equal 0x84D8CDA6)
         , Test.test "the generated codec reads back the Model it wrote"
             (\_ ->
                 let

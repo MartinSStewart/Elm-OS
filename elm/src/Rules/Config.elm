@@ -276,6 +276,7 @@ isInStyleBut others moduleName =
 exposesUnused : List String
 exposesUnused =
     [ "Persist"
+    , "Snapshot"
     , "Wire"
     , "Pieces"
     , "UiSource"

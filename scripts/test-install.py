@@ -15,7 +15,8 @@ checks:
   - with the stick gone, the firmware starts Elm OS from the disk, which uses the disk's
     data partition and says it booted from the disk's EFI partition
   - from the stick again, "Update the Elm OS on it, keeping its data" rewrites the disk's kernel and tools
-    (the test spoils both first), keeps its data, and drops its own builds of the Elm
+    (the test spoils both first), keeps its data, migrating the save there (of version 72 of the
+    Model's types, scripts/save-v72.bin), and drops its own builds of the Elm
     program; the disk then starts without the stick again
   - from the stick, picking that Elm OS in the list replaces its three partitions, in the
     same place and with none of its data; the disk starts without the stick once more
@@ -34,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from testfacts import Facts  # noqa: E402
@@ -314,6 +316,15 @@ if subprocess.run(["e2fsck", "-fy", data_img], capture_output=True).returncode >
     fail("e2fsck couldn't replay the data partition's journal")
 run("debugfs", "-w", "-R", "mkdir programs", data_img)
 run("debugfs", "-w", "-R", f"write {marker} marker", data_img)
+# A save of an older version, as frame_snapshot_with_large writes it (host/common/src/msglog.rs).
+old_save = os.path.join(tmp, "old-save")
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "save-v72.bin"), "rb") as f:
+    save = f.read()
+with open(old_save, "wb") as f:
+    for d in [save, b""]:
+        f.write(b"%d %08x %s\n" % (len(d), zlib.crc32(d), d))
+for command in ["rm log", "rm snapshot", f"write {old_save} snapshot"]:
+    run("debugfs", "-w", "-R", command, data_img)
 run("debugfs", "-w", "-R", f"write {marker} programs/current", data_img)
 if not re.search(r"\scurrent\s*$", run("debugfs", "-R", "ls -l /programs", data_img), re.M):
     fail("couldn't put a build of the Elm program on the disk's data")
@@ -334,7 +345,9 @@ facts.wait("install", lambda v: v["status"] != "running" and v["status"] != "non
 result = facts.get("install")["status"]
 if result != "installed":
     fail(f"the update didn't work: {result}")
-print("updated from the stick")
+if "[migration] migrated the saved Model" not in log():
+    fail("the update didn't migrate the disk's save")
+print("updated from the stick, with the disk's save migrated")
 power_off(cmd)
 
 after = {"EFI": digest(*ESP), "Mint": digest(*MINT)}
@@ -360,6 +373,11 @@ facts.wait("install", lambda v: True, "Elm OS to start from the updated disk", t
 booted = [ln for ln in log().splitlines() if "[disks] booted from" in ln]
 if not booted or "booted from partition" not in booted[0] or "using nvme0n1" not in booted[0]:
     fail(f"the updated disk didn't start Elm OS: {booted}")
+if "[migration] the saved Model is" in log():
+    fail("the updated disk's save still had to be migrated")
+# A draft build can't read what the migration gives (it has types with no migration yet).
+if "elmos-draft-build" not in open("build/wire/src/ElmOs.elm").read():
+    facts.wait("calculator", lambda text: text == "hello from 72", "the calculator to have the old save's text", timeout=120)
 print("started from the updated disk")
 power_off(cmd)
 

@@ -174,8 +174,25 @@ which reads nothing and takes no function: every file of a type is migrated by t
 running build first reads it. `LargeData.get` stops the program in a migration (only the running
 build's types read files); `LargeData.set` is fine.
 
-A build reads a snapshot of any earlier version by running the migrations one after another.
-Old versions cost the Elm program a little (version 1's codecs are about 50 KB). `make test-wire`
+The Elm program itself reads only its own types. A snapshot of an earlier version is turned into one
+of the build's own before that build starts, by a *migration program*: a small Elm program with only
+the migrations from that version on and the codecs of the types they start and end with. Elm OS
+makes it when it needs one (`host/common/src/migration.rs`, `host/init/src/migration.rs`):
+`wire-tool --migration-from <version>` writes it from the frozen sources, eco compiles it to
+JavaScript, and Node runs it on the snapshot, about 10 seconds in all. So the old versions cost a
+build of Elm OS hardly any time or memory (only those of the types kept in LargeData files are in
+it). When:
+
+- *A published build* (below): compiled after the download, while the old build still runs, from
+  the release's `evergreen.gz` (the frozen versions' sources), and run in the switch.
+- *Build and run*: compiled with the build, from this computer's sources, and run in the switch.
+- *A newer USB stick*: at boot, from `/tools/evergreen.gz`, before the Elm program starts.
+- *Updating an installed disk*: on a copy of the disk's snapshot, before anything is written.
+
+If it fails, there is no switch or update, and the snapshot stays as it was. At boot, where there
+is no earlier build to go back to, Elm OS starts without saving instead.
+
+`make test-migration` checks it in QEMU with a version 72 snapshot, and `make test-wire`
 checks a migration from version 1 to 2 of its own test program (`tools/wire/test/src/Evergreen`),
 and that freezing shares what didn't change (`tools/wire/test/freeze`).
 Version 2 of Elm OS's own Model added `upgradingTo` (below); a Model saved by a version 1 build
@@ -255,9 +272,9 @@ program with another build, without restarting the computer:
 1. It sends `{"t":"switching","to":NAME}`. The program shows "Upgrade to NAME in progress" in
    the top right corner (`elm/src/Notifications.elm`), takes a snapshot, and answers `switchReady`. Everything else the host
    would send waits.
-2. It stops the program, keeps a copy of the snapshot, and starts the new build, which migrates
-   the snapshot if its Model is a newer version. Wifi, the data disk and HTTP requests carry on.
-3. Once the new build draws a frame it becomes `current`. If it exits first, or draws nothing for
+2. It stops the program, keeps a copy of the snapshot, migrates the snapshot if the new build's
+   Model is of newer types (above), and starts the new build. Wifi, the data disk and HTTP requests carry on.
+3. Once the new build draws a frame it becomes `current`. If the migration fails, it exits first, or draws nothing for
    90 s, the host puts the snapshot copy back and starts the old build again. A build on the
    disk that fails to draw three times running is given up on, for the built-in one, until the
    next boot.
@@ -321,7 +338,8 @@ parses again only the modules that changed.
   the end of any module in `build/wire/src`.
 - It also writes `build/wire/src/ElmOs.elm`, the program's `main`: `Persist.program
   Main.persistConfig` with the codecs, a description of every type they cover (its hash
-  goes in the snapshot), and the migrations from each earlier version.
+  goes in the snapshot). `Migrations.elm`, beside it, has the migrations from each earlier
+  version, for the tests only; `--migration-from` writes a migration program instead (above).
 - It handles records, custom types, tuples, type variables, recursive types, `Int`, `Float`
   (NaN and infinities too), `String`, `Char`, `Bool`, `Order`, `List`, `Array`, `Set`, `Dict`,
   `Maybe`, `Result`, `Bytes`, `SeqDict`, `SeqSet`, elm-units' `Quantity`, `Time.Posix` and

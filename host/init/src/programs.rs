@@ -12,6 +12,9 @@
 //!                               has drawn its first frame (for now the tests put it
 //!                               there; later the host's updater will)
 //!
+//!   /data/programs/<name>/migration.js  the program that turns the save of the build before
+//!                               it into one it can read, if their types differ (migration.rs)
+//!
 //! Only the host writes here: Elm's files are directly in /data (persist.rs).
 
 use std::io::{Read, Write};
@@ -249,6 +252,30 @@ fn copy_checked(from: &mut impl Read, to: &mut impl Write, limit: u64, sha256: &
         return Err(std::io::Error::other("the program doesn't match its manifest's SHA-256"));
     }
     Ok(())
+}
+
+/// Where a build's migration is (migration.rs).
+pub fn migration(name: &str) -> PathBuf {
+    persist::Disk::path(&format!("programs/{name}/migration.js"))
+}
+
+/// Gives build `name` the migration to run before it starts, or none, before `install` puts its
+/// program there: one of an earlier build of that name would be from other types.
+pub fn set_migration(name: &str, js: Option<&[u8]>) -> std::io::Result<()> {
+    if !valid_name(name) {
+        return Err(std::io::Error::other(format!("{name:?} isn't a build name")));
+    }
+    let path = migration(name);
+    match js {
+        Some(js) => {
+            std::fs::create_dir_all(path.parent().unwrap_or(Path::new(persist::MOUNT_POINT)))?;
+            common::msglog::write_atomically(&path, js)
+        }
+        None => match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    }
 }
 
 fn install_as(name: &str, file: &str, program: &[u8], manifest: &str) -> std::io::Result<()> {

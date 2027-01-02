@@ -16,8 +16,11 @@
 //!      versions was frozen with (the release's version-structures.gz). Otherwise it
 //!      would start Elm OS afresh.
 //!   4. Download its `elm.gz` (or `elm`, for a release from before there was one),
-//!      check the program's SHA-256, put it on the disk (programs.rs), and
-//!      switch to it (elm::switch_to), which goes back if it fails.
+//!      check the program's SHA-256, and put it on the disk (programs.rs). If its Model's types
+//!      are newer, also its `evergreen.gz`, the sources of the old versions, and compile the
+//!      migration from the running build's (migration.rs), while that one still runs.
+//!   5. Switch to it (elm::switch_to), which runs that migration, and goes back if any of it
+//!      fails.
 //!
 //! A build made on this computer (build.rs, `local-...`) is left alone, so as not to drop
 //! the edits it was made from, until Elm asks for the deployed build
@@ -39,7 +42,7 @@ use std::io::Read;
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-use crate::{build, elm, persist, programs};
+use crate::{build, elm, migration, persist, programs};
 
 /// The largest program the host takes (unzipped): only so that a wrong download can't fill the
 /// disk. eco can't link a bigger one anyway (x86-64's small code model). The data partition has
@@ -285,7 +288,7 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), Stop> {
         version: manifest.get("modelVersion").and_then(|v| v.as_u64()),
         structure: manifest.get("modelStructure").and_then(|v| v.as_str()).map(str::to_owned),
     };
-    let versions = || match get(&format!("{base}/version-structures.gz"), 16 << 20) {
+    let release_versions = || match get(&format!("{base}/version-structures.gz"), 16 << 20) {
         Ok(gz) => {
             let mut text = String::new();
             flate2::read::GzDecoder::new(&gz[..])
@@ -300,9 +303,22 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), Stop> {
         Err(e) => Err(e),
     };
     let refused = |why: String| Stop::Refused { name: name.to_owned(), why };
-    if let Some(why) = cannot_read(&ours, &reader, versions)? {
+    // Fetched only when the types differ.
+    let mut versions = None;
+    let why_not = cannot_read(&ours, &reader, || {
+        versions = release_versions()?;
+        Ok(versions.clone())
+    })?;
+    if let Some(why) = why_not {
         return Err(refused(why));
     }
+    // The version whose types the running build's Model is of, if the new one's are others.
+    let migrate_from = match (&ours.structure, &versions) {
+        (Some(saved), Some(versions)) => common::migration::structure_line(saved).and_then(|saved| {
+            common::migration::frozen_structures(versions).filter(|(_, s)| *s == saved).map(|(version, _)| version).max()
+        }),
+        _ => None,
+    };
     // Before the download, which is over 70 MB. (A release from before 2026-12-30 doesn't say.)
     if let Some(why) = manifest.get("elmBytes").and_then(|v| v.as_u64()).and_then(too_big) {
         return Err(refused(why));
@@ -333,6 +349,19 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), Stop> {
         programs::install_download(name, program, MAX_PROGRAM, sha, &manifest_text)
             .map_err(|e| refused(format!("it couldn't be saved: {e}")))?;
     }
+    // Compiled while the running build still runs; it runs on that one's last save, in the switch.
+    let migration = match migrate_from {
+        Some(version) => {
+            let gz = get(&format!("{base}/evergreen.gz"), 64 << 20)?;
+            log!("update", "compiling the migration from version {version}");
+            let js = migration::compile_archive(version, &gz)
+                .map_err(|e| refused(format!("the migration of your saved data to it couldn't be compiled: {e}")))?;
+            Some(js)
+        }
+        None => None,
+    };
+    programs::set_migration(name, migration.as_deref())
+        .map_err(|e| refused(format!("the migration of your saved data couldn't be saved: {e}")))?;
     not_overtaken(&running)?;
     if !elm::switch_from(&running, name.to_owned()) && elm::running_build().as_deref() != Some(name) {
         not_overtaken(&running)?;
@@ -412,24 +441,11 @@ fn assets(gz: &[u8], count: u64) -> Result<Vec<(String, Vec<u8>)>, String> {
         return Err(format!("over {} MiB", MAX_ASSETS >> 20));
     }
     let mut files = Vec::new();
-    let mut rest = &data[..];
-    let take = |n: usize, rest: &mut &[u8]| -> Result<Vec<u8>, String> {
-        if rest.len() < n {
-            return Err("cut short".to_owned());
-        }
-        let (head, tail) = rest.split_at(n);
-        *rest = tail;
-        Ok(head.to_vec())
-    };
-    while !rest.is_empty() {
-        let len = u32::from_be_bytes(take(4, &mut rest)?.try_into().unwrap_or_default()) as usize;
-        let name = String::from_utf8(take(len, &mut rest)?).map_err(|_| "a name isn't text")?;
-        let size = u64::from_be_bytes(take(8, &mut rest)?.try_into().unwrap_or_default());
-        let bytes = take(usize::try_from(size).map_err(|_| "too big")?, &mut rest)?;
-        if name != "files.list" && hex(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref()) != name {
+    for (name, bytes) in common::migration::unpack(&data)? {
+        if name != "files.list" && hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref()) != name {
             return Err(format!("{name} doesn't match its SHA-256"));
         }
-        files.push((name, bytes));
+        files.push((name, bytes.to_vec()));
     }
     if files.len() as u64 != count {
         return Err(format!("{} files, but its manifest says {count}", files.len()));

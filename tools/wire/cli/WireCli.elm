@@ -17,6 +17,11 @@ longer in --src are deleted.
 With `--cache <file>`, what it parsed is kept in the file, and a module whose text
 hasn't changed since isn't parsed again (most of the time it takes otherwise).
 
+With `--migration-from <n>` (or `local`) it writes the program that turns a saved Model of version
+<n> into one of the newest (or of Evergreen.Local into one of Evergreen.LocalNew) instead, with
+only the modules that needs: Generate.generateMigration. `--structures <file>` is the version-structures of
+the same sources.
+
     wire messages <dir>,<dir> Types.ToBackend Types.ToFrontend
 
 prints what a Lamdera app's messages are made of (Generate.messageTypes), and
@@ -67,6 +72,10 @@ type alias Flags =
     -- `--migration-of "<type>"`, with `--version <n>`: add the function for a type (or for
     -- "<old name> <new name>") to that version's migration (`make migration <type>`).
     , migrationOf : Maybe String
+
+    -- `--migration-from <version>` or `local`, with `--structures <file>`: write a migration
+    -- program instead (Generate.generateMigration).
+    , migrationFrom : Maybe { from : Generate.MigrationFrom, structures : String }
 
     -- `--cache <file>`: what was parsed before (Generate.Parsed).
     , cache : Maybe String
@@ -154,72 +163,172 @@ runWithFlags env args =
             fail env [ problem ]
 
         Ok f ->
-            Task.map2 Tuple.pair
-                (readText f.runtime)
-                (elmFiles f.src ""
-                    |> Task.andThen
-                        (List.map (\p -> readText (f.src ++ "/" ++ p) |> Task.map (Generate.SourceFile p))
-                            >> Task.sequence
-                        )
+            case f.migrationFrom of
+                Just migrationFrom ->
+                    writeMigration f migrationFrom
+                        |> Task.onError (\e -> Task.succeed [ FileSystem.errorToString e ])
+                        |> Task.andThen
+                            (\problems ->
+                                if List.isEmpty problems then
+                                    Task.succeed ()
+
+                                else
+                                    fail env problems
+                            )
+
+                Nothing ->
+                    runOnSources env f
+
+
+runOnSources : System.Environment -> Flags -> Task () ()
+runOnSources env f =
+    Task.map2 Tuple.pair
+        (readText f.runtime)
+        (elmFiles f.src ""
+            |> Task.andThen
+                (List.map (\p -> readText (f.src ++ "/" ++ p) |> Task.map (Generate.SourceFile p))
+                    >> Task.sequence
                 )
+        )
+        |> Task.andThen
+            (\( runtime, sources ) ->
+                case f.freezeLocal of
+                    Just runningDir ->
+                        elmFiles runningDir ""
+                            |> Task.andThen
+                                (List.map
+                                    (\p ->
+                                        readText (runningDir ++ "/" ++ p) |> Task.map (Generate.SourceFile p)
+                                    )
+                                    >> Task.sequence
+                                )
+                            |> Task.andThen
+                                (\running ->
+                                    case Generate.freezeLocal f.options running sources of
+                                        Err problems ->
+                                            Task.succeed problems
+
+                                        Ok outputs ->
+                                            -- In place of the copies there were.
+                                            sources
+                                                |> List.filter (\file -> Generate.isLocalCopyPath file.path)
+                                                |> List.map
+                                                    (\file ->
+                                                        FileSystem.remove
+                                                            { recursive = False }
+                                                            (Path.fromPosixString (f.src ++ "/" ++ file.path))
+                                                    )
+                                                |> Task.sequence
+                                                |> Task.andThen
+                                                    (\_ ->
+                                                        outputs
+                                                            |> List.map (writeIfChanged f.src)
+                                                            |> Task.sequence
+                                                    )
+                                                |> Task.andThen
+                                                    (\_ ->
+                                                        Stream.logLine
+                                                            ("wire: wrote "
+                                                                ++ String.join ", " (List.map .path outputs)
+                                                            )
+                                                            env.stdout
+                                                    )
+                                                |> Task.map (\_ -> [])
+                                )
+
+                    Nothing ->
+                        runOther f env runtime sources
+            )
+        |> Task.onError (\e -> Task.succeed [ FileSystem.errorToString e ])
+        |> Task.andThen
+            (\problems ->
+                if List.isEmpty problems then
+                    Task.succeed ()
+
+                else
+                    fail env problems
+            )
+
+
+{-| Reads only the modules the migration program is made of, which are a fraction of all.
+-}
+writeMigration : Flags -> { from : Generate.MigrationFrom, structures : String } -> Task FileSystem.Error (List String)
+writeMigration f { from, structures } =
+    elmFiles f.src ""
+        |> Task.andThen
+            (\paths ->
+                case Generate.migrating f.options from paths of
+                    Err problem ->
+                        Task.succeed [ problem ]
+
+                    Ok plan ->
+                        Task.map2 Tuple.pair
+                            (readText structures)
+                            (readImported f.src (Set.fromList paths) (Generate.migrationModules plan) Dict.empty)
+                            |> Task.andThen
+                                (\( structuresText, sources ) ->
+                                    case
+                                        Generate.generateMigration f.options
+                                            { plan = plan, structures = structuresText }
+                                            (Dict.values sources)
+                                    of
+                                        Err problems ->
+                                            Task.succeed problems
+
+                                        Ok files ->
+                                            writeAll f.out files |> Task.map (\_ -> [])
+                                )
+            )
+
+
+{-| The source files of `modules` and of all they import, by path. Frozen modules import only each
+other, packages' modules, and Wire.
+-}
+readImported :
+    String
+    -> Set.Set String
+    -> List String
+    -> Dict String Generate.SourceFile
+    -> Task FileSystem.Error (Dict String Generate.SourceFile)
+readImported src paths modules found =
+    case
+        List.map (\name -> String.replace "." "/" name ++ ".elm") modules
+            |> Set.fromList
+            |> Set.filter (\path -> Set.member path paths && not (Dict.member path found))
+            |> Set.toList
+    of
+        [] ->
+            Task.succeed found
+
+        new ->
+            List.map (\path -> readText (src ++ "/" ++ path) |> Task.map (Generate.SourceFile path)) new
+                |> Task.sequence
                 |> Task.andThen
-                    (\( runtime, sources ) ->
-                        case f.freezeLocal of
-                            Just runningDir ->
-                                elmFiles runningDir ""
-                                    |> Task.andThen
-                                        (List.map
-                                            (\p ->
-                                                readText (runningDir ++ "/" ++ p) |> Task.map (Generate.SourceFile p)
-                                            )
-                                            >> Task.sequence
-                                        )
-                                    |> Task.andThen
-                                        (\running ->
-                                            case Generate.freezeLocal f.options running sources of
-                                                Err problems ->
-                                                    Task.succeed problems
-
-                                                Ok outputs ->
-                                                    -- In place of the copies there were.
-                                                    sources
-                                                        |> List.filter (\file -> Generate.isLocalCopyPath file.path)
-                                                        |> List.map
-                                                            (\file ->
-                                                                FileSystem.remove
-                                                                    { recursive = False }
-                                                                    (Path.fromPosixString (f.src ++ "/" ++ file.path))
-                                                            )
-                                                        |> Task.sequence
-                                                        |> Task.andThen
-                                                            (\_ ->
-                                                                outputs
-                                                                    |> List.map (writeIfChanged f.src)
-                                                                    |> Task.sequence
-                                                            )
-                                                        |> Task.andThen
-                                                            (\_ ->
-                                                                Stream.logLine
-                                                                    ("wire: wrote "
-                                                                        ++ String.join ", " (List.map .path outputs)
-                                                                    )
-                                                                    env.stdout
-                                                            )
-                                                        |> Task.map (\_ -> [])
-                                        )
-
-                            Nothing ->
-                                runOther f env runtime sources
+                    (\files ->
+                        readImported src
+                            paths
+                            (List.concatMap (\file -> importedModules file.source) files)
+                            (List.foldl (\file -> Dict.insert file.path file) found files)
                     )
-                |> Task.onError (\e -> Task.succeed [ FileSystem.errorToString e ])
-                |> Task.andThen
-                    (\problems ->
-                        if List.isEmpty problems then
-                            Task.succeed ()
+
+
+importedModules : String -> List String
+importedModules source =
+    String.lines source
+        |> List.filterMap
+            (\line ->
+                case String.words line of
+                    "import" :: name :: _ ->
+                        -- A frozen module's text can have a whole other module in a string.
+                        if String.startsWith "Evergreen." name then
+                            Just name
 
                         else
-                            fail env problems
-                    )
+                            Nothing
+
+                    _ ->
+                        Nothing
+            )
 
 
 runOther : Flags -> System.Environment -> String -> List Generate.SourceFile -> Task FileSystem.Error (List String)
@@ -493,6 +602,21 @@ flags args =
                                     , version = Dict.get "version" d |> Maybe.andThen String.toInt
                                     , freezeLocal = Dict.get "freeze-local" d
                                     , migrationOf = Dict.get "migration-of" d
+                                    , migrationFrom =
+                                        Maybe.map2
+                                            (\from structures ->
+                                                { from =
+                                                    case String.toInt from of
+                                                        Just version ->
+                                                            Generate.FromVersion version
+
+                                                        Nothing ->
+                                                            Generate.FromLocal
+                                                , structures = structures
+                                                }
+                                            )
+                                            (Dict.get "migration-from" d)
+                                            (Dict.get "structures" d)
                                     , cache = Dict.get "cache" d
                                     }
                                 )

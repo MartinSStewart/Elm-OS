@@ -72,7 +72,7 @@ use std::time::{Duration, Instant};
 use crate::elm;
 
 const PARTITION_NAME: &str = crate::disks::DATA;
-const MOUNT_POINT: &str = "/data";
+pub const MOUNT_POINT: &str = "/data";
 const SYNC_DELAY: Duration = Duration::from_secs(1);
 /// The list of logged messages that replays leave out.
 const SKIPPED: &str = "skipped";
@@ -238,6 +238,17 @@ impl Disk<'_> {
         }
         !self.0.failed
     }
+    /// Puts the file `from`, whole and fsynced, in `to`'s place. For one too big to write on
+    /// this thread.
+    pub fn replace(&mut self, from: &str, to: &str) -> bool {
+        if !self.0.failed {
+            let done = std::fs::rename(Self::path(from), Self::path(to)).and_then(|()| File::open(MOUNT_POINT)?.sync_all());
+            if let Err(err) = done {
+                self.0.fail(format!("replacing {to}: {err}"));
+            }
+        }
+        !self.0.failed
+    }
     /// Drops every logged message (the numbers carry on).
     pub fn empty_log(&mut self) -> bool {
         if let Some(log) = &mut self.0.log {
@@ -276,6 +287,11 @@ pub fn stop_saving(why: String) {
     LOGGING.store(false, Ordering::SeqCst);
     *NOT_SAVING.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.clone());
     send(Op::Run(Box::new(move |w: &mut Writer| w.fail(why))));
+}
+
+/// Whether what the program saves reaches the data disk (see `stop_saving`).
+pub fn is_saving() -> bool {
+    is_mounted() && NOT_SAVING.lock().unwrap_or_else(|e| e.into_inner()).is_none()
 }
 
 /// Tells Elm how full the data disk is and whether it is written to (ToElm::Storage):

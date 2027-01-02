@@ -31,10 +31,10 @@
 //!   1. It sends the program {"t":"switching","to":NAME}. The program writes a
 //!      snapshot and answers {"t":"switchReady"} (Persist.elm), and shows "Upgrade
 //!      to NAME in progress" on the one more frame it gets. Everything else waits.
-//!   2. It stops the program, keeps a copy of its snapshot, and starts the new build,
-//!      which migrates the snapshot if its Model's types are newer (Evergreen).
+//!   2. It stops the program, keeps a copy of its snapshot, migrates the snapshot if the new
+//!      build's Model is of newer types (migration.rs), and starts that build.
 //!   3. Once the new build has drawn a frame, it is the current one (programs/current).
-//!      If it exits first, or draws nothing for 30 seconds, the snapshot copy is put
+//!      If the migration fails, it exits first, or draws nothing for 90 seconds, the snapshot copy is put
 //!      back and the old build started again.
 //!
 //! A build on the data disk that fails to draw its first frame three times running
@@ -70,6 +70,8 @@ use crate::programs::{self, Build};
 const MAX_QUEUE: usize = 10_000;
 /// A program that ran this long before exiting counts as having worked.
 const RAN_WELL: Duration = Duration::from_secs(30);
+/// How long the save's migration to a new build's types can take (migration.rs), until that build starts.
+const MIGRATED_WITHIN: Duration = Duration::from_secs(300);
 /// How long a new build has to draw its first frame: it may be hundreds of MB, read from a
 /// USB stick, and replays the log. Node also compiles a JavaScript build (build.rs's quick
 /// build) first. One that exits goes back to the old build at once.
@@ -694,7 +696,21 @@ fn supervise() {
         let mut drawn = false;
         output().clear();
         let oom_kills = crate::memory::elm_oom_kills();
-        let ended = match spawn(&build) {
+        // A save of older types, so that the program can read it (migration.rs).
+        let migrated = if crate::persist::is_saving() { crate::migration::before_start(&build) } else { Ok(()) };
+        if let Err(why) = &migrated {
+            log!("host", "the saved Model couldn't be migrated for {}: {why}", programs::describe(&build));
+        }
+        // In a switch it goes back to the build before, which reads the save as it is.
+        let give_up = migrated.is_err() && state().switch.is_some();
+        if migrated.is_err() && !give_up {
+            crate::persist::stop_saving(format!(
+                "the data saved before couldn't be migrated for {}, and it mustn't save over it",
+                programs::describe(&build)
+            ));
+        }
+        let spawned = if give_up { Err(std::io::Error::other("no save it can read")) } else { spawn(&build) };
+        let ended = match spawned {
             Ok((mut child, stream)) => {
                 let (done_tx, done_rx) = std::sync::mpsc::channel();
                 if let Some(stderr) = child.stderr.take() {
@@ -946,7 +962,15 @@ fn switch(expected: Option<&Build>, name: String) -> bool {
     link().ready.notify_all();
 
     // 3. Its first frame, or back to the old build (after_switch).
-    let new = wait_until(Duration::from_secs(10), |s| (s.program != old && s.to_elm.is_some()).then_some(s.program));
+    //    Before it starts, its migration runs, if it needs one.
+    let new = wait_until(MIGRATED_WITHIN, |s| {
+        if s.switch.is_none() {
+            Some(None) // rolled back
+        } else {
+            (s.program != old && s.to_elm.is_some()).then_some(Some(s.program))
+        }
+    })
+    .flatten();
     let drawn = wait_until(FIRST_FRAME_WITHIN, |s| {
         if s.switch.is_none() {
             Some(false) // rolled back

@@ -14,6 +14,7 @@
 #   make GPU=0      leave Mesa out: CPU rendering only, and an 18 MB initramfs
 #   make test-persist  boot twice with a power cut between: the Model must come back
 #   make test-switch   switch to another build of the Elm program without restarting
+#   make test-migration  bring an older save to this build, and a migration that fails
 #   make test-build    build the Elm program again on Elm OS (Code app) and switch to it
 #   make test-update   follow the deployed branch, against a stand-in for GitHub
 #   make measure-frames  how long Elm takes to answer a frame, in QEMU (MEASURE_GPU=1 for virgl)
@@ -163,7 +164,7 @@ PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_L
                         $(wildcard $(RT)/project/*.a))
 
 .PHONY: rules rules-fix bench-audio bench-echo new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration elm-tests test-wire same-messages test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
-        usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
+        usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-migration test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-jvm dev-check bench
 
 all: $(BUILD)/bzImage $(BUILD)/initramfs.cpio $(BUILD)/initramfs-qemu.cpio | check-fresh
@@ -548,6 +549,13 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
 	cd $(BUILD)/wire-test && $(ECO) make src/ElmOs.elm --output=/dev/null && \
 	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) $(ELM_TEST)
+	# The migration program for version 1's Model compiles, with just what it needs.
+	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/migration/src --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg \
+	  --migration-from 1 --structures $(BUILD)/wire-test/src/version-structures
+	cp elm/elm.json $(BUILD)/wire-test/migration/
+	cd $(BUILD)/wire-test/migration && $(ECO) make src/Migration.elm --optimize --output=migration.js
+	test ! -e $(BUILD)/wire-test/migration/src/WireApp.elm
 	# Freezing a parent module and its child modules (tools/wire/test/freeze) must give
 	# frozen modules that import only what they use, or they can import each other.
 	rm -rf $(BUILD)/wire-freeze-test && cp -r tools/wire/test/freeze $(BUILD)/wire-freeze-test
@@ -610,8 +618,8 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	# A build made on the computer whose Model's types aren't the running build's
 	# (host/init/src/build.rs): --freeze-local copies the running types as Evergreen.Local
 	# and the new ones as Evergreen.LocalNew, sharing what didn't change, and drafts the
-	# migration, whose hole (Int became Float) is filled in here; the program compiles,
-	# reading a snapshot of the running types through it (ElmOs.codecs.local).
+	# migration, whose hole (Int became Float) is filled in here. Then the program compiles,
+	# and so does the migration program, from the one's types to the other's.
 	rm -rf $(BUILD)/wire-local && mkdir -p $(BUILD)/wire-local
 	cp -r $(BUILD)/wire-test/in $(BUILD)/wire-local/running && cp -r $(BUILD)/wire-test/in $(BUILD)/wire-local/in
 	cp elm/elm.json $(BUILD)/wire-local/
@@ -626,7 +634,11 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	sed -i 's/Unimplemented {-.*-} //' $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
 	$(BUILD)/wire-tool --src $(BUILD)/wire-local/in --out $(BUILD)/wire-local/src --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
-	grep -q "local = Just" $(BUILD)/wire-local/src/ElmOs.elm
+	$(BUILD)/wire-tool --src $(BUILD)/wire-local/in --out $(BUILD)/wire-local/migration/src --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg \
+	  --migration-from local --structures $(BUILD)/wire-local/src/version-structures
+	cp elm/elm.json $(BUILD)/wire-local/migration/
+	cd $(BUILD)/wire-local/migration && $(ECO) make src/Migration.elm --optimize --output=migration.js
 	test "$$(cat $(BUILD)/wire-local/src/types-changed)" = yes
 	cd $(BUILD)/wire-local && $(ECO) make src/ElmOs.elm --output=/dev/null
 	@echo "passed: test-wire" $(SAY)
@@ -676,7 +688,7 @@ $(BUILD)/model-version: FORCE
 # its manifest, in build/release.
 # check-migration first, alone, so that when it fails it's the one thing said.
 release: check-migration
-	+$(MAKE) $(BUILD)/elm $(BUILD)/host-version
+	+$(MAKE) $(BUILD)/elm $(BUILD)/host-version $(BUILD)/evergreen.gz
 	tools/release.sh
 
 # The host is Rust (host/): /init, elmos-gpu and elmos-video.
@@ -756,14 +768,20 @@ $(NODE_TARBALL): versions.mk
 	echo "$(NODE_SHA256)  $@" | sha256sum -c --quiet || { echo "$@ doesn't match NODE_SHA256 in versions.mk"; rm -f $@; exit 1; }
 	touch $@
 
+# The sources of the frozen versions, which the host compiles the migration of a save from
+# (host/init/src/migration.rs). Only changes when they do, so that tools.fs isn't made again.
+$(BUILD)/evergreen.gz: $(BUILD)/wire/.done tools/pack.py
+	python3 -I tools/pack.py $@.new elm/src:Evergreen elm/src:Snapshot.elm elm/src:Wire.elm $(BUILD)/wire/src:version-structures > /dev/null
+	cmp -s $@.new $@ && rm $@.new || mv $@.new $@
+
 # After elm.o, so that every package elm.json names is downloaded and compiled, but not
 # remade when only the Elm code changes: `make run` would spend 10 s on it each time.
 $(BUILD)/tools.fs: $(BUILD)/wire-tool $(BUILD)/libelmos_link.a $(BUILD)/link-args elm/elm.json \
                    scripts/make-tools-fs.sh tools/copy-libs.sh $(BUILD)/source-date $(TOOLS_ECO_ROOT)/bin/eco \
-                   $(NODE_TARBALL) $(ALPINE)/.done | $(BUILD)/elm.o
+                   $(NODE_TARBALL) $(ALPINE)/.done $(BUILD)/evergreen.gz | $(BUILD)/elm.o
 	@echo "Making the tools partition (eco, Node and their libraries, about 750 MB)" $(SAY)
 	scripts/make-tools-fs.sh $(TOOLS_ECO_ROOT) elm/elm.json $(BUILD)/wire-tool $(BUILD)/libelmos_link.a $(BUILD)/link-args \
-	  $(NODE_TARBALL) $(ALPINE)/root $@ > /dev/null
+	  $(BUILD)/evergreen.gz $(NODE_TARBALL) $(ALPINE)/root $@ > /dev/null
 
 
 $(BUILD)/tools-qemu.img: $(BUILD)/tools.fs scripts/make-tools-image.sh
@@ -1057,6 +1075,10 @@ test-switch: all $(BUILD)/data-empty.img | check-run-deps
 test-build: all $(BUILD)/tools-qemu.img | check-run-deps check-usb-deps
 	python3 scripts/test-build.py
 
+# A save of older types on a newer build, and a migration that fails (see the script).
+test-migration: all $(BUILD)/data-empty.img $(BUILD)/tools-qemu.img | check-run-deps check-usb-deps
+	python3 scripts/test-migration.py
+
 # The error screen: a crash loop, a hang, and panics in /init (see the script).
 test-errors: all $(BUILD)/data-empty.img | check-run-deps
 	python3 scripts/test-errors.py
@@ -1136,7 +1158,7 @@ $(BUILD)/elmos-dev: $(DEV_SRC)
 # The program's assets (elm/assets) are where `make` made them.
 DEV_RUN = ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/assets/assets) \
           $(BUILD)/elmos-dev --size $(DEV_SIZE) --data $(DEV_DATA) --commit "$$(git describe --always --dirty 2>/dev/null)" \
-            --watch elm/src --watch elm/elm.json --watch elm/assets
+            --watch elm/src --watch elm/elm.json --watch elm/assets --eco $(ECO_BIN)
 
 dev: $(BUILD)/elm.js $(BUILD)/elmos-dev
 	$(DEV_RUN) --rebuild '$(MAKE) -s --no-print-directory $(BUILD)/elm.js' $(BUILD)/elm.js
@@ -1373,5 +1395,5 @@ MAKEFLAGS += -s --no-print-directory
 SAY = >>"$$ELMOS_SAY"
 SHELL := $(CURDIR)/tools/quiet-sh
 eco migration refresh docker run run-cpu run-usb test test-gpu test-usb test-displays test-persist \
-test-switch test-build test-errors test-update test-install run-install measure-frames usb-write dev dev-native bench: private SHELL := /bin/sh
+test-switch test-migration test-build test-errors test-update test-install run-install measure-frames usb-write dev dev-native bench: private SHELL := /bin/sh
 endif

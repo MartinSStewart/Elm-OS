@@ -12,7 +12,7 @@ import Bytes.Decode as BD
 import Bytes.Encode as BE
 import ElmOs
 import Expect
-import Persist
+import Migrations
 import Test exposing (Test)
 import WireFuzz
 
@@ -77,7 +77,7 @@ versionTests v =
                            )
                     )
                     (\encoder ->
-                        migrateFrom ElmOs.codecs k last (BE.encode encoder)
+                        migrateFrom k last (BE.encode encoder)
                             |> Maybe.andThen
                                 (\bytes ->
                                     if ElmOs.codecs.version == last then
@@ -112,7 +112,7 @@ keepsData v =
                         bytes =
                             BE.encode encoder
                     in
-                    ElmOs.codecs.migrate k bytes
+                    Migrations.migrate k bytes
                         |> Maybe.andThen project
                         |> Maybe.map byteList
                         |> Expect.equal (Just (byteList bytes))
@@ -123,15 +123,16 @@ keepsData v =
             []
 
 
-{-| As Persist.restore migrates a snapshot.
+{-| One version at a time. The migration program (Snapshot.migrate) does the steps in between without
+encoding what they give.
 -}
-migrateFrom : Persist.Codecs model -> Int -> Int -> Bytes -> Maybe Bytes
-migrateFrom codecs version last model =
+migrateFrom : Int -> Int -> Bytes -> Maybe Bytes
+migrateFrom version last model =
     if version >= last then
         Just model
 
     else
-        codecs.migrate version model |> Maybe.andThen (migrateFrom codecs (version + 1) last)
+        Migrations.migrate version model |> Maybe.andThen (migrateFrom (version + 1) last)
 
 
 byteList : Bytes -> List Int

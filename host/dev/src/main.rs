@@ -36,8 +36,8 @@
 //! `make build/elm`), it watches the Elm code (--watch) and runs the command on every
 //! change. When the build works, it switches to it the way /init switches builds
 //! (ToElm::Switching: the program writes a snapshot, then the new build starts from
-//! it), so the Model carries over, migrated if its types changed (read as it is, in a
-//! draft build). A program that crashes is started again, after a pause that grows
+//! it), so the Model carries over, migrated first if its types changed (`migrate`; read as
+//! it is, in a draft build). A program that crashes is started again, after a pause that grows
 //! while it keeps crashing; after five quick crashes it waits for the next change.
 
 /// Which build `program` is, for workers.rs: when it was built.
@@ -130,11 +130,13 @@ struct Options {
     rebuild: Option<String>,
     watch: Vec<PathBuf>,
     commit: String,
+    /// eco, to compile a migration with (`migrate`).
+    eco: Option<PathBuf>,
 }
 
 fn usage() -> ! {
     eprintln!(
-        "usage: elmos-dev [--size WxH[,WxH...]] [--data DIR] [--rebuild COMMAND --watch PATH...] [--commit TEXT] PROGRAM\n\
+        "usage: elmos-dev [--size WxH[,WxH...]] [--data DIR] [--rebuild COMMAND --watch PATH...] [--commit TEXT] [--eco ECO] PROGRAM\n\
          \n\
          Runs PROGRAM (an Elm OS Elm program, build/elm) in a window. `make dev` runs it\n\
          with the right arguments; see host/dev/src/main.rs."
@@ -150,6 +152,7 @@ fn options() -> Options {
         rebuild: None,
         watch: Vec::new(),
         commit: "dev".into(),
+        eco: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -168,6 +171,7 @@ fn options() -> Options {
             "--rebuild" => o.rebuild = Some(value()),
             "--watch" => o.watch.push(PathBuf::from(value())),
             "--commit" => o.commit = value(),
+            "--eco" => o.eco = Some(PathBuf::from(value())),
             "-h" | "--help" => usage(),
             _ if a.starts_with('-') => usage(),
             _ => o.program = PathBuf::from(a),
@@ -291,8 +295,38 @@ impl Runner {
             .collect()
     }
 
+    /// Makes the save one the program can read, if it is of an older version's types, as Elm OS
+    /// does (host/init/src/migration.rs), with the tools `make` built it with.
+    fn migrate(&mut self) {
+        use common::migration;
+        let (Some(eco), Some(Some(data))) = (&self.o.eco, common::msglog::peek_snapshot(&self.data.join("snapshot"))) else { return };
+        let versions = Path::new("build/wire/src/version-structures");
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
+        let Some(version) = migration::version_to_migrate(&data, &read(Path::new("build/wire/src/model-structure")), &read(versions)) else {
+            return;
+        };
+        log!("dev", "the saved Model is version {version}'s: migrating it");
+        let tools = migration::Tools { eco: eco.clone(), home: None, wire_tool: "build/wire-tool".into(), elm_json: "elm/elm.json".into() };
+        let work = self.run_dir.join("migration");
+        let js = self.run_dir.join("migration.js");
+        let assets = std::env::var_os("ECO_LARGE_DATA_ASSETS").map(PathBuf::from).unwrap_or_default();
+        let large = migration::LargeData { dir: &self.data.join(protocol::LARGE_DATA_DIR), assets: &assets };
+        let migrated = migration::compile(&tools, Path::new("elm/src"), versions, migration::From::Version(version), &work, &|_| {})
+            .and_then(|program| std::fs::write(&js, program).map_err(|e| e.to_string()))
+            .and_then(|()| migration::run(Path::new("node"), &js, &data, &large, &work))
+            .and_then(|new| {
+                let file = common::msglog::frame_snapshot_with_large(&new.data, &new.large);
+                common::msglog::write_atomically(&self.data.join("snapshot"), &file).map_err(|e| e.to_string())
+            });
+        match migrated {
+            Ok(()) => log!("dev", "migrated the saved Model"),
+            Err(e) => log!("dev", "couldn't migrate the saved Model, so the program starts afresh and keeps it as snapshot-unreadable: {e}"),
+        }
+    }
+
     fn start(&mut self) {
         self.start_at = None;
+        self.migrate();
         let (child, stream) = match program::spawn(&self.o.program, &self.run_dir) {
             Ok(x) => x,
             Err(e) => {

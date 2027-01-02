@@ -141,7 +141,7 @@ def type_checked(text):
         before = focused_text()
         for _ in range(3):
             type_text(ch)
-            end = time.time() + 20
+            end = time.time() + 120
             while time.time() < end and focused_text() == before:
                 time.sleep(0.2)
             if focused_text() != before:
@@ -164,9 +164,9 @@ def code_fact(check, what, timeout=60, since=0):
 
 
 def scroll_to(label):
-    """Scrolls the Code app's list of modules (under the pointer, over "Bounds", a module with no submodules) down
+    """Scrolls the Code app's list of modules (under the pointer, over "AesGcm", a module with no submodules) down
     until the module button `label` shows."""
-    x, y = facts.button("Bounds")
+    x, y = facts.button("AesGcm")
     move(x, y)
     for _ in range(200):
         if any(not b["textBox"] and b["label"] == label for b in facts.get("buttons") or []):
@@ -196,10 +196,18 @@ def wait_idle():
 def open_module(name):
     """Opens the module `name` with the search over the modules (Shift twice): at about a
     frame a second without KVM, the scrolled tree of modules moves under the pointer.
-    The search needs the focus in the code, so first Bounds (at the top of the tree)."""
+    The search needs the focus in the code, so first AesGcm (at the top of the tree)."""
     if (facts.get("code") or {}).get("module") != name:
-        press("Bounds")
-        code_fact(lambda c: c["module"] == "Bounds", "Bounds to be open", timeout=600)
+        # A click can be lost while frames take seconds, as keys can.
+        for _ in range(5):
+            press("AesGcm")
+            end = time.time() + 120
+            while time.time() < end and facts.get("code")["module"] != "AesGcm":
+                time.sleep(0.5)
+            if facts.get("code")["module"] == "AesGcm":
+                break
+        else:
+            fail("clicking AesGcm never opened it")
     facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the code to have the focus")
     wait_idle()
     if facts.get("code")["module"] == name:
@@ -207,7 +215,7 @@ def open_module(name):
     for _ in range(5):
         keys("shift")
         keys("shift")
-        try_until = time.time() + 30
+        try_until = time.time() + 120
         while time.time() < try_until and focused_text() != "":
             time.sleep(0.5)
         if focused_text() == "":
@@ -311,8 +319,7 @@ press("Build and run")
 wait_for("[host] switched to build local-js-", timeout=10 * 60, since=mark)
 quick = re.search(r"\[host\] switched to build (local-js-[0-9a-f]+)", serial()[mark:]).group(1)
 after = serial().rindex("[host] switching from")
-MIGRATED = "persist: migrated the Model with the migration made on this computer"
-wait_for(MIGRATED, timeout=120, since=after)
+wait_for("[migration] migrated the saved Model", timeout=120, since=after)
 code_fact(lambda c: "Sprite" in c["edited"] and "Evergreen.Migrate.Local" in c["edited"],
           "the quick build to still have Sprite and the migration saved", since=after)
 print(f"made quick build {quick} on Elm OS with the migration and switched to it; the Model was migrated")
@@ -333,7 +340,7 @@ print(f"the boot after a power cut ran {quick} again, with the Model")
 # ---- 4. built again: the quick build, then the native one, with the Model
 
 # The Model kept the Code app open (the toolbar button would close it).
-if not any(b["label"] == "Bounds" for b in facts.get("buttons") or []):
+if not any(b["label"] == "AesGcm" for b in facts.get("buttons") or []):
     press("Code")
 replace_in_sprite("| Strikethrough | Extra", "| Strikethrough | Extra -- for test-build",
                   "    | Strikethrough | Extra -- for test-build\n")

@@ -49,6 +49,7 @@ mod install;
 mod memory;
 mod microphone;
 mod midi;
+mod migration;
 mod net;
 mod persist;
 mod programs;

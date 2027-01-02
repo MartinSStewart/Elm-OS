@@ -30,8 +30,8 @@
 //!      Evergreen/Migrate/Local.elm. Without one, or with `Unimplemented` holes left in
 //!      it, the build stops with BuildStatus::MigrationNeeded: the migration to fill in
 //!      (tools/wire's draft, or the one sent). Elm OS never commits these: they carry
-//!      the Model over once, and Persist.elm reads a snapshot of the running build's
-//!      types with them. The build's manifest says `typesChanged` when its types aren't
+//!      the Model over once. Either migration is compiled as a program of its own, which
+//!      runs before the new build starts (migration.rs). The build's manifest says `typesChanged` when its types aren't
 //!      its version's (Evergreen), so a deployed build couldn't read its Model (update.rs).
 //!      A running build from before there were structures has only model-shape, the
 //!      types with their names, which is compared then.
@@ -63,9 +63,11 @@ use std::time::Instant;
 
 use protocol::{BuildStatus, ToElm};
 
-use crate::{elm, persist, programs};
+pub use common::migration::{structure_line, structure_version};
 
-const TOOLS: &str = "/tools";
+use crate::{elm, migration, persist, programs};
+
+pub const TOOLS: &str = "/tools";
 const TOOLS_PARTITION: &str = crate::disks::TOOLS;
 const WORK: &str = "/run/elmos-build";
 /// Where the sources and eco's cache (wire/eco-stuff) go when the data disk has room:
@@ -310,6 +312,8 @@ struct Quick {
     wire: PathBuf,
     /// Whether the Model's types aren't those of its version (a migration made here).
     types_changed: bool,
+    /// The program that migrates the running build's Model to this one's types, when they differ.
+    migration: Option<Vec<u8>>,
     /// The commit the sources' BuildInfo.elm names (the Code app's, see `built_from`).
     commit: Option<String>,
 }
@@ -320,6 +324,28 @@ struct Quick {
 /// `Unimplemented {- why -}`. Its comments name the word too, so the word alone isn't one.
 fn has_holes(migration: &str) -> bool {
     migration.contains("Unimplemented {-")
+}
+
+/// The migration a build made from `sources` needs, as `step` of its build (None when it reads
+/// the running build's Model as it is): that from the running build's version, or the one made on this
+/// computer if `local`.
+fn compile_migration(shape: &Shape, sources: &Path, wire: &Path, local: bool) -> Result<Option<Vec<u8>>, Failure> {
+    let running_structure = programs::model_structure(&elm::running_build()).unwrap_or_default();
+    let ours = shape.structure.as_deref().unwrap_or_default();
+    let from = if local {
+        common::migration::From::Local
+    } else if structure_line(&running_structure) == structure_line(ours) {
+        return Ok(None);
+    } else {
+        // migrates_by_versions: same_types said the types are those of its version.
+        match structure_version(&running_structure) {
+            Some(version) => common::migration::From::Version(version),
+            None => return Ok(None),
+        }
+    };
+    let step = "Compiling the migration of your saved data";
+    running(step);
+    migration::compile(from, sources, &wire.join("src/version-structures")).map(Some).map_err(|e| fail(step, e))
 }
 
 fn quick_build(request: Request) -> Result<Quick, Failure> {
@@ -379,7 +405,8 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
     running("Writing the Model's codecs");
     run("Writing the Model's codecs", &mut wire_tool(&["--draft", "yes"]))?;
     let mut shape = read_shape()?;
-    if !same_types(&shape)? {
+    let needs_local = !same_types(&shape)?;
+    if needs_local {
         // The running build's types, frozen, and a migration from them (see the top).
         let step = "Writing the migration from the running build's types";
         running(step);
@@ -420,10 +447,11 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
     // with types of its own has the same types as it, so needs no migration, but no
     // version's build can read its Model either.
     let types_changed = own_types(&shape);
+    let migration = compile_migration(&shape, &src, &wire, needs_local)?;
 
     if !Path::new(elm::NODE).exists() {
         log!("build", "no {}: an older tools partition, so no quick build", elm::NODE);
-        return Ok(Quick { name: None, shape, js_hash: String::new(), wire, types_changed, commit });
+        return Ok(Quick { name: None, shape, js_hash: String::new(), wire, types_changed, migration, commit });
     }
     running("Compiling the quick build");
     let js = work.join("elm.js");
@@ -442,7 +470,7 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
         if programs::is_js(&running_build) {
             // This quick build is running already (its native build was stopped, say):
             // only the native build is left to do.
-            return Ok(Quick { name: None, shape, js_hash, wire, types_changed, commit });
+            return Ok(Quick { name: None, shape, js_hash, wire, types_changed, migration, commit });
         }
         return Err(fail("Installing the quick build", "This build is the one running already: nothing changed."));
     }
@@ -453,9 +481,11 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
         // a build whose assets' types changed, which only a computer's `make` can remake).
         programs::copy_assets(&running_build, &name).map_err(|e| fail("Installing the quick build", format!("copying the assets: {e}")))?;
         give_pictures(&name).map_err(|e| fail("Installing the quick build", format!("copying the pictures: {e}")))?;
+        programs::set_migration(&name, migration.as_deref())
+            .map_err(|e| fail("Installing the quick build", format!("saving the migration: {e}")))?;
         programs::install_js(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the quick build", e.to_string()))?;
     }
-    Ok(Quick { name: Some(name), shape, js_hash, wire, types_changed, commit })
+    Ok(Quick { name: Some(name), shape, js_hash, wire, types_changed, migration, commit })
 }
 
 /// Gives build `name` the files of the pictures saved in Paint and the Vector editor that
@@ -691,6 +721,9 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
     let manifest = manifest(&quick.shape, &quick.js_hash, quick.types_changed, quick.commit.as_deref());
     programs::copy_assets(&elm::running_build(), &name).map_err(|e| fail("Installing the build", format!("copying the assets: {e}")))?;
     give_pictures(&name).map_err(|e| fail("Installing the build", format!("copying the pictures: {e}")))?;
+    // For when the quick build couldn't be switched to: then the Model is still the older types'.
+    programs::set_migration(&name, quick.migration.as_deref())
+        .map_err(|e| fail("Installing the build", format!("saving the migration: {e}")))?;
     programs::install(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the build", e.to_string()))?;
     Ok(name)
 }
@@ -823,8 +856,8 @@ fn same_types(shape: &Shape) -> Result<bool, Failure> {
 /// Whether the frozen versions' own migrations (Evergreen.Migrate.V<n>, made with
 /// `make migration` elsewhere and committed) carry the running build's Model over: the
 /// running build's types are those of its version as these sources froze it, and this
-/// build's types are those of its newer version. Persist.elm then reads the snapshot by
-/// that chain, so no migration made on the computer is needed. Not when the running
+/// build's types are those of its newer version. The migration program (migration.rs) is then
+/// made of that chain, so no migration made on the computer is needed. Not when the running
 /// build's types are its own (a build made on the computer with a local migration), nor
 /// when these sources changed the types again after their newest version.
 fn migrates_by_versions(running: &str, ours: &str, versions: &str) -> bool {
@@ -847,23 +880,13 @@ fn own_types(shape: &Shape) -> bool {
     newest.and_then(|v| frozen_structure(versions, v)) != Some(structure)
 }
 
-/// The version in a model-structure file: its first line (a draft's is one past the
-/// newest frozen version, which a later commit may freeze with other types).
-pub fn structure_version(text: &str) -> Option<u64> {
-    text.lines().next().and_then(|l| l.trim().parse::<u64>().ok())
-}
-
-/// The structure version `v` was frozen with, from a version-structures file
-/// ("<k> structure;..." a line).
+/// The structure version `v` was frozen with, from a version-structures file.
 pub fn frozen_structure(versions: &str, v: u64) -> Option<&str> {
-    versions.lines().find_map(|l| {
-        let (k, structure) = l.split_once(' ')?;
-        (k.parse::<u64>().ok()? == v).then_some(structure.trim())
-    })
+    common::migration::frozen_structures(versions).find(|(k, _)| *k == v).map(|(_, structure)| structure)
 }
 
 /// Whether a build with model-structure `reader`, and version-structures `versions`,
-/// reads the Model a build with model-structure `saved` saved, as Persist.elm does: of
+/// reads the Model a build with model-structure `saved` saved, once migrated if need be: of
 /// the very same types, or of the types a version up to its own was frozen with (the
 /// chain of migrations). A draft's or a local build's Model, whose version number
 /// claims types it hasn't got, isn't.
@@ -876,12 +899,6 @@ pub fn reads_model_of(reader: &str, versions: &str, saved: &str) -> bool {
         (Some(ours), Some(theirs)) => theirs <= ours && frozen_structure(versions, theirs) == Some(saved_structure),
         _ => false,
     }
-}
-
-/// The structure in a model-structure file (or local-structure): its line that starts
-/// with "structure;", without the version line before it.
-pub fn structure_line(text: &str) -> Option<&str> {
-    text.lines().find(|l| l.starts_with("structure;"))
 }
 
 /// The differences between two model-shape files, a line each, for people: types

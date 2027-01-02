@@ -11,16 +11,18 @@
 #              and eco's registry, so a build never goes to the network
 #   wire-tool, elm.json (with no test dependencies), libelmos_link.a, link-args
 #              (see build.rs)
+#   evergreen.gz  the sources of the old versions of the Model's types and their migrations
+#              (tools/pack.py), from which host/init/src/migration.rs compiles the one a save needs
 #   node/bin/node   Node.js, for the quick JavaScript build build.rs runs while the native
 #              one is made, with the shared libraries it needs (from Alpine) in node/lib and
 #              node/usr/lib, where it finds them itself (patchelf)
 #
-#   usage: scripts/make-tools-fs.sh ECO_ROOT ELM_JSON WIRE_TOOL LINK_LIB LINK_ARGS NODE_TARBALL ALPINE_ROOT OUT.img
+#   usage: scripts/make-tools-fs.sh ECO_ROOT ELM_JSON WIRE_TOOL LINK_LIB LINK_ARGS EVERGREEN NODE_TARBALL ALPINE_ROOT OUT.img
 #
 # ECO_ROOT holds bin/eco, lib/eco-runtime, share and home/.eco (tools/build-patched-eco.sh's
 # layout). Prints the filesystem's size in MiB on stdout.
 set -eu
-eco=$1 elm_json=$2 wire=$3 link_lib=$4 link_args=$5 node=$6 alpine=$7 out=$8
+eco=$1 elm_json=$2 wire=$3 link_lib=$4 link_args=$5 evergreen=$6 node=$7 alpine=$8 out=$9
 root=$(cd "$(dirname "$out")" && pwd)/$(basename "$out").root
 rm -rf "$root" "$out"
 mkdir -p "$root/eco/bin" "$root/eco/lib" "$root/sysroot" "$root/home/.eco/0.3.0/packages"
@@ -113,6 +115,7 @@ MESA=0 "$(dirname "$0")/../tools/copy-libs.sh" "$alpine" "$root/node" "$root/nod
 patchelf --set-interpreter /tools/node/lib/ld-musl-x86_64.so.1 --set-rpath /tools/node/usr/lib:/tools/node/lib "$root/node/bin/node"
 cp "$link_lib" "$root/libelmos_link.a"
 cp "$link_args" "$root/link-args"
+cp "$evergreen" "$root/evergreen.gz"
 
 # Room for what's there, plus a little: nothing writes to it.
 mib=$(( $(du -sm "$root" | cut -f1) * 105 / 100 + 16 ))

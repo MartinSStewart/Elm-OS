@@ -1,4 +1,4 @@
-module WireGen.Generate exposing (Options, Parsed, SourceFile, freeze, freezeLocal, generate, isLocalCopyPath, isLocalPath, messageTypes, messageTypesProblem, migrationOf, placeholder)
+module WireGen.Generate exposing (Migrating, MigrationFrom(..), Options, Parsed, SourceFile, freeze, freezeLocal, generate, generateMigration, isLocalCopyPath, isLocalPath, messageTypes, messageTypesProblem, migrating, migrationModules, migrationOf, placeholder)
 
 {-| Writes encoders and decoders for the types the Model is made of (the Msg isn't saved:
 the host logs its own messages, see elm/src/Persist.elm),
@@ -288,9 +288,7 @@ placeholder options files =
                            , "    , modelDecoder = " ++ failing
                            , "    , version = 0"
                            , "    , modelShape = \"\""
-                           , "    , versionShape = \\_ -> Nothing"
-                           , "    , migrate = \\_ _ -> Nothing"
-                           , "    , local = Nothing"
+                           , "    , draftOf = Nothing"
                            , "    }"
                            , ""
                            ]
@@ -375,7 +373,7 @@ forbiddenNamesUsed options files =
     let
         written : List String
         written =
-            [ options.entry, largeDataModule, fuzzModule ]
+            [ options.entry, largeDataModule, fuzzModule, migrationsModule, migrationProgram ]
 
         restrictions : List Restricted
         restrictions =
@@ -523,6 +521,7 @@ restricted options =
             , "ModelTree"
             , "Persist"
             , "Pieces"
+            , "Snapshot"
             , "TypeCheck"
             , "WireCodecs"
             ]
@@ -1068,7 +1067,7 @@ generateWith options modules modelKey msgKey configKey =
             Set.union snapshotReached lamderaReached
 
         clashes =
-            [ options.entry, largeDataModule, fuzzModule ]
+            [ options.entry, largeDataModule, fuzzModule, migrationsModule, migrationProgram ]
                 |> List.filter (\name -> Dict.member name modules)
                 |> List.map
                     (\name ->
@@ -1257,21 +1256,22 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
         entryShape key rename =
             rootStructure defs used key ++ "\n" ++ rootShape defs used rename key
 
-        frozenShapes =
-            List.map (\k -> ( k, entryShape (frozenKey k modelKey) unfreezeAny )) versions
-
         shapes =
             { model = entryShape modelKey identity
             , named = modelShape
             , structure = rootStructure defs used modelKey
-            , versions =
+            , version =
                 if List.isEmpty warnings then
-                    frozenShapes
+                    List.maximum versions |> Maybe.withDefault 0
 
                 else
-                    frozenShapes ++ [ ( draftVersion versions, entryShape modelKey identity ) ]
-            , draft = not (List.isEmpty warnings)
-            , local = Maybe.map (\k -> entryShape k unfreezeAny) local
+                    draftVersion versions
+            , draftOf =
+                if List.isEmpty warnings then
+                    Nothing
+
+                else
+                    List.maximum versions |> Maybe.map (\k -> entryShape (frozenKey k modelKey) unfreezeAny)
             }
 
         -- Whether this build's types are the newest version's (they needn't be
@@ -1293,6 +1293,12 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
                      }
                    , { path = largeDataModule ++ ".elm", source = largeDataFile largeData }
                    , { path = fuzzModule ++ ".elm", source = fuzzFile ctx modules snapshotReached versions modelKey }
+                   , { path = migrationsModule ++ ".elm"
+                     , source =
+                        migrationsFile
+                            modelKey
+                            (List.map (\k -> ( k, entryShape (frozenKey k modelKey) unfreezeAny )) versions)
+                     }
                    ]
                 ++ [ { path = "model-shape", source = modelShapeFile shapes shapes.named }
                    , { path = "model-structure", source = modelShapeFile shapes shapes.structure }
@@ -2745,9 +2751,9 @@ before there was one have only `model-shape`, whose text (and what an Elm OS mad
 then expects of it) stays as it was. A build is refused only when its structure isn't
 the running one's, so a type can move to another module.
 -}
-modelShapeFile : { a | versions : List ( Int, String ) } -> String -> String
+modelShapeFile : { a | version : Int } -> String -> String
 modelShapeFile shapes shape =
-    String.fromInt (List.map Tuple.first shapes.versions |> List.maximum |> Maybe.withDefault 0)
+    String.fromInt shapes.version
         ++ "\n"
         ++ shape
         ++ "\n"
@@ -5633,14 +5639,11 @@ type alias Shapes =
     , named : String
     , structure : String
 
-    -- Each version's, as `model` is.
-    , versions : List ( Int, String )
+    -- The newest version, or for a draft build, the one after it.
+    , version : Int
 
-    -- A draft build: the last of `versions` is the current types, not frozen.
-    , draft : Bool
-
-    -- The shape of the types frozen on the computer (Evergreen.Local), as `model` is.
-    , local : Maybe String
+    -- For a draft build: the newest version's, as `model` is.
+    , draftOf : Maybe String
     }
 
 
@@ -5653,89 +5656,24 @@ entryModule options configKey modelKey msgKey shapes =
         msgType =
             keyName msgKey
 
-        latest =
-            List.map Tuple.first shapes.versions |> List.maximum |> Maybe.withDefault 0
-
-        -- The oldest version: there's no migration to it (Models saved by older ones
-        -- aren't read, see Persist.elm).
-        first =
-            List.map Tuple.first shapes.versions |> List.minimum |> Maybe.withDefault 0
-
-        -- The versions in elm/src/Evergreen (a draft build's own isn't).
-        versions =
-            List.map Tuple.first shapes.versions
-                |> List.filter (\k -> not shapes.draft || k /= latest)
-
-        frozenModel k =
-            keyName (frozenKey k modelKey)
-
-        frozenModule k =
-            Tuple.first (frozenKey k modelKey)
-
         imports =
-            ([ Tuple.first configKey, Tuple.first modelKey, Tuple.first msgKey, "Persist", "Bytes", "Wire" ]
-                ++ List.map frozenModule versions
-                ++ List.map migrationModule (List.filter (\k -> k > first) versions)
-                ++ (case shapes.local of
-                        Just _ ->
-                            [ Tuple.first (localKey modelKey)
-                            , Tuple.first (localNewKey modelKey)
-                            , localMigrationModule
-                            ]
-
-                        Nothing ->
-                            []
-                   )
-            )
+            [ Tuple.first configKey, Tuple.first modelKey, Tuple.first msgKey, "Persist" ]
                 |> Set.fromList
                 |> Set.toList
                 |> List.map (\i -> "import " ++ i)
-
-        migrateCase k =
-            if shapes.draft && k == latest then
-                [ "        " ++ String.fromInt (k - 1) ++ " ->"
-                , "            -- A draft build: there's no migration yet, so the Model is read as it is,"
-                , "            -- and starts afresh if that fails. See the warning `make` showed."
-                , "            Just bytes"
-                , ""
-                ]
-
-            else
-                [ "        " ++ String.fromInt (k - 1) ++ " ->"
-                , "            Wire.fromBytes "
-                    ++ frozenModule (k - 1)
-                    ++ ".w3_decode_"
-                    ++ Tuple.second modelKey
-                    ++ " bytes"
-                , "                |> Maybe.map (\\old -> Wire.toBytes ("
-                    ++ frozenModule k
-                    ++ ".w3_encode_"
-                    ++ Tuple.second modelKey
-                    ++ " ("
-                    ++ migrationModule k
-                    ++ ".model old)))"
-                , ""
-                ]
-
-        shapeCase ( k, s ) =
-            [ "        " ++ String.fromInt k ++ " ->"
-            , "            Just " ++ stringLiteral s
-            , ""
-            ]
     in
     String.join "\n"
         ([ "module " ++ options.entry ++ " exposing (codecs, main)"
          , ""
-         , "{-| Written by tools/wire: the program, with the codecs Persist.elm saves the Model with,"
-         , "and the migrations from the Model of each earlier version (elm/src/Evergreen)."
+         , "{-| Written by tools/wire: the program, with the codecs Persist.elm saves the Model with."
          ]
-            ++ (if shapes.draft then
+            ++ (if shapes.draftOf /= Nothing then
                     [ ""
                     , "elmos-draft-build: the Model's types have changed since version "
-                        ++ String.fromInt (latest - 1)
+                        ++ String.fromInt (shapes.version - 1)
                         ++ ", and there's no"
                     , "migration yet, so they are called version "
-                        ++ String.fromInt latest
+                        ++ String.fromInt shapes.version
                         ++ " here. Only for trying things out:"
                     , "`make run` gives it a copy of the data disk, and CI, `make check`, `make release` and"
                     , "`make usb` refuse to build it."
@@ -5766,28 +5704,396 @@ entryModule options configKey modelKey msgKey shapes =
                , "    { encodeModel = " ++ Tuple.first modelKey ++ ".w3_encode_" ++ Tuple.second modelKey
                , "    , splitModel = " ++ Tuple.first modelKey ++ "." ++ splitterName (Tuple.second modelKey)
                , "    , modelDecoder = " ++ Tuple.first modelKey ++ ".w3_decode_" ++ Tuple.second modelKey
-               , "    , version = " ++ String.fromInt latest
+               , "    , version = " ++ String.fromInt shapes.version
                , "    , modelShape = " ++ stringLiteral shapes.model
-               , "    , versionShape = versionShape"
-               , "    , migrate = migrate"
-               , case shapes.local of
+               , case shapes.draftOf of
                     Just shape ->
-                        "    , local = Just { shape = " ++ stringLiteral shape ++ ", migrate = migrateLocal }"
+                        "    , draftOf = Just " ++ stringLiteral shape
 
                     Nothing ->
-                        "    , local = Nothing"
+                        "    , draftOf = Nothing"
                , "    }"
                , ""
+               ]
+        )
+
+
+stringLiteral : String -> String
+stringLiteral s =
+    "\"" ++ (s |> String.replace "\\" "\\\\" |> String.replace "\"" "\\\"" |> String.replace "\n" "\\n") ++ "\""
+
+
+
+-- THE MIGRATION PROGRAM
+
+
+{-| The types a migration program reads: a frozen version's, or those of the build running on the
+computer, which `freezeLocal` froze there (Evergreen.Local).
+-}
+type MigrationFrom
+    = FromVersion Int
+    | FromLocal
+
+
+migrationProgram : String
+migrationProgram =
+    "Migration"
+
+
+{-| A migration program's types, and the modules of the migrations between them, in order.
+-}
+type alias Migrating =
+    { from : Key
+    , to : Key
+    , steps : List String
+
+    -- The newest version, which a Model migrated to the program's own types is called too.
+    , version : Int
+    }
+
+
+{-| Given the paths of the source files: from `from`'s types to the newest version's, or from the
+running build's to the new ones' copy (Evergreen.LocalNew).
+-}
+migrating : Options -> MigrationFrom -> List String -> Result String Migrating
+migrating options from paths =
+    case splitName options.model of
+        Just modelKey ->
+            migratingModel modelKey from paths
+
+        Nothing ->
+            Err "--model must be Module.name"
+
+
+migratingModel : Key -> MigrationFrom -> List String -> Result String Migrating
+migratingModel modelKey from paths =
+    let
+        frozenPath : Int -> String
+        frozenPath k =
+            modulePath (Tuple.first (frozenKey k modelKey))
+
+        versions : List Int
+        versions =
+            List.filterMap
+                (\path ->
+                    case String.split "/" path of
+                        "Evergreen" :: v :: _ ->
+                            String.toInt (String.dropLeft 1 v)
+                                |> Maybe.andThen
+                                    (\k ->
+                                        if frozenPath k == path then
+                                            Just k
+
+                                        else
+                                            Nothing
+                                    )
+
+                        _ ->
+                            Nothing
+                )
+                paths
+    in
+    case List.maximum versions of
+        Nothing ->
+            Err "there are no frozen versions (Evergreen) in the source files"
+
+        Just latest ->
+            case from of
+                FromLocal ->
+                    Ok
+                        { from = localKey modelKey
+                        , to = localNewKey modelKey
+                        , steps = [ localMigrationModule ]
+                        , version = latest
+                        }
+
+                FromVersion k ->
+                    if k < latest && List.member k versions then
+                        Ok
+                            { from = frozenKey k modelKey
+                            , to = frozenKey latest modelKey
+                            , steps = List.map migrationModule (List.range (k + 1) latest)
+                            , version = latest
+                            }
+
+                    else
+                        Err
+                            ("there is no version "
+                                ++ String.fromInt k
+                                ++ " before the newest one, "
+                                ++ String.fromInt latest
+                            )
+
+
+{-| The modules a migration program is made of, apart from what these import.
+-}
+migrationModules : Migrating -> List String
+migrationModules plan =
+    "Snapshot" :: "Wire" :: Tuple.first plan.from :: Tuple.first plan.to :: plan.steps
+
+
+{-| The files of a program that turns a snapshot of `from`'s types into one of the newer types
+(Snapshot.migrate), to be compiled and run once, by the host, before a build of the newer types
+starts (host/common/src/migration.rs). So the program itself has no migrations, which it would
+spend most of its compile on.
+
+`files` are the modules from `migrationModules` and all they import. Only the Model's types in the
+first and the last version get codecs: in between, each migration is given what the one before it
+made. `structures` is `version-structures`, as `generate` writes it for the same sources: a LargeData
+that a migration makes is saved as its version's format (`moduleFormat`), which can be any version's.
+
+-}
+generateMigration :
+    Options
+    -> { plan : Migrating, structures : String }
+    -> List SourceFile
+    -> Result (List String) (List SourceFile)
+generateMigration options { plan, structures } files =
+    withUncheckedModules
+        (\_ -> Ok ())
+        options
+        Dict.empty
+        files
+        (\_ modules _ _ _ -> migrationOfModules plan structures modules)
+        |> Tuple.second
+
+
+migrationOfModules : Migrating -> String -> Dict String Module -> Result (List String) (List SourceFile)
+migrationOfModules plan structures modules =
+    let
+        defs =
+            allDefs modules
+
+        used =
+            usedParams defs
+
+        ( reached, errors ) =
+            reach defs used [ ( plan.from, keyName plan.from ), ( plan.to, keyName plan.to ) ] Set.empty []
+
+        missing =
+            List.filter (\key -> not (Dict.member key defs)) [ plan.from, plan.to ]
+                |> List.map (\key -> "there is no type " ++ keyName key ++ " in the source files")
+
+        formats : Dict Int Int
+        formats =
+            String.lines structures
+                |> List.filterMap
+                    (\line ->
+                        case String.split " " line of
+                            k :: structure ->
+                                String.toInt k
+                                    |> Maybe.map (\v -> ( v, formatHash (String.join " " structure) ))
+
+                            [] ->
+                                Nothing
+                    )
+                |> Dict.fromList
+
+        unknown : List String
+        unknown =
+            Set.toList reached
+                |> List.filterMap
+                    (\( moduleName, _ ) ->
+                        case String.split "." moduleName of
+                            "Evergreen" :: v :: _ ->
+                                String.toInt (String.dropLeft 1 v)
+
+                            _ ->
+                                Nothing
+                    )
+                |> Set.fromList
+                |> Set.filter (\k -> not (Dict.member k formats))
+                |> Set.toList
+                |> List.map (\k -> "version-structures doesn't have version " ++ String.fromInt k)
+
+        reachedDefs =
+            Set.toList reached |> List.filterMap (\key -> Dict.get key defs)
+
+        ctx : Ctx
+        ctx =
+            { defs = defs
+            , used = used
+            , graph =
+                reachedDefs
+                    |> List.map (\def -> ( ( def.moduleName, def.name ), userRefs defs (bodyTypes def.body) ))
+                    |> Dict.fromList
+            , lamdera = False
+            , formats =
+                { current = formatHash (rootStructure defs used plan.to)
+                , local = formatHash (rootStructure defs used plan.from)
+                , versions = formats
+                }
+            , loaders = Set.empty
+            , pieces = piecesOf defs
+            }
+
+        byModule : Dict String (List ( Ctx, Def ))
+        byModule =
+            List.foldr
+                (\def acc ->
+                    Dict.update def.moduleName
+                        (\before -> Just (( ctx, def ) :: Maybe.withDefault [] before))
+                        acc
+                )
+                Dict.empty
+                reachedDefs
+
+        shapeOf key =
+            rootStructure defs used key ++ "\n" ++ rootShape defs used unfreezeAny key
+    in
+    case ( missing ++ List.reverse errors, unknown ) of
+        ( [], [] ) ->
+            Ok
+                ({ path = modulePath migrationProgram
+                 , source = migrationProgramFile plan (shapeOf plan.from) (shapeOf plan.to)
+                 }
+                    :: List.map
+                        (\m ->
+                            { path = m.path
+                            , source =
+                                case Dict.get m.name byModule of
+                                    Just found ->
+                                        addToModule Set.empty m found
+
+                                    Nothing ->
+                                        m.source
+                            }
+                        )
+                        (Dict.values modules)
+                )
+
+        ( problems, _ ) ->
+            Err (problems ++ unknown)
+
+
+migrationProgramFile : Migrating -> String -> String -> String
+migrationProgramFile plan from to =
+    String.join "\n"
+        ([ "port module " ++ migrationProgram ++ " exposing (main)"
+         , ""
+         , "{-| Written by tools/wire: the program that turns a saved Model of the types"
+         , keyName plan.from ++ " into one of " ++ keyName plan.to ++ "."
+         , "-}"
+         , ""
+         ]
+            ++ (Set.fromList
+                    ([ "Bytes", "Platform", "Snapshot", "Wire", Tuple.first plan.from, Tuple.first plan.to ]
+                        ++ plan.steps
+                    )
+                    |> Set.toList
+                    |> List.map (\name -> "import " ++ name)
+               )
+            ++ [ ""
                , ""
-               , "{-| The shape of the Model of each version ("
-                    ++ String.join ", " (List.map frozenModel versions)
-                    ++ ")."
+               , "port fromHost : (Bytes.Bytes -> msg) -> Sub msg"
+               , ""
+               , ""
+               , "port toHost : Bytes.Bytes -> Cmd msg"
+               , ""
+               , ""
+               , "main : Program () () Bytes.Bytes"
+               , "main ="
+               , "    Platform.worker"
+               , "        { init = \\_ -> ( (), Cmd.none )"
+               , "        , update ="
+               , "            \\data model ->"
+               , "                ( model"
+               , "                , toHost"
+               , "                    (Snapshot.answer"
+               , "                        (Snapshot.migrate"
+               , "                            { from = " ++ stringLiteral from
+               , "                            , to = " ++ stringLiteral to
+               , "                            , version = " ++ String.fromInt plan.version
+               , "                            , model = migrate"
+               , "                            }"
+               , "                            data"
+               , "                        )"
+               , "                    )"
+               , "                )"
+               , "        , subscriptions = \\_ -> fromHost identity"
+               , "        }"
+               , ""
+               , ""
+               , "migrate : Bytes.Bytes -> Maybe Bytes.Bytes"
+               , "migrate bytes ="
+               , "    Wire.fromBytes " ++ codecName "decode" plan.from ++ " bytes"
+               ]
+            ++ List.map (\step -> "        |> Maybe.map " ++ step ++ ".model") plan.steps
+            ++ [ "        |> Maybe.map (\\new -> Wire.toBytes (" ++ codecName "encode" plan.to ++ " new))"
+               , ""
+               ]
+        )
+
+
+{-| A type's snapshot codec, as `addToModule` names it.
+-}
+codecName : String -> Key -> String
+codecName which ( moduleName, name ) =
+    moduleName ++ ".w3_" ++ which ++ "_" ++ name
+
+
+migrationsModule : String
+migrationsModule =
+    "Migrations"
+
+
+{-| Every frozen version's migration, for the tests (WireFuzzTest): the program has none
+(`generateMigration`).
+-}
+migrationsFile : Key -> List ( Int, String ) -> String
+migrationsFile modelKey shapes =
+    let
+        versions : List Int
+        versions =
+            List.map Tuple.first shapes
+
+        later : List Int
+        later =
+            List.filter (\k -> Just k /= List.minimum versions) versions
+
+        migrateCase : Int -> List String
+        migrateCase k =
+            [ "        " ++ String.fromInt (k - 1) ++ " ->"
+            , "            Wire.fromBytes " ++ codecName "decode" (frozenKey (k - 1) modelKey) ++ " bytes"
+            , "                |> Maybe.map (\\old -> Wire.toBytes ("
+                ++ codecName "encode" (frozenKey k modelKey)
+                ++ " ("
+                ++ migrationModule k
+                ++ ".model old)))"
+            , ""
+            ]
+
+        shapeCase : ( Int, String ) -> List String
+        shapeCase ( k, s ) =
+            [ "        " ++ String.fromInt k ++ " ->"
+            , "            Just " ++ stringLiteral s
+            , ""
+            ]
+    in
+    String.join "\n"
+        ([ "module " ++ migrationsModule ++ " exposing (migrate, versionShape)"
+         , ""
+         , "{-| Written by tools/wire, for the tests: the migrations between the frozen versions"
+         , "(elm/src/Evergreen). The program has none: the host compiles those it needs on their own."
+         , "-}"
+         , ""
+         ]
+            ++ ([ "Bytes", "Wire" ]
+                    ++ List.map (\k -> Tuple.first (frozenKey k modelKey)) versions
+                    ++ List.map migrationModule later
+                    |> Set.fromList
+                    |> Set.toList
+                    |> List.map (\name -> "import " ++ name)
+               )
+            ++ [ ""
+               , ""
+               , "{-| The shape of the Model of each version."
                , "-}"
                , "versionShape : Int -> Maybe String"
                , "versionShape version ="
                , "    case version of"
                ]
-            ++ List.concatMap shapeCase shapes.versions
+            ++ List.concatMap shapeCase shapes
             ++ [ "        _ ->"
                , "            Nothing"
                , ""
@@ -5798,43 +6104,12 @@ entryModule options configKey modelKey msgKey shapes =
                , "migrate from bytes ="
                , "    case from of"
                ]
-            ++ List.concatMap migrateCase (List.filter (\k -> k > first) (List.map Tuple.first shapes.versions))
+            ++ List.concatMap migrateCase later
             ++ [ "        _ ->"
                , "            Nothing"
                , ""
                ]
-            ++ (case shapes.local of
-                    Just _ ->
-                        [ ""
-                        , "{-| A Model saved by the build this one was made on the computer from (Evergreen.Local),"
-                        , "as this build would have saved it."
-                        , "-}"
-                        , "migrateLocal : Bytes.Bytes -> Maybe Bytes.Bytes"
-                        , "migrateLocal bytes ="
-                        , "    Wire.fromBytes "
-                            ++ Tuple.first (localKey modelKey)
-                            ++ ".w3_decode_"
-                            ++ Tuple.second modelKey
-                            ++ " bytes"
-                        , "        |> Maybe.map (\\old -> Wire.toBytes ("
-                            ++ Tuple.first (localNewKey modelKey)
-                            ++ ".w3_encode_"
-                            ++ Tuple.second modelKey
-                            ++ " ("
-                            ++ localMigrationModule
-                            ++ ".model old)))"
-                        , ""
-                        ]
-
-                    Nothing ->
-                        []
-               )
         )
-
-
-stringLiteral : String -> String
-stringLiteral s =
-    "\"" ++ (s |> String.replace "\\" "\\\\" |> String.replace "\"" "\\\"" |> String.replace "\n" "\\n") ++ "\""
 
 
 

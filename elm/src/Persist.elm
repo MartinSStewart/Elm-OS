@@ -5,13 +5,11 @@ module Persist exposing
     , Model
     , Msg(..)
     , Process
+    , Restored
     , Sent
     , appModel
-    , crc32
     , fromHost
-    , hash
     , init
-    , namedShape
     , program
     , restore
     , update
@@ -55,10 +53,11 @@ is sent in pieces (Pieces.elm), and the host has the others.
     Elm that took 4 s for a 50 MB snapshot in the JavaScript build, while nothing was drawn.
     `version` is the version of the Model's types (elm/src/Evergreen, see
     tools/wire), `modelHash` is of their shape, with the types' names, and
-    `structureHash` of their structure, without them (see `sameTypes`; snapshots
+    `structureHash` of their structure, without them (see Snapshot.sameTypes; snapshots
     from before there was one end at `pending`, and a build from then reads only
-    as far as that, so it still reads a newer one). A snapshot of an earlier version
-    is migrated to this build's. A snapshot that can't be read (or that the host
+    as far as that, so it still reads a newer one). Only a snapshot of this build's types is
+    read here: the host migrates one of an earlier version's before it starts this build, with a
+    program of its own (Snapshot.migrate). A snapshot that can't be read (or that the host
     found damaged) is kept as `snapshot-unreadable`, and the Model starts afresh (without the log, which
     belongs to that snapshot). `pending` is the ids of the HTTP requests not yet
     answered.
@@ -81,15 +80,12 @@ replaced.
 
 -}
 
-import Array exposing (Array)
 import Audio exposing (Audio)
 import Audio.SourceId
 import AudioFile exposing (AudioFile)
 import AudioMix
-import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode
-import Bytes.Encode
 import Eco.GC
 import Effect exposing (Effect)
 import HostMessage
@@ -98,6 +94,7 @@ import Pieces
 import Process
 import SeqDict
 import SeqSet exposing (SeqSet)
+import Snapshot
 import Task
 import Time
 import Wire
@@ -176,16 +173,9 @@ type alias Codecs model =
     , version : Int
     , modelShape : String
 
-    -- The shape of the Model's types in each version.
-    , versionShape : Int -> Maybe String
-
-    -- A Model saved by version n, as version n + 1 would have saved it.
-    , migrate : Int -> Bytes -> Maybe Bytes
-
-    -- For a build made on the computer whose types aren't the running build's: the
-    -- running build's types (their shape), frozen there, and the one-off migration from
-    -- a Model saved by them (tools/wire's --freeze-local, Evergreen.Migrate.Local).
-    , local : Maybe { shape : String, migrate : Bytes -> Maybe Bytes }
+    -- In a draft build, whose types have changed since `version - 1` with no migration yet: that
+    -- version's shape. Its Models are read as they are, and start afresh if that fails.
+    , draftOf : Maybe String
     }
 
 
@@ -1128,27 +1118,15 @@ writeSnapshot config codecs app pending since =
                 |> Pieces.save since.nextPiece
 
         -- What is around the Model, which is always new. With `model`, the same bytes as
-        -- `Wire.encodeBytes` of the whole Model between them (`decodeSaved`).
+        -- `Wire.encodeBytes` of the whole Model between them (Snapshot.decode).
         before : Bytes
         before =
-            Wire.toBytes
-                (Bytes.Encode.sequence
-                    [ Wire.encodeString snapshotFormat
-                    , Wire.encodeSnapshotInt codecs.version
-                    , Wire.encodeString (hash codecs.modelShape)
-                    , Wire.encodeSnapshotInt since.seq
-                    , Wire.encodeInt model.width
-                    ]
-                )
+            Snapshot.before
+                { version = codecs.version, shape = codecs.modelShape, seq = since.seq, width = model.width }
 
         after : Bytes
         after =
-            Wire.toBytes
-                (Bytes.Encode.sequence
-                    [ Wire.encodeList Wire.encodeString pending
-                    , Wire.encodeString (structureShape codecs.modelShape |> Maybe.map hash |> Maybe.withDefault "")
-                    ]
-                )
+            Snapshot.after { shape = codecs.modelShape, pending = pending }
 
         -- The LargeData files it needs; and the values nothing saved or reached are
         -- dropped (LargeData.afterSnapshot), so every LargeData the program keeps must
@@ -1178,53 +1156,6 @@ writeSnapshot config codecs app pending since =
     )
 
 
-{-| Changes whenever this file's format does. Since elmos-persist-6 a snapshot is
-Wire3 (Wire.elm): earlier ones were JSON, and can't be read. Since elmos-persist-7 its
-Ints past 32 bits are 64-bit integers rather than Lamdera's floats
-(Wire.encodeSnapshotInt).
--}
-snapshotFormat : String
-snapshotFormat =
-    "elmos-persist-7"
-
-
-hash : String -> String
-hash shape =
-    hex8 (crc32 (Bytes.Encode.encode (Bytes.Encode.string shape)))
-
-
-{-| The shape with the types' names in a shape from tools/wire (`Codecs.modelShape`,
-`versionShape`). tools/wire gives two lines, its structure and then that, and gave
-only that before structures.
--}
-namedShape : String -> String
-namedShape shape =
-    String.lines shape |> List.filter (String.startsWith "root=") |> List.head |> Maybe.withDefault shape
-
-
-{-| The structure in a shape from tools/wire, if it has one: the Model's types without
-their names (tools/wire's `rootStructure`), so a type moved to another module keeps it.
--}
-structureShape : String -> Maybe String
-structureShape shape =
-    String.lines shape |> List.filter (String.startsWith "structure;") |> List.head
-
-
-{-| Whether a snapshot's Model is of the types `shape` describes, so its bytes read as
-them: the same structure, or for a snapshot with no structure hash, the same shape.
-The same shape means the same structure too, but not the other way: moving a type to
-another module changes the shape only.
--}
-sameTypes : String -> Saved -> Bool
-sameTypes shape snapshot =
-    case ( structureShape shape, snapshot.structureHash ) of
-        ( Just structure, Just savedStructure ) ->
-            hash structure == savedStructure
-
-        _ ->
-            hash (namedShape shape) == snapshot.modelHash
-
-
 
 -- RESTORING
 
@@ -1248,8 +1179,7 @@ type alias Restored model =
 
 
 {-| The Model in the snapshot file. Starts from `init` when there is no snapshot, or
-it can't be read. A snapshot saved by an earlier version of the Model's types is
-migrated to this one.
+it can't be read.
 -}
 restore : Config model msg -> Codecs model -> Maybe Bytes -> Restored model
 restore config codecs file =
@@ -1275,232 +1205,29 @@ restore config codecs file =
                         }
 
 
-type alias Saved =
-    { version : Int, modelHash : String, seq : Int, model : Bytes, pending : List String, structureHash : Maybe String }
-
-
-{-| This format only: earlier ones (JSON) start afresh. With its structure hash, or
-without when it has none (`withStructure` False).
--}
-decodeSaved : Bool -> Bytes.Decode.Decoder Saved
-decodeSaved withStructure =
-    Wire.decodeString
-        |> Bytes.Decode.andThen
-            (\format ->
-                if format == snapshotFormat then
-                    Bytes.Decode.map5
-                        (\version modelHash seq model pending -> Saved version modelHash seq model pending Nothing)
-                        Wire.decodeSnapshotInt
-                        Wire.decodeString
-                        Wire.decodeSnapshotInt
-                        Wire.decodeBytes
-                        (Wire.decodeList Wire.decodeString)
-                        |> Bytes.Decode.andThen
-                            (\base ->
-                                if withStructure then
-                                    Wire.decodeString
-                                        |> Bytes.Decode.map
-                                            (\structureHash ->
-                                                { base
-                                                    | structureHash =
-                                                        if structureHash == "" then
-                                                            Nothing
-
-                                                        else
-                                                            Just structureHash
-                                                }
-                                            )
-
-                                else
-                                    Bytes.Decode.succeed base
-                            )
-
-                else
-                    Bytes.Decode.fail
-            )
-
-
 readSnapshot : Codecs model -> Bytes -> Result String (Restored model)
 readSnapshot codecs data =
-    case orElse (\_ -> Bytes.Decode.decode (decodeSaved False) data) (Bytes.Decode.decode (decodeSaved True) data) of
+    case Snapshot.decode data of
         Nothing ->
             Err "the snapshot isn't in this build's format"
 
         Just s ->
             let
-                restored model notes =
-                    Ok { model = model, seq = Just s.seq, pending = s.pending, unreadable = Nothing, notes = notes }
-
-                local =
-                    codecs.local
-                        |> Maybe.andThen
-                            (\l ->
-                                if sameTypes l.shape s then
-                                    Just l
-
-                                else
-                                    Nothing
-                            )
+                isDraftOf : String -> Bool
+                isDraftOf shape =
+                    Snapshot.sameTypes shape s
             in
-            if structureShape codecs.modelShape /= Nothing && sameTypes codecs.modelShape s then
-                -- Of this build's very types, whatever version it says (a build made
-                -- on the computer keeps its version's number with types of its own).
+            if Snapshot.sameTypes codecs.modelShape s || Maybe.map isDraftOf codecs.draftOf == Just True then
                 case Bytes.Decode.decode codecs.modelDecoder s.model of
                     Just model ->
-                        restored model []
+                        Ok { model = model, seq = Just s.seq, pending = s.pending, unreadable = Nothing, notes = [] }
 
                     Nothing ->
-                        Err "the snapshot's Model is of this build's types, but couldn't be read"
-
-            else if local /= Nothing then
-                case
-                    local
-                        |> Maybe.andThen (\l -> l.migrate s.model)
-                        |> Maybe.andThen (Bytes.Decode.decode codecs.modelDecoder)
-                of
-                    Just model ->
-                        restored model [ "migrated the Model with the migration made on this computer" ]
-
-                    Nothing ->
-                        Err
-                            "the snapshot's Model is of the types frozen on this computer, but couldn't be read or migrated"
-
-            else if s.version > codecs.version then
-                Err
-                    ("the snapshot is of version "
-                        ++ String.fromInt s.version
-                        ++ " of the Model, newer than this build's "
-                        ++ String.fromInt codecs.version
-                    )
-
-            else if Maybe.map (\shape -> sameTypes shape s) (codecs.versionShape s.version) /= Just True then
-                Err ("the snapshot's Model isn't of the types that version " ++ String.fromInt s.version ++ " has here")
+                        Err ("the snapshot's Model (version " ++ String.fromInt s.version ++ ") couldn't be read")
 
             else
-                case migrateFrom codecs s.version s.model |> Maybe.andThen (Bytes.Decode.decode codecs.modelDecoder) of
-                    Just model ->
-                        Ok
-                            { model = model
-                            , seq = Just s.seq
-                            , pending = s.pending
-                            , unreadable = Nothing
-                            , notes =
-                                if s.version == codecs.version then
-                                    []
-
-                                else
-                                    [ "migrated the Model from version "
-                                        ++ String.fromInt s.version
-                                        ++ " to "
-                                        ++ String.fromInt codecs.version
-                                    ]
-                            }
-
-                    Nothing ->
-                        Err
-                            ("the snapshot's Model (version "
-                                ++ String.fromInt s.version
-                                ++ ") couldn't be read or migrated"
-                            )
-
-
-{-| A Model saved by `version`, as this build's version would have saved it.
--}
-migrateFrom : Codecs model -> Int -> Bytes -> Maybe Bytes
-migrateFrom codecs version model =
-    if version >= codecs.version then
-        Just model
-
-    else
-        codecs.migrate version model |> Maybe.andThen (migrateFrom codecs (version + 1))
-
-
-hex8 : Int -> String
-hex8 n =
-    String.fromList
-        (List.map
-            (\shift -> hexDigit (Bitwise.and 15 (Bitwise.shiftRightZfBy shift n)))
-            [ 28, 24, 20, 16, 12, 8, 4, 0 ]
-        )
-
-
-hexDigit : Int -> Char
-hexDigit d =
-    if d < 10 then
-        Char.fromCode (48 + d)
-
-    else
-        Char.fromCode (87 + d)
-
-
-
--- CRC-32
-
-
-{-| The CRC-32 (as zlib and PNG use) of the bytes, from 0 to 2^32 - 1.
--}
-crc32 : Bytes -> Int
-crc32 data =
-    Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width data, 0xFFFFFFFF ) crcStep) data
-        |> Maybe.withDefault 0
-        |> Bitwise.xor 0xFFFFFFFF
-        |> Bitwise.shiftRightZfBy 0
-
-
-crcStep : ( Int, Int ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, Int ) Int)
-crcStep ( left, crc ) =
-    if left >= 4 then
-        Bytes.Decode.map
-            (\word ->
-                Bytes.Decode.Loop
-                    ( left - 4
-                    , crc
-                        |> crcByte (Bitwise.and 0xFF (Bitwise.shiftRightZfBy 24 word))
-                        |> crcByte (Bitwise.and 0xFF (Bitwise.shiftRightZfBy 16 word))
-                        |> crcByte (Bitwise.and 0xFF (Bitwise.shiftRightZfBy 8 word))
-                        |> crcByte (Bitwise.and 0xFF word)
+                Err
+                    ("the snapshot's Model (version "
+                        ++ String.fromInt s.version
+                        ++ ") isn't of this build's types, and it should have been migrated before this build started"
                     )
-            )
-            (Bytes.Decode.unsignedInt32 Bytes.BE)
-
-    else if left > 0 then
-        Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, crcByte byte crc )) Bytes.Decode.unsignedInt8
-
-    else
-        Bytes.Decode.succeed (Bytes.Decode.Done crc)
-
-
-crcByte : Int -> Int -> Int
-crcByte byte crc =
-    let
-        entry =
-            Array.get (Bitwise.and 0xFF (Bitwise.xor crc byte)) crcTable |> Maybe.withDefault 0
-    in
-    Bitwise.xor entry (Bitwise.shiftRightZfBy 8 crc) |> Bitwise.shiftRightZfBy 0
-
-
-crcTable : Array Int
-crcTable =
-    Array.initialize 256
-        (\n ->
-            List.foldl
-                (\_ c ->
-                    if Bitwise.and c 1 == 1 then
-                        Bitwise.xor 0xEDB88320 (Bitwise.shiftRightZfBy 1 c) |> Bitwise.shiftRightZfBy 0
-
-                    else
-                        Bitwise.shiftRightZfBy 1 c
-                )
-                n
-                (List.range 1 8)
-        )
-
-
-orElse : (() -> Maybe a) -> Maybe a -> Maybe a
-orElse other first =
-    case first of
-        Just _ ->
-            first
-
-        Nothing ->
-            other ()

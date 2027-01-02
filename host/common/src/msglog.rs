@@ -311,20 +311,22 @@ pub enum SnapshotFile {
 /// `frame_snapshot`); a damaged one is moved to
 /// `unreadable`, next to it.
 pub fn read_snapshot(path: &Path, unreadable: &Path) -> SnapshotFile {
-    let Ok(file) = std::fs::read(path) else { return SnapshotFile::Missing };
-    if file.is_empty() {
-        return SnapshotFile::Missing;
+    match peek_snapshot(path) {
+        None => SnapshotFile::Missing,
+        Some(Some(data)) => SnapshotFile::Intact(data),
+        Some(None) => SnapshotFile::Damaged { kept: std::fs::rename(path, unreadable) },
     }
+}
+
+/// What the snapshot at `path` holds, if there is one; Some(None) if it is damaged, which is left as it is.
+pub fn peek_snapshot(path: &Path) -> Option<Option<Vec<u8>>> {
+    let file = std::fs::read(path).ok().filter(|file| !file.is_empty())?;
     // One from before snapshots were in pieces has all of it in the one file.
-    let data = if pieces::is_root(&file) {
+    Some(if pieces::is_root(&file) {
         pieces::join(&file, &path.with_file_name(pieces::DIR))
     } else {
         unframe_snapshot(&file).map(<[u8]>::to_vec)
-    };
-    match data {
-        Some(data) => SnapshotFile::Intact(data),
-        None => SnapshotFile::Damaged { kept: std::fs::rename(path, unreadable) },
-    }
+    })
 }
 
 impl SnapshotFile {

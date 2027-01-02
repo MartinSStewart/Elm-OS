@@ -1085,6 +1085,12 @@ pub fn stored_files(msg: &ToElm) -> Vec<String> {
 /// Bodies (and worker answers) at least this big are `Body::Stored`, when there is a data disk.
 pub const BODY_INLINE_MAX: usize = 64 * 1024;
 
+/// The host migrates the saved Model before it starts a build of newer types, as no build can
+/// itself. Here so that a host that doesn't (one without this line) has another host version
+/// (tools/host-version.sh), and never takes such a build: it would start afresh. To go up when
+/// what a build's migration needs of the host does.
+pub const MIGRATION: u32 = 1;
+
 /// Where LargeData's files are, on the data disk: eco's LargeData kernel writes them
 /// (as ECO_LARGE_DATA_DIR tells it), and the host writes big HTTP bodies there.
 pub const LARGE_DATA_DIR: &str = "large";

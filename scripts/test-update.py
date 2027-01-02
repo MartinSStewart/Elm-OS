@@ -5,7 +5,8 @@ build/data-empty.img, with wired networking (QEMU's) and no simulated wifi:
   1. `deployed` is on a commit whose build changes the host (its manifest has another
      hostVersion): the host must say the USB stick needs flashing, and not switch.
      Then on one whose program is over the host's limit: it must say that too, and not
-     download it.
+     download it. Then on one of newer types, whose migration can't be compiled (there is no
+     tools disk here): it must say so, and carry on with the build it runs.
   2. `deployed` moves to a commit whose build this host can run (build/elm, with
      this build's host and Model versions): the host must download it, check it, and
      switch to it, and programs/current must name it afterwards.
@@ -47,7 +48,7 @@ assets_gz = gzip.compress(b"".join(
 host_version = open(f"{ROOT}/build/host-version").read().strip()
 model_version = int(open(f"{ROOT}/build/model-version").read().strip())
 model_structure = open(f"{ROOT}/build/wire/src/model-structure").read()
-BAD, GOOD, OTHER, BIG = "a" * 40, "b" * 40, "c" * 40, "d" * 40
+BAD, GOOD, OTHER, BIG, NEWER = "a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40
 builds = {
     BAD[:12]: {"commit": BAD, "hostVersion": "0" * 64, "modelVersion": model_version,
                "elmSha256": hashlib.sha256(program).hexdigest()},
@@ -63,6 +64,12 @@ builds = {
 }
 # A program over the host's limit (update.rs, MAX_PROGRAM), as far as its manifest says.
 builds[BIG[:12]] = {**builds[GOOD[:12]], "commit": BIG, "elmBytes": (2 << 30) + 1}
+# A build of newer types, which has a migration from this build's.
+builds[NEWER[:12]] = {**builds[GOOD[:12]], "commit": NEWER, "modelVersion": model_version + 1,
+                      "modelStructure": f"{model_version + 1}\nstructure;newer\n",
+                      "versionStructures": f"{model_version} {model_structure.splitlines()[1]}\n{model_version + 1} structure;newer\n"}
+# The old versions' sources, which the host asks for to compile a migration. None are in it: see 1c.
+evergreen_gz = gzip.compress(b"", mtime=0)
 deployed = [BAD]
 downloads = []
 
@@ -80,6 +87,8 @@ class GitHub(http.server.BaseHTTPRequestHandler):
                     body = json.dumps({k: v for k, v in builds[name].items() if k != "versionStructures"}).encode()
                 elif name in builds and file == "version-structures.gz" and builds[name].get("versionStructures"):
                     body = gzip.compress(builds[name]["versionStructures"].encode(), mtime=0)
+                elif name in builds and file == "evergreen.gz":
+                    body = evergreen_gz
                 elif name in builds and file == "elm" and not builds[name].get("elmGz"):
                     body = program
                     downloads.append(name)
@@ -170,6 +179,16 @@ if downloads or "switching from" in serial():
     fail("the host downloaded or switched to a build that is too big")
 facts.wait("cornerNotices", lambda texts: any(BIG[:12] in t and "2049 MiB" in t for t in texts), "a notice that the build is too big")
 print("a build that is too big: not downloaded, and the screen says why")
+
+# ---- 1c. a build of newer types, whose migration can't be compiled
+
+deployed[0] = NEWER
+wait_for(f"build {NEWER[:12]} is deployed, but the migration of your saved data to it couldn't be compiled")
+if downloads != [NEWER[:12]] or "switching from" in serial():
+    fail("the host switched to a build it has no migration to")
+downloads.clear()
+facts.wait("cornerNotices", lambda texts: any(NEWER[:12] in t and "migration" in t for t in texts), "a notice that the migration failed")
+print("a build of newer types whose migration can't be compiled: not switched to, and the screen says why")
 
 # ---- 2. a build it can run
 

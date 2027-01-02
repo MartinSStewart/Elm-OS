@@ -942,7 +942,15 @@ fn do_update(p: &mut Progress, disk: &str, layout_was: &str) -> Result<String, S
     }
     // Before writing anything: whether the Model comes through.
     drop(f);
-    let keep = check_disk_build(&disks::partition_device(disk, data.number))?;
+    let data_dev = disks::partition_device(disk, data.number);
+    let keep = check_disk_build(&data_dev)?;
+    // Its migration, if it needs one: run on a copy of it, so that if that fails nothing has changed.
+    let migrated = if keep.is_none() {
+        p.step("Getting its saved data ready for the new Elm OS", 0.01);
+        migrate_disk(&data_dev)?
+    } else {
+        None
+    };
     let (f, _) = open_target(disk, layout_was)?;
 
     p.step("Reading Elm OS", 0.02);
@@ -965,12 +973,18 @@ fn do_update(p: &mut Progress, disk: &str, layout_was: &str) -> Result<String, S
     // Its builds of the Elm program were made for the old host: run the built-in one,
     // unless the disk's build has to stay for its Model (check_disk_build).
     p.step("Choosing the new Elm program", 0.95);
-    mount_ext4(&disks::partition_device(disk, data.number))?;
+    mount_ext4(&data_dev)?;
+    let saved = match &migrated {
+        // If the power goes before this, the new Elm OS migrates it when it starts (migration.rs).
+        Some(file) => common::msglog::write_atomically(std::path::Path::new(&format!("{TARGET_MOUNT}/snapshot")), file),
+        None => Ok(()),
+    };
     let names: &[&str] = if keep.is_some() { &["programs/next"] } else { &["programs/current", "programs/next"] };
     for name in names {
         let _ = std::fs::remove_file(format!("{TARGET_MOUNT}/{name}"));
     }
     unmount()?;
+    saved.map_err(|e| format!("Writing the saved data as the new Elm OS has it: {e}. It tries again when it starts."))?;
     if let Some(name) = keep {
         log!("install", "kept build {name}: the stick's build couldn't read its Model");
     }
@@ -1005,6 +1019,20 @@ enum DiskBuild {
     Keep(String),
 }
 
+/// What the disk's saved Model is for the stick's built-in build, if that needs it migrated.
+fn migrate_disk(data_dev: &str) -> Result<Option<Vec<u8>>, String> {
+    mount_ext4(data_dev)?;
+    let dir = std::path::Path::new(TARGET_MOUNT);
+    let migrated = match common::msglog::peek_snapshot(&dir.join("snapshot")).flatten() {
+        Some(data) => crate::migration::for_the_image(&data, dir),
+        None => Ok(None),
+    };
+    unmount()?;
+    migrated.map_err(|e| {
+        format!("The data saved on that disk couldn't be migrated for this Elm OS, so nothing was changed: {e}")
+    })
+}
+
 /// Reads the installed disk's programs/current and that build's manifest (mounting its
 /// data partition for a moment) and decides with `disk_build_choice`. Unmounted after,
 /// whatever the answer.
@@ -1030,7 +1058,7 @@ fn check_disk_build(data_dev: &str) -> Result<Option<String>, String> {
 }
 
 /// Whether the stick's built-in build can carry over the Model the disk's build `current`
-/// saved (Persist.elm: of the same types by structure, or an older or the same version):
+/// saved (migration.rs: of the same types by structure, or an older or the same version):
 /// then the disk's build goes. If it can't, the disk's build stays when this host can run
 /// it, and otherwise the update is refused (Err, why and what to do), as the stick's
 /// build would start Elm OS afresh.
