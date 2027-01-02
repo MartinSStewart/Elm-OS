@@ -556,6 +556,24 @@ beforeBuild =
                     ]
                     |> Expect.equal (Just [ "-- TYPE MISMATCH -- A, line 6" ])
             )
+        , Test.test "the Model viewer's module may be from before a variant was added: the build writes it again"
+            (\_ ->
+                build
+                    [ ( "A", "module A exposing (A(..), b)\n\n\ntype A\n    = One\n    | Added\n\n\nb =\n    Added\n" )
+                    , ( "ModelTree"
+                      , "module ModelTree exposing (noChild, record)\n\n\nnoChild _ =\n    0\n\n\nrecord _ child =\n    child\n"
+                      )
+                    , ( "Generated.ModelTree"
+                      , "module Generated.ModelTree exposing (model)\n\nimport A\n\n\nmodel put value =\n    case value of\n        A.One ->\n            put 1\n"
+                      )
+                    ]
+                    |> Expect.equal
+                        (Just
+                            ( Just (Code.Types.BuildRunning "Starting")
+                            , [ "BuildInfo.elm", "A.elm", "Generated/ModelTree.elm", "ModelTree.elm" ]
+                            )
+                        )
+            )
         ]
 
 

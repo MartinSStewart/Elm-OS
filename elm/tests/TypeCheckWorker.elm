@@ -136,10 +136,6 @@ its modules are checked.
 checkedBuild : Code.Model -> Maybe ( Code.Model, List Effect )
 checkedBuild model =
     let
-        moduleText : String -> Maybe String
-        moduleText name =
-            Code.moduleText name model
-
         go : Int -> TypeCheck.TypeCheckCache -> Maybe ( Code.Model, List Effect )
         go left cache =
             if left <= 0 then
@@ -152,7 +148,7 @@ checkedBuild model =
 
                     Nothing ->
                         Code.typeCheckFrame False 1000 Nothing Ui.init model cache
-                            |> answerAll moduleText
+                            |> answerAll (Code.checkedText model)
                             |> go (left - 1)
     in
     go 30 TypeCheck.emptyCache

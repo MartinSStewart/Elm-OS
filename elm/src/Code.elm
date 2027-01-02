@@ -11,6 +11,7 @@ module Code exposing
     , awaitedCommit
     , buildUpdate
     , changeDrawings
+    , checkedText
     , checkoutCommit
     , committed
     , ctrlClick
@@ -3698,6 +3699,20 @@ generatedModules =
     [ "Generated.ModelTree" ]
 
 
+{-| A module's text for the type check and the code rules. Generated.ModelTree is from before
+the changes, and doesn't fit the Model's types once they change, so this stands in for it until
+the build writes it again.
+-}
+checkedText : Model -> String -> Maybe String
+checkedText model name =
+    if name == "Generated.ModelTree" then
+        Just
+            "module Generated.ModelTree exposing (model)\n\nimport ModelTree\n\n\nmodel put value =\n    ModelTree.record [] ModelTree.noChild\n"
+
+    else
+        moduleText name model
+
+
 programStartedHelp : String -> Model -> Model
 programStartedHelp build model =
     case model.build of
@@ -3779,7 +3794,7 @@ startCheckedBuild typeCheck model =
     buildToCheck model
         |> Maybe.andThen
             (\{ tree, modules } ->
-                TypeCheck.buildVerdict (\name -> moduleText name model) tree modules typeCheck
+                TypeCheck.buildVerdict (checkedText model) tree modules typeCheck
                     |> Maybe.map
                         (\problems ->
                             case problems of
@@ -6029,13 +6044,13 @@ typeCheckFrame isOpen elapsed saved uiState model typeCheck =
         checked () =
             if toBuild /= Nothing || (isOpen && problemsShown model) then
                 TypeCheck.restore
-                    { moduleText = \module_ -> moduleText module_ model, saved = saved, shipped = CheckedCode.modules }
+                    { moduleText = checkedText model, saved = saved, shipped = CheckedCode.modules }
                     typeCheck
 
             else
                 typeCheck
     in
-    TypeCheck.buildFrame (\module_ -> moduleText module_ model) toBuild shownChecked
+    TypeCheck.buildFrame (checkedText model) toBuild shownChecked
         |> Tuple.mapSecond (\buildJobs -> shownJobs ++ buildJobs)
 
 
@@ -6056,7 +6071,7 @@ shownFrame isOpen elapsed uiState model typeCheck =
 
                 ( checked, checkJobs ) =
                     TypeCheck.frame elapsed
-                        (\module_ -> moduleText module_ model)
+                        (checkedText model)
                         (Just
                             { module_ = name
                             , revision = editor.revision
@@ -6098,7 +6113,7 @@ searchText uiState model module_ =
         Just (Formatter.flat (CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)))
 
     else
-        moduleText module_ model
+        checkedText model module_
 
 
 {-| A worker's answer to a type check job (`typeCheckFrame`'s), with that id.
@@ -6112,7 +6127,7 @@ typeCheckAnswer :
     -> TypeCheck.TypeCheckCache
 typeCheckAnswer id result uiState model typeCheck =
     TypeCheck.answer
-        (\module_ text -> searchText uiState model module_ == Just text || moduleText module_ model == Just text)
+        (\module_ text -> searchText uiState model module_ == Just text || checkedText model module_ == Just text)
         id
         result
         typeCheck
