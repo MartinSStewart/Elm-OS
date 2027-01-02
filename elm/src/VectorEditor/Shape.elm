@@ -422,9 +422,70 @@ joined line run =
     List.indexedMap share run ++ images line mirrored
 
 
-{-| What a mirror makes of a closed path. With nodes on the far side, those are left out and the
-rest are joined to their image. With two nodes next to each other on the line, the line between
-them is where the two halves meet. Otherwise the path and its image are apart.
+{-| The curve (given by the place of the node it starts at) where a mirror opens a path that is
+all on its near side. One with an end on the line comes first, then the one nearest to the line
+as a whole. Of several equally good ones in a row it is the middle one, so that a shape made by
+a mirror stays symmetrical when it is mirrored again.
+-}
+facingCurve : MirrorLine -> List Traced -> Int
+facingCurve line path =
+    let
+        endsOnLine : Node -> Int
+        endsOnLine node =
+            if abs (sideOf line node.position) <= onLine then
+                1
+
+            else
+                0
+
+        -- The ends on the line, and how far over the curve's four points are, added up.
+        scores : List ( Int, Float )
+        scores =
+            List.map2
+                (\a b ->
+                    ( endsOnLine a.node + endsOnLine b.node
+                    , sideOf line a.node.position
+                        + sideOf line (add a.node.position a.node.handleNext)
+                        + sideOf line (add b.node.position b.node.handlePrevious)
+                        + sideOf line b.node.position
+                    )
+                )
+                path
+                (rotate 1 path)
+
+        isBest : List Bool
+        isBest =
+            case List.maximum scores of
+                Just ( mostEnds, furthest ) ->
+                    List.map (\( ends, over ) -> ends == mostEnds && over > furthest - 0.01) scores
+
+                Nothing ->
+                    []
+
+        count : Int
+        count =
+            List.length path
+
+        firstOfRun : Maybe Int
+        firstOfRun =
+            List.map2 (\best before -> best && not before) isBest (rotate (count - 1) isBest)
+                |> indexWhere identity
+    in
+    case firstOfRun of
+        Just first ->
+            let
+                length =
+                    rotate first isBest |> indexWhere not |> Maybe.withDefault 1
+            in
+            modBy count (first + (length - 1) // 2)
+
+        Nothing ->
+            0
+
+
+{-| What a mirror makes of a closed path: one closed path, of the nodes on the near side and
+their images. The two halves join where the nodes on the far side were left out, or with none
+there, in place of the curve facing the line (`facingCurve`).
 -}
 mirrorPath : MirrorLine -> List Traced -> List (List Traced)
 mirrorPath line path =
@@ -433,33 +494,21 @@ mirrorPath line path =
         isAway traced_ =
             sideOf line traced_.node.position > onLine
 
-        isOnLine : Traced -> Bool
-        isOnLine traced_ =
-            abs (sideOf line traced_.node.position) <= onLine
-    in
-    case indexWhere isAway path of
-        Just away ->
-            case List.filter (\traced_ -> not (isAway traced_)) (rotate (away + 1) path) of
-                [] ->
-                    []
-
-                run ->
-                    [ joined line run ]
-
-        Nothing ->
-            case
-                if List.length path < 2 then
-                    Nothing
-
-                else
-                    List.map2 (\a b -> isOnLine a && isOnLine b) path (rotate 1 path)
-                        |> indexWhere identity
-            of
-                Just first ->
-                    [ joined line (rotate (first + 1) path) ]
+        opening : Int
+        opening =
+            case indexWhere isAway path of
+                Just away ->
+                    away
 
                 Nothing ->
-                    [ path, images line path ]
+                    facingCurve line path
+    in
+    case List.filter (\traced_ -> not (isAway traced_)) (rotate (opening + 1) path) of
+        [] ->
+            []
+
+        run ->
+            [ joined line run ]
 
 
 {-| A piece of the shape and its copies.

@@ -49,11 +49,39 @@ suite =
                 shape [ mirror ] [ corner 100 10, corner 50 40, corner 100 70 ]
                     |> Expect.equal [ [ [ ( 100, 10 ), ( 50, 40 ), ( 100, 70 ), ( 150, 40 ) ] ] ]
             )
-        , Test.test "a path all on the near side is there twice"
+        , Test.test "a path all on the near side is opened at the curve facing the line and joined to its image"
             (\_ ->
                 shape [ mirror ] [ corner 10 10, corner 30 10, corner 20 30 ]
                     |> Expect.equal
-                        [ [ [ ( 10, 10 ), ( 30, 10 ), ( 20, 30 ) ], [ ( 180, 30 ), ( 170, 10 ), ( 190, 10 ) ] ] ]
+                        [ [ [ ( 20, 30 ), ( 10, 10 ), ( 30, 10 ), ( 170, 10 ), ( 190, 10 ), ( 180, 30 ) ] ] ]
+            )
+        , Test.test "two mirrors of a corner make a shape that is the same on all sides"
+            (\_ ->
+                shape
+                    [ mirror
+                    , { enabled = True, kind = VectorEditor.Shape.Mirror { point = { x = 0, y = 100 }, degrees = 0 } }
+                    ]
+                    [ corner 10 10, corner 30 10, corner 30 30, corner 10 30 ]
+                    |> Expect.equal
+                        [ [ [ ( 30, 30 )
+                            , ( 10, 30 )
+                            , ( 10, 10 )
+                            , ( 30, 10 )
+                            , ( 170, 10 )
+                            , ( 190, 10 )
+                            , ( 190, 30 )
+                            , ( 170, 30 )
+                            , ( 170, 170 )
+                            , ( 190, 170 )
+                            , ( 190, 190 )
+                            , ( 170, 190 )
+                            , ( 30, 190 )
+                            , ( 10, 190 )
+                            , ( 10, 170 )
+                            , ( 30, 170 )
+                            ]
+                          ]
+                        ]
             )
         , Test.test "the handles are mirrored too"
             (\_ ->
@@ -96,7 +124,7 @@ suite =
                 in
                 Expect.equal
                     -- The copy at 120 is all on the far side of the mirror.
-                    ( [ 2, 2 ], [ 2 ] )
+                    ( [ 1, 1 ], [ 1 ] )
                     ( List.map List.length (shape [ mirror, copy 1 60 ] triangle)
                     , List.map List.length (shape [ copy 1 60, mirror ] triangle)
                     )

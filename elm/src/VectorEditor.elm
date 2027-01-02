@@ -48,7 +48,8 @@ of the shape under the mouse.
 
 A layer has a stack of modifiers (VectorEditor.Shape), applied from the top, which make its
 shape without changing its points. A Mirror leaves out what is on the far side of its line
-(those points are faint) and mirrors the rest across it, and Copy repeats the shape with an
+(those points are faint) and joins the rest to its mirror image in one outline (with no point
+to leave out, in place of the curve facing the line), and Copy repeats the shape with an
 offset. Each has a point to drag on the canvas: the line's, and the end of the offset. A
 point placed or dragged near a mirror line goes onto it, where the two halves join.
 
