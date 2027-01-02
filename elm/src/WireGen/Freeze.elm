@@ -433,7 +433,8 @@ frozenPrefix version =
     "Evergreen.V" ++ String.fromInt version ++ "."
 
 
-{-| For each module, the newest earlier copy of it (before `version`), and its version.
+{-| For each module, the newest earlier copy of it (before `version`), and its version. Not a
+supplement: it has no types, so a module compared with one would seem to have changed.
 -}
 latestEarlier : Int -> List Source -> Dict String ( Int, Source )
 latestEarlier version earlier =
@@ -444,7 +445,7 @@ latestEarlier version earlier =
                     "Evergreen" :: v :: rest ->
                         case ( String.startsWith "V" v, String.toInt (String.dropLeft 1 v) ) of
                             ( True, Just j ) ->
-                                if j < version && not (List.isEmpty rest) then
+                                if j < version && not (List.isEmpty rest) && not (isSupplement rest s) then
                                     Just ( String.join "." rest, ( j, s ) )
 
                                 else
@@ -470,6 +471,23 @@ latestEarlier version earlier =
                         Dict.insert m ( j, s ) acc
             )
             Dict.empty
+
+
+{-| Whether a frozen copy of `module_` is a supplement: it imports the same module of an earlier
+version.
+-}
+isSupplement : List String -> Source -> Bool
+isSupplement module_ s =
+    List.any
+        (\(Node _ i) ->
+            case Syntax.value i.moduleName of
+                "Evergreen" :: _ :: rest ->
+                    rest == module_
+
+                _ ->
+                    False
+        )
+        s.file.imports
 
 
 {-| The modules, each after the program's modules it imports (Elm's imports have no

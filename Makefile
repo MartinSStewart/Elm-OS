@@ -608,6 +608,12 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	! grep -q "^start" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
 	grep -q "^leaf : Evergreen.V1.Nest.Leaf.Leaf" $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	cd $(BUILD)/wire-freeze-test && $(ECO) make src/Evergreen/Migrate/V2.elm --output=/dev/null
+	# Version 3 shares Nest.Leaf with version 1 too, past version 2's supplement.
+	sed -i 's/^    | Empty/    | Empty\n    | Full/' $(BUILD)/wire-freeze-test/src/Nest/Inner.elm
+	$(WIRE_FREEZE_TEST)
+	test -e $(BUILD)/wire-freeze-test/src/Evergreen/V3/Nest/Inner.elm
+	test ! -e $(BUILD)/wire-freeze-test/src/Evergreen/V3/Nest/Leaf.elm
+	cd $(BUILD)/wire-freeze-test && $(ECO) make src/Evergreen/Migrate/V3.elm --output=/dev/null
 	# A reference to a type its own module doesn't define (it moved) is reported as missing,
 	# with where one of that name is, not as a package type.
 	rm -rf $(BUILD)/wire-stale && mkdir -p $(BUILD)/wire-stale && cp -r $(BUILD)/wire-test/in $(BUILD)/wire-stale/in
