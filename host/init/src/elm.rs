@@ -181,10 +181,12 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
 
 /// Only worth sending to the program running now.
 fn only_now(msg: &ToElm) -> bool {
-    // AudioRestarted too: a program that starts later sends what it plays anyway.
+    // AudioRestarted too: a program that starts later sends what it plays anyway. Snapshot and
+    // ReplayDone answer what this one asked: the next asks again, and after a switch that
+    // failed it needs the snapshot that was put back, not the one migrated for this program.
     matches!(
         msg,
-        ToElm::Frame { .. } | ToElm::Stats { .. } | ToElm::Switching { .. } | ToElm::Tick { .. } | ToElm::AudioRestarted | ToElm::MicrophoneSound { .. }
+        ToElm::Snapshot { .. } | ToElm::ReplayDone { .. } | ToElm::Frame { .. } | ToElm::Stats { .. } | ToElm::Switching { .. } | ToElm::Tick { .. } | ToElm::AudioRestarted | ToElm::MicrophoneSound { .. }
     )
 }
 
@@ -404,6 +406,19 @@ pub fn answer(program: u64, msg: &ToElm) {
     }
     drop(s);
     send(msg);
+}
+
+/// Runs `f` if Elm program number `program` is still running (false if not), before it can be
+/// known to have gone. For its snapshots: its effects can wait here, while the host draws, until after it
+/// was stopped. In a switch that failed, one written then would replace the snapshot that
+/// programs::roll_back put back, with one the build before can't read.
+pub fn while_running(program: u64, f: impl FnOnce()) -> bool {
+    let s = state();
+    let running = s.program == program && s.to_elm.is_some();
+    if running {
+        f();
+    }
+    running
 }
 
 /// The Elm program's process, while there is one, for the stats.
@@ -1323,6 +1338,12 @@ mod tests {
 
     fn queue(msgs: &[ToElm]) -> VecDeque<Queued> {
         msgs.iter().cloned().map(Queued::new).collect()
+    }
+
+    #[test]
+    fn a_program_never_gets_the_snapshot_another_asked_for() {
+        assert!(only_now(&ToElm::Snapshot { data: None, damaged: false }));
+        assert!(only_now(&ToElm::ReplayDone { upto: 1 }));
     }
 
     fn joined(q: &mut VecDeque<Queued>, msg: ToElm) -> Vec<ToElm> {

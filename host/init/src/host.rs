@@ -611,7 +611,11 @@ impl Host {
                 }
                 Effect::SwitchReady => elm::switch_ready(self.program),
                 Effect::ReadSnapshot => persist::read_snapshot(self.program),
-                Effect::WriteSnapshot { pieces, seq, large } => persist::write_snapshot(pieces, seq, large),
+                Effect::WriteSnapshot { pieces, seq, large } => {
+                    if !elm::while_running(self.program, || persist::write_snapshot(pieces, seq, large)) {
+                        log!("host", "left out a snapshot from an Elm program that has gone");
+                    }
+                }
                 Effect::ReplayLog { after } => elm::replay_log(self.program, after),
                 Effect::WebSocketOpen { id, url, headers } => websocket::open(id, url, headers),
                 Effect::WebSocketSend { id, data } => websocket::send(&id, data),
