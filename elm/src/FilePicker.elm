@@ -500,9 +500,9 @@ view lazyCache window sources picking =
     App.smallWindow2
         "Attach a file"
         (Ui.columnFromTop
-            gap
+            0
             [ Ui.rowFromRight gap
-                [ Ui.radioRow (Ui.padXY 8 2)
+                [ Ui.tabRow (Ui.padXY 8 5)
                     (List.map
                         (\tab ->
                             { id = UiId.FilePicker (FilePicker.Types.TabButton tab)
@@ -520,7 +520,8 @@ view lazyCache window sources picking =
                     |> Ui.fixed2
                 , button FilePicker.Types.CancelButton "Cancel"
                 ]
-            , Ui.viewport2
+            , Ui.tabViewport
+                (Ui.padXY 6 6)
                 (UiId.FilePicker FilePicker.Types.Viewport)
                 (Ui.column2
                     gap

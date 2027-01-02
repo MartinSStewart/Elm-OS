@@ -1828,11 +1828,18 @@ readerView savedPictures time utcOffsetMinutes model =
         button id label color =
             Ui.button2 { id = UiId.Reddit id, pad = Ui.padXY 6 0 } (Ui.colorText2 color label)
 
-        sortOption : Reddit.Types.UiId -> String -> Bool -> Ui.RadioOption UiId
-        sortOption id label isSelected =
+        tab : Reddit.Types.UiId -> String -> Bool -> Ui.RadioOption UiId
+        tab id label isSelected =
             { id = UiId.Reddit id, isSelected = isSelected, label = Ui.text label }
 
-        ( title, sortButtons ) =
+        -- The choice between chats and the old private messages.
+        messageTabs : Bool -> List (Ui.RadioOption UiId)
+        messageTabs chatsShown =
+            [ tab Reddit.Types.ChatsButton "Chat" chatsShown
+            , tab Reddit.Types.OldMessagesButton "Old inbox" (not chatsShown)
+            ]
+
+        ( title, maybeTabs ) =
             case visit.screen of
                 Reddit.Api.ListingScreen listing sort ->
                     ( case listing of
@@ -1844,23 +1851,21 @@ readerView savedPictures time utcOffsetMinutes model =
 
                         Reddit.Api.Subreddit name ->
                             "r/" ++ name
-                    , [ Ui.radioRow (Ui.padXY 6 0)
-                            [ sortOption Reddit.Types.HotButton "Hot" (sort == Reddit.Api.Hot)
-                            , sortOption Reddit.Types.NewButton "New" (sort == Reddit.Api.New)
-                            , sortOption Reddit.Types.TopButton "Top this week" (sort == Reddit.Api.Top)
-                            ]
-                            |> Ui.fixed2
-                      ]
+                    , Just
+                        [ tab Reddit.Types.HotButton "Hot" (sort == Reddit.Api.Hot)
+                        , tab Reddit.Types.NewButton "New" (sort == Reddit.Api.New)
+                        , tab Reddit.Types.TopButton "Top this week" (sort == Reddit.Api.Top)
+                        ]
                     )
 
                 Reddit.Api.ThreadScreen _ ->
-                    ( "Comments", [] )
+                    ( "Comments", Nothing )
 
                 Reddit.Api.ChatsScreen ->
-                    ( "Messages", [ messageTabs True ] )
+                    ( "Messages", Just (messageTabs True) )
 
                 Reddit.Api.OldMessagesScreen ->
-                    ( "Messages", [ messageTabs False ] )
+                    ( "Messages", Just (messageTabs False) )
 
                 Reddit.Api.ChatScreen room ->
                     ( case SeqDict.get room model.chats of
@@ -1869,7 +1874,7 @@ readerView savedPictures time utcOffsetMinutes model =
 
                         Nothing ->
                             "Chat"
-                    , []
+                    , Nothing
                     )
 
                 Reddit.Api.OldMessageScreen id ->
@@ -1879,7 +1884,7 @@ readerView savedPictures time utcOffsetMinutes model =
 
                         Nothing ->
                             "Message"
-                    , []
+                    , Nothing
                     )
 
         content : List (Ui.TargetSize -> Ui.Element UiId)
@@ -1909,6 +1914,14 @@ readerView savedPictures time utcOffsetMinutes model =
 
                         Nothing ->
                             []
+
+        titleView : Ui.TargetSize -> Ui.Element UiId
+        titleView =
+            Ui.fixed2 (Ui.customText Sprite.Small [ segment Color.textColor (Sprite.Sans Sprite.Bold) title ])
+
+        viewportId : UiId
+        viewportId =
+            UiId.Reddit (Reddit.Types.PostsViewport visit.number)
     in
     [ Ui.rowFromLeft
         gap
@@ -1933,21 +1946,24 @@ readerView savedPictures time utcOffsetMinutes model =
         , button Reddit.Types.LogoutButton "Log out" Color.textColor
         , status
         ]
-    , Ui.rowFromLeft
-        gap
-        (Ui.fixed2 (Ui.customText Sprite.Small [ segment Color.textColor (Sprite.Sans Sprite.Bold) title ])
-            :: sortButtons
-            ++ [ Ui.fixed2 Ui.empty ]
-        )
     , case state.problem of
         Just problem ->
             Ui.colorText2 Color.errorColor problem
 
         Nothing ->
             Ui.fixed2 Ui.empty
-    , Ui.viewport2
-        (UiId.Reddit (Reddit.Types.PostsViewport visit.number))
-        (Ui.column2 postSpacing content)
+    , case maybeTabs of
+        Just tabs ->
+            Ui.columnFromTop
+                0
+                [ Ui.rowFromLeft
+                    gap
+                    [ titleView, Ui.fixed2 (Ui.tabRow (Ui.padXY 8 2) tabs), Ui.fixed2 Ui.empty ]
+                , Ui.tabViewport (Ui.padXY 6 4) viewportId (Ui.column2 postSpacing content)
+                ]
+
+        Nothing ->
+            Ui.columnFromTop gap [ titleView, Ui.viewport2 viewportId (Ui.column2 postSpacing content) ]
     ]
 
 
@@ -2017,17 +2033,6 @@ loadingProgress loading =
 
         LoadFailed problem ->
             { busy = False, problem = Just problem }
-
-
-{-| The choice between chats and the old private messages.
--}
-messageTabs : Bool -> Ui.TargetSize -> Ui.Element UiId
-messageTabs chatsShown =
-    Ui.radioRow (Ui.padXY 6 0)
-        [ { id = UiId.Reddit Reddit.Types.ChatsButton, isSelected = chatsShown, label = Ui.text "Chat" }
-        , { id = UiId.Reddit Reddit.Types.OldMessagesButton, isSelected = not chatsShown, label = Ui.text "Old inbox" }
-        ]
-        |> Ui.fixed2
 
 
 {-| A conversation in the list of them: who with, how long since the last message, and a

@@ -77,11 +77,11 @@ swatchSize =
     20
 
 
-{-| The parts, to put in a column. `sliderWidth` is the length of the sliders, `perRow` how
+{-| The parts, to put in a column. `width` is the column's, `sliderWidth` the length of the sliders, `perRow` how
 many swatches fit beside each other and `extra` swatches that go after the palette's.
 -}
 view :
-    { ids : Ids id, sliderWidth : Int, perRow : OneOrGreater, extra : List (Ui.Element id) }
+    { ids : Ids id, width : Int, sliderWidth : Int, perRow : OneOrGreater, extra : List (Ui.Element id) }
     -> Picked
     -> List (Ui.Element id)
 view config picked =
@@ -91,17 +91,24 @@ view config picked =
             List.indexedMap (colorButton config.ids picked.color) Color.paintPalette ++ config.extra
     in
     preview picked
-        :: Ui.radioRow (Ui.padXY 6 3)
-            (List.map
-                (spaceOption config.ids picked.space)
-                [ ( Paint.Types.Rgb, "RGB" )
-                , ( Paint.Types.Hsl, "HSL" )
-                , ( Paint.Types.Hsv, "HSV" )
-                , ( Paint.Types.Lab, "Lab" )
-                ]
-            )
-        :: List.map (colorSlider config.ids config.sliderWidth picked) [ 0, 1, 2 ]
-        ++ List.map (Ui.row 4) (OneOrGreater.chunksOf config.perRow swatches)
+        :: Ui.column 0
+            [ Ui.tabRow (Ui.padXY 6 3)
+                (List.map
+                    (spaceOption config.ids picked.space)
+                    [ ( Paint.Types.Rgb, "RGB" )
+                    , ( Paint.Types.Hsl, "HSL" )
+                    , ( Paint.Types.Hsv, "HSV" )
+                    , ( Paint.Types.Lab, "Lab" )
+                    ]
+                )
+            , Ui.tabSection
+                (Ui.padXY 4 4)
+                (Ui.fixed2
+                    (Ui.column 6 (List.map (colorSlider config.ids config.sliderWidth picked) [ 0, 1, 2 ]))
+                )
+                { width = Just config.width, height = Nothing }
+            ]
+        :: List.map (Ui.row 4) (OneOrGreater.chunksOf config.perRow swatches)
         ++ [ Ui.checkbox
                 { id = config.ids.pick, pad = Ui.padXY 6 3, isChecked = picked.pickingColor }
                 (App.hotkeyLabel "Pic" "k" " a colour")

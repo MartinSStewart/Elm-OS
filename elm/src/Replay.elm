@@ -624,12 +624,12 @@ gap =
 
 
 {-| What switches between the Code app's list of modules and the msgs: `both`, or where only the
-modules need no way to them, `msgs`.
+modules need no way to them, `msgs`. `both` goes on top of what it shows (Ui.tabSection).
 -}
 tabs : Model -> { both : Ui.Element UiId, msgs : Ui.Element UiId }
 tabs model =
     { both =
-        Ui.radioRow small
+        Ui.tabRow Code.tabPadding
             [ { id = UiId.Replay Replay.Types.ModulesTab, isSelected = not model.isShown, label = Ui.text "Modules" }
             , { id = UiId.Replay Replay.Types.MsgsTab, isSelected = model.isShown, label = Ui.text "Msgs" }
             ]
@@ -699,7 +699,7 @@ view { size, versionHere, utcOffsetMinutes } history model =
         header : Ui.Element UiId
         header =
             Ui.leftAndRight (Units.ui (Coord.xRaw size - 16))
-                (Ui.row 6 [ (tabs model).both, App.heading title ])
+                (Ui.rowBottom 6 [ (tabs model).both, App.heading title ])
                 (Ui.row 6
                     ((if version == Code.NoVersion then
                         []
@@ -754,14 +754,16 @@ view { size, versionHere, utcOffsetMinutes } history model =
     in
     Ui.el2
         { pad = { top = 8, bottom = 8, left = 8, right = 8 }, style = Ui.NoBorderOrFill }
-        (Ui.columnFromTop 6
+        (Ui.columnFromTop 0
             [ Ui.fixed2 header
-            , case model.log of
-                Just page ->
-                    logPane (Maybe.withDefault 0 utcOffsetMinutes) page
+            , Ui.tabSection (Ui.padXY Code.tabSectionPad Code.tabSectionPad)
+                (case model.log of
+                    Just page ->
+                        logPane (Maybe.withDefault 0 utcOffsetMinutes) page
 
-                Nothing ->
-                    recent
+                    Nothing ->
+                        recent
+                )
             ]
         )
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }

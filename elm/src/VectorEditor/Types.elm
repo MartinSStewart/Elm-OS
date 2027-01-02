@@ -1,4 +1,4 @@
-module VectorEditor.Types exposing (ModifierIndex(..), UiId(..))
+module VectorEditor.Types exposing (ModifierIndex(..), Panel(..), UiId(..))
 
 {-| The vector editor's element ids. They are here and not in VectorEditor.elm because
 UiId.elm holds them (see its note).
@@ -11,6 +11,15 @@ import Paint.Types
 -}
 type ModifierIndex
     = ModifierIndex Int
+
+
+{-| What shows under the tabs at the bottom of the sidebar: where code uses the drawing, how it
+looks small and tiled, or the current layer's modifiers.
+-}
+type Panel
+    = UsagesPanel
+    | PreviewPanel
+    | ModifiersPanel
 
 
 type UiId
@@ -46,13 +55,14 @@ type UiId
     | DeleteSavedButton String
       -- Goes back to the last commit's version of a changed drawing.
     | RevertButton String
+      -- One of the tabs of the sidebar, and what scrolls under it.
+    | PanelButton Panel
+    | PanelViewport Panel
       -- A place in code where the open drawing is used, by its place in the list.
-    | UsagesViewport
     | UsageButton Int
       -- The current layer's modifiers.
     | AddMirrorButton
     | AddCopiesButton
-    | ModifiersViewport
     | ModifierCheckbox ModifierIndex
     | MoveModifierUpButton ModifierIndex
     | MoveModifierDownButton ModifierIndex

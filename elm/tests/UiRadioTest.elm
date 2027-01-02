@@ -130,4 +130,36 @@ suite =
                 List.map isOutline [ ( 0, 0 ), ( width - 1, 0 ), ( second, 0 ), ( second - 1, 0 ), ( 0, 10 ) ]
                     |> Expect.equal [ False, False, True, True, True ]
             )
+        , Test.test "a tab row has a border on top and none below, so its tabs go on into the section"
+            (\_ ->
+                let
+                    screen : Coord Units.DevicePixels
+                    screen =
+                        Coord.xy 500 500
+
+                    tabs : Ui.Element Int
+                    tabs =
+                        Ui.tabRow (Ui.padXY 6 3) (List.map (option 1) [ 0, 1, 2 ])
+
+                    bottom : Float
+                    bottom =
+                        toFloat (Coord.yRaw (Ui.size tabs)) - 1
+
+                    -- Whether the border is drawn here in the first tab.
+                    isOutline : Float -> Bool
+                    isOutline y =
+                        Ui.view
+                            Ui.init
+                            (Time.millisToPosix 0)
+                            (Units.scaleFor (Coord.x screen))
+                            False
+                            Nothing
+                            screen
+                            (Ui.el { pad = Ui.noPadding, style = Ui.FillOnly Color.black } tabs)
+                            |> Sprite.colorAt 1 ( 8, y )
+                            |> (==) (Just Color.outlineColor)
+                in
+                List.map isOutline [ 0, bottom - 1, bottom ]
+                    |> Expect.equal [ True, False, False ]
+            )
         ]

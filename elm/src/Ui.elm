@@ -124,6 +124,9 @@ module Ui exposing
     , stopMomentum
     , stopRecording
     , stretchedImage
+    , tabRow
+    , tabSection
+    , tabViewport
     , text
     , text2
     , textCursorAt
@@ -2025,6 +2028,63 @@ radioRow pad options =
     radioRows pad [ options ]
 
 
+{-| A `radioRow` that chooses which section of the UI shows. It has no border below, as it sits
+right on top of the section (`tabSection`), with no gap:
+
+    Ui.columnFromTop 0
+        [ Ui.fixed2 (Ui.tabRow pad tabs)
+        , Ui.tabSection (Ui.padXY 6 6) section
+        ]
+
+Buttons beside the tabs look best if they are less tall, so that they don't touch the section.
+
+-}
+tabRow : Padding -> List (RadioOption id) -> Element id
+tabRow pad options =
+    joinedOptions { hasBottomBorder = False } pad [ options ]
+
+
+{-| The section that a `tabRow` on top of it chose. The padding is inside its border.
+-}
+tabSection : Padding -> (TargetSize -> Element id) -> TargetSize -> Element id
+tabSection pad =
+    el2
+        { pad =
+            { top = pad.top + radioBorder
+            , bottom = pad.bottom + radioBorder
+            , left = pad.left + radioBorder
+            , right = pad.right + radioBorder
+            }
+        , style = defaultElBorderAndFill
+        }
+
+
+{-| A `tabSection` that is one viewport, with the padding around what scrolls in it.
+-}
+tabViewport : Padding -> id -> (TargetSize -> Element id) -> TargetSize -> Element id
+tabViewport pad id content =
+    let
+        -- The viewport's own outline goes over the inner part of the section's border.
+        around : Int
+        around =
+            radioBorder - viewportOutlineWidth
+    in
+    el2 { pad = padXY around around, style = defaultElBorderAndFill }
+        (viewport2 id
+            (el2
+                { pad =
+                    { top = pad.top + viewportOutlineWidth
+                    , bottom = pad.bottom + viewportOutlineWidth
+                    , left = pad.left + viewportOutlineWidth
+                    , right = pad.right + viewportOutlineWidth
+                    }
+                , style = NoBorderOrFill
+                }
+                content
+            )
+        )
+
+
 {-| `radioRow` with the choices under each other, all as wide as the widest.
 -}
 radioColumn : Padding -> List (RadioOption id) -> Element id
@@ -2037,6 +2097,11 @@ choices in a row are equally wide.
 -}
 radioRows : Padding -> List (List (RadioOption id)) -> Element id
 radioRows pad rows =
+    joinedOptions { hasBottomBorder = True } pad rows
+
+
+joinedOptions : { hasBottomBorder : Bool } -> Padding -> List (List (RadioOption id)) -> Element id
+joinedOptions { hasBottomBorder } pad rows =
     let
         shownRows : List (List (RadioOption id))
         shownRows =
@@ -2081,7 +2146,7 @@ radioRows pad rows =
                         { isLeft = index == 0
                         , isRight = index == count - 1
                         , isTop = rowIndex == 0
-                        , isBottom = rowIndex == List.length shownRows - 1
+                        , isBottom = hasBottomBorder && rowIndex == List.length shownRows - 1
                         }
                         (Coord.xy (optionWidth index option) height)
                         option
@@ -2091,8 +2156,8 @@ radioRows pad rows =
     column 0 (List.indexedMap rowView shownRows)
 
 
-{-| `edges` says which edges of the whole radio button the option is at. The line between two
-options belongs to the one on the right or below.
+{-| `edges` says which edges of the whole radio button the option is at, leaving out one with no
+border. The line between two options belongs to the one on the right or below.
 -}
 radioOption :
     { isLeft : Bool, isRight : Bool, isTop : Bool, isBottom : Bool }

@@ -972,6 +972,18 @@ goButtonWidth =
     50
 
 
+{-| How much of the address box's row Back, Forward and Reload take, with the gaps after them.
+-}
+stepButtonsWidth : Int
+stepButtonsWidth =
+    [ stepButton WebViewer.Types.BackButton "< Back" []
+    , stepButton WebViewer.Types.ForwardButton "Forward >" []
+    , reloadButton
+    ]
+        |> List.map (\button -> Coord.xRaw (Ui.size (button { width = Nothing, height = Nothing })) + gap)
+        |> List.sum
+
+
 {-| The address box's style (Main reads it to handle typing and the mouse). It is as
 wide as the window allows.
 -}
@@ -979,7 +991,9 @@ urlStyle : Coord Units.UiPixels -> TextInput.Style
 urlStyle windowSize =
     { font = Sprite.Sans Sprite.Regular
     , fontSize = Sprite.Small
-    , width = Units.ui (max 100 (Coord.xRaw windowSize - 2 * windowPadding - goButtonWidth - gap - 8))
+    , width =
+        Units.ui
+            (max 100 (Coord.xRaw windowSize - 2 * windowPadding - stepButtonsWidth - goButtonWidth - gap - 8))
     , masked = False
     }
 
@@ -1011,31 +1025,37 @@ view lazyCache savedPictures windowSize now model =
                 ]
             , Ui.rowFromLeft
                 gap
-                [ Ui.fixed2
+                [ stepButton WebViewer.Types.BackButton "< Back" model.back
+                , stepButton WebViewer.Types.ForwardButton "Forward >" model.forward
+                , reloadButton
+                , Ui.fixed2
                     (Ui.textInput
                         { id = UiId.WebViewer WebViewer.Types.UrlInput, style = urlStyle windowSize, isValid = True }
                     )
                 , \_ -> Ui.button { id = UiId.WebViewer WebViewer.Types.GoButton, pad = Ui.padXY 6 0 } (Ui.text "Go")
                 ]
-            , Ui.rowFromLeft
-                gap
-                [ stepButton WebViewer.Types.BackButton "< Back" model.back
-                , stepButton WebViewer.Types.ForwardButton "Forward >" model.forward
-                , Ui.button2
-                    { id = UiId.WebViewer WebViewer.Types.ReloadButton, pad = Ui.padXY 6 0 }
-                    (Ui.text2 "Reload")
-                , Ui.radioRow (Ui.padXY 6 0)
-                    [ modeOption WebViewer.Types.ArticleModeButton ArticleMode "Article"
-                    , modeOption WebViewer.Types.TextModeButton TextMode "Whole page"
-                    , modeOption WebViewer.Types.HtmlModeButton HtmlMode "HTML"
+            , Ui.columnFromTop
+                0
+                [ Ui.rowFromLeft
+                    gap
+                    [ Ui.tabRow (Ui.padXY 8 2)
+                        [ modeOption WebViewer.Types.ArticleModeButton ArticleMode "Article"
+                        , modeOption WebViewer.Types.TextModeButton TextMode "Whole page"
+                        , modeOption WebViewer.Types.HtmlModeButton HtmlMode "HTML"
+                        ]
+                        |> Ui.fixed2
+                    , statusText model.page
                     ]
-                    |> Ui.fixed2
-                , statusText model.page
+                , content lazyCache savedPictures now model
                 ]
-            , content lazyCache savedPictures now model
             ]
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
+
+
+reloadButton : Ui.TargetSize -> Ui.Element UiId
+reloadButton =
+    Ui.button2 { id = UiId.WebViewer WebViewer.Types.ReloadButton, pad = Ui.padXY 6 0 } (Ui.text2 "Reload")
 
 
 {-| The Back or Forward button, dim when there is nowhere to go.
@@ -1092,7 +1112,8 @@ statusText page =
 -}
 content : Ui.LazyCache UiId -> SavedPictures.Model -> Maybe Time.Posix -> Model -> Ui.TargetSize -> Ui.Element UiId
 content lazyCache savedPictures now model =
-    Ui.viewport2
+    Ui.tabViewport
+        (Ui.padXY 6 4)
         (UiId.WebViewer
             (case model.mode of
                 ArticleMode ->

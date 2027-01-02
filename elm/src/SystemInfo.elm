@@ -321,11 +321,16 @@ view appName model size =
         { title = "System info", size = size }
         (\inside ->
             let
+                -- Inside the tabs' section and its border.
+                room : Coord Units.UiPixels
+                room =
+                    Coord.minus (Coord.xy 20 (Coord.yRaw (Ui.size tabs) + 16)) inside
+
                 notice : String -> Ui.Element UiId
                 notice text =
                     Ui.customTextWrapped
                         Sprite.Small
-                        (Coord.x inside)
+                        (Coord.x room)
                         [ { text = text
                           , color = Color.errorColor
                           , font = Sprite.Sans Sprite.Regular
@@ -350,7 +355,7 @@ view appName model size =
 
                 tabs : Ui.Element UiId
                 tabs =
-                    Ui.radioRow (Ui.padXY 10 2)
+                    Ui.tabRow (Ui.padXY 10 2)
                         (List.map
                             (\( tab, label ) ->
                                 { id = UiId.SystemInfo (SystemInfo.Types.TabButton tab)
@@ -364,26 +369,27 @@ view appName model size =
                             ]
                         )
 
-                below : Quantity Int Units.UiPixels
-                below =
-                    Coord.y inside |> Quantity.minus (Coord.y (Ui.size tabs)) |> Quantity.minus (Units.ui 6)
+                -- It scrolls when its rows are taller than the window.
+                rows : SystemInfo.Types.UiId -> Int -> List (Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
+                rows viewport between elements =
+                    Ui.tabViewport
+                        (Ui.padXY 8 6)
+                        (UiId.SystemInfo viewport)
+                        (Ui.fixed2 (Ui.column between (alerts ++ elements)))
             in
-            Ui.column 6
-                [ tabs
-                , -- Each scrolls when its rows are taller than the window.
-                  case model.systemInfo.tab of
+            Ui.columnFromTop 0
+                [ Ui.fixed2 tabs
+                , case model.systemInfo.tab of
                     SystemInfo.Types.ComputerTab ->
-                        Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.RowsViewport, viewportHeight = below }
-                            (Ui.column 3 (alerts ++ computerRows model inside))
+                        rows SystemInfo.Types.RowsViewport 3 (computerRows model room)
 
                     SystemInfo.Types.DisplaysTab ->
-                        Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.DisplaysViewport, viewportHeight = below }
-                            (Ui.column 8 (alerts ++ displaysRows model size inside))
+                        rows SystemInfo.Types.DisplaysViewport 8 (displaysRows model size room)
 
                     SystemInfo.Types.ActiveTimeTab ->
-                        Ui.viewport { id = UiId.SystemInfo SystemInfo.Types.ActiveTimeViewport, viewportHeight = below }
-                            (Ui.column 8 (alerts ++ activeTimeRows appName model (Coord.x inside)))
+                        rows SystemInfo.Types.ActiveTimeViewport 8 (activeTimeRows appName model (Coord.x room))
                 ]
+                { width = Just (Coord.xRaw inside), height = Just (Coord.yRaw inside) }
         )
 
 
@@ -1235,7 +1241,7 @@ pictureOf windowSize displays =
 
         size : Coord Units.UiPixels
         size =
-            Coord.xy (max 200 (Coord.xRaw windowSize - 24)) 300
+            Coord.xy (max 200 (Coord.xRaw windowSize - 44)) 300
 
         zoom : Float
         zoom =

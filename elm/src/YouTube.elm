@@ -2105,7 +2105,7 @@ pagePadding =
 -}
 scrolledPadding : Int
 scrolledPadding =
-    2 * pagePadding + 16
+    2 * pagePadding + 20
 
 
 {-| Between the cards of a grid.
@@ -2210,36 +2210,39 @@ filledView size time mouseStill volume model player =
 windowView : Coord Units.UiPixels -> Maybe Time.Posix -> SoundVolume.Model -> Model -> Ui.Element UiId
 windowView windowSize time volume model =
     let
-        inside : Coord Units.UiPixels
-        inside =
-            Coord.minus (Coord.xy (2 * windowPadding) (2 * windowPadding)) windowSize
+        sizeOf : Ui.TargetSize -> Coord Units.UiPixels
+        sizeOf target =
+            Coord.xy (Maybe.withDefault 0 target.width) (Maybe.withDefault 0 target.height)
 
-        page : Coord Units.UiPixels -> Ui.Element UiId
-        page size =
+        -- A page that is one viewport.
+        scrollingPage : YouTube.Types.UiId -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
+        scrollingPage id =
+            Ui.tabViewport (Ui.padXY pagePadding pagePadding) (UiId.YouTube id)
+
+        page : Ui.TargetSize -> Ui.Element UiId
+        page =
             case ( model.visit.page, model.player ) of
                 ( WatchPage video, Just player ) ->
-                    watchView size time volume model video player
+                    Ui.tabSection Ui.noPadding
+                        (\target -> watchView (sizeOf target) time volume model video player)
+
+                ( OptionsPage, _ ) ->
+                    scrollingPage YouTube.Types.OptionsViewport (optionsView model)
 
                 _ ->
-                    pageViewport size (listView size time model) model
+                    \target ->
+                        scrollingPage
+                            (YouTube.Types.PageViewport model.visit.number)
+                            (listView (sizeOf target) time model)
+                            target
     in
     Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.NoBorderOrFill }
         (Ui.columnFromTop
             gap
             [ headerView model
-            , \target ->
-                if model.visit.page == OptionsPage then
-                    Ui.viewport2
-                        (UiId.YouTube YouTube.Types.OptionsViewport)
-                        (Ui.el2
-                            { pad = Ui.padXY pagePadding pagePadding, style = Ui.NoBorderOrFill }
-                            (optionsView model)
-                        )
-                        (exactly (Coord.xy (Coord.xRaw inside) (Maybe.withDefault 0 target.height)))
-
-                else
-                    page (Coord.xy (Coord.xRaw inside) (Maybe.withDefault 0 target.height))
+            , Ui.columnFromTop 0
+                [ tabsView model, page ]
             ]
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
@@ -2260,51 +2263,55 @@ exactly size =
 
 headerView : Model -> Ui.TargetSize -> Ui.Element UiId
 headerView model =
+    Ui.rowFromLeft
+        gap
+        [ headerButton YouTube.Types.BackButton "< Back" (not (List.isEmpty model.back))
+        , headerButton YouTube.Types.ForwardButton "Forward >" (not (List.isEmpty model.forward))
+        , Ui.fixed2
+            (Ui.textInput { id = UiId.YouTube YouTube.Types.SearchInput, style = textInputStyle, isValid = True })
+        , headerButton YouTube.Types.SearchButton "Search YouTube" True
+        , headerButton YouTube.Types.SearchBilibiliButton "Search bilibili" True
+        , Ui.fixed2 Ui.empty
+        ]
+
+
+headerButton : YouTube.Types.UiId -> String -> Bool -> Ui.TargetSize -> Ui.Element UiId
+headerButton id label isUseful =
+    Ui.button { id = UiId.YouTube id, pad = Ui.padXY 6 1 }
+        (Ui.colorText
+            (if isUseful then
+                Color.textColor
+
+             else
+                Color.dimTextColor
+            )
+            label
+        )
+        |> Ui.fixed2
+
+
+{-| The pages, on top of the one that shows.
+-}
+tabsView : Model -> Ui.TargetSize -> Ui.Element UiId
+tabsView model =
     let
-        button : YouTube.Types.UiId -> String -> Bool -> Ui.TargetSize -> Ui.Element UiId
-        button id label isUseful =
-            Ui.button { id = UiId.YouTube id, pad = Ui.padXY 6 1 }
-                (Ui.colorText
-                    (if isUseful then
-                        Color.textColor
-
-                     else
-                        Color.dimTextColor
-                    )
-                    label
-                )
-                |> Ui.fixed2
-
         -- None is selected while a video, a channel or a search is shown.
         pageOption : YouTube.Types.UiId -> String -> Page -> Ui.RadioOption UiId
         pageOption id label page =
             { id = UiId.YouTube id, isSelected = model.visit.page == page, label = Ui.text label }
     in
-    Ui.column2
-        4
-        [ Ui.rowFromLeft
-            gap
-            [ button YouTube.Types.BackButton "< Back" (not (List.isEmpty model.back))
-            , button YouTube.Types.ForwardButton "Forward >" (not (List.isEmpty model.forward))
-            , Ui.radioRow (Ui.padXY 6 1)
-                [ pageOption YouTube.Types.SubscriptionsButton "YouTube" SubscriptionsPage
-                , pageOption YouTube.Types.BilibiliButton "bilibili" BilibiliPage
-                , pageOption YouTube.Types.VimeoButton "Vimeo" vimeoPage
-                , pageOption YouTube.Types.HistoryButton "History" HistoryPage
-                , pageOption YouTube.Types.OptionsButton "Options" OptionsPage
-                ]
-                |> Ui.fixed2
-            , button YouTube.Types.RefreshButton "Refresh" True
-            , statusView model
+    Ui.rowFromLeft
+        gap
+        [ Ui.tabRow (Ui.padXY 8 4)
+            [ pageOption YouTube.Types.SubscriptionsButton "YouTube" SubscriptionsPage
+            , pageOption YouTube.Types.BilibiliButton "bilibili" BilibiliPage
+            , pageOption YouTube.Types.VimeoButton "Vimeo" vimeoPage
+            , pageOption YouTube.Types.HistoryButton "History" HistoryPage
+            , pageOption YouTube.Types.OptionsButton "Options" OptionsPage
             ]
-        , Ui.rowFromLeft
-            gap
-            [ Ui.fixed2
-                (Ui.textInput { id = UiId.YouTube YouTube.Types.SearchInput, style = textInputStyle, isValid = True })
-            , button YouTube.Types.SearchButton "Search YouTube" True
-            , button YouTube.Types.SearchBilibiliButton "Search bilibili" True
-            , Ui.fixed2 Ui.empty
-            ]
+            |> Ui.fixed2
+        , headerButton YouTube.Types.RefreshButton "Refresh" True
+        , statusView model
         ]
 
 

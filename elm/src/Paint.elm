@@ -2207,6 +2207,7 @@ sidebar usages typedSize model =
                     , swatch = \index -> UiId.Paint (Paint.Types.ColorButton index)
                     , pick = UiId.Paint Paint.Types.PickButton
                     }
+                , width = sidebarWidth
                 , sliderWidth = 108
                 , perRow = OneOrGreater.atLeastOne 6
                 , extra = [ transparentButton model ]
@@ -2265,7 +2266,11 @@ sidebar usages typedSize model =
                    ]
                 ++ (case usages of
                         Just box ->
-                            [ Ui.text "Used in code", box ]
+                            [ Ui.text "Used in code"
+                            , Ui.viewport
+                                { id = UiId.Paint Paint.Types.UsagesViewport, viewportHeight = Units.ui 90 }
+                                box
+                            ]
 
                         Nothing ->
                             []

@@ -23,9 +23,9 @@ module VectorEditor exposing
     , onKey
     , onSlide
     , onTextInput
+    , panelWidth
     , scrolledBy
     , setCtrl
-    , sidebarWidth
     , startPan
     , view
     , wheel
@@ -108,6 +108,9 @@ type alias Model =
     -- The size of the tiles in the preview, in UI pixels across.
     , iconSize : Int
 
+    -- What shows under the tabs of the sidebar.
+    , panel : VectorEditor.Types.Panel
+
     -- The drawings kept with Save (newest first), as files (VectorEditor.Shape), which code
     -- can draw (Drawing.elm).
     , saved : List Drawing.Saved
@@ -185,6 +188,20 @@ sidebarWidth =
     240
 
 
+{-| How wide the inside of the section under the sidebar's tabs is.
+-}
+panelWidth : Int
+panelWidth =
+    sidebarWidth - 2 * (panelPad + 2)
+
+
+{-| Between that section's border (2 wide) and what is in it.
+-}
+panelPad : Int
+panelPad =
+    4
+
+
 gap : Int
 gap =
     6
@@ -241,6 +258,7 @@ init =
     , placing = Nothing
     , ctrl = False
     , iconSize = 32
+    , panel = VectorEditor.Types.PreviewPanel
     , saved = []
     , deleting = Nothing
     , picking = False
@@ -1767,7 +1785,10 @@ click id model =
         VectorEditor.Types.SavedViewport ->
             model
 
-        VectorEditor.Types.UsagesViewport ->
+        VectorEditor.Types.PanelButton panel ->
+            { model | panel = panel }
+
+        VectorEditor.Types.PanelViewport _ ->
             model
 
         VectorEditor.Types.UsageButton _ ->
@@ -1844,9 +1865,6 @@ click id model =
         VectorEditor.Types.AddCopiesButton ->
             addModifier newCopy model
 
-        VectorEditor.Types.ModifiersViewport ->
-            model
-
         VectorEditor.Types.ModifierCheckbox index ->
             changeModifiers
                 (changeModifier index (\modifier -> { modifier | enabled = not modifier.enabled }))
@@ -1898,13 +1916,13 @@ title model width =
         )
 
 
-{-| The size of the canvas, from the window's: what's left between the sidebar and the
-modifiers, under the title.
+{-| The size of the canvas, from the window's: what's left beside the sidebar, under
+the title.
 -}
 boxSize : Coord Units.UiPixels -> Coord Units.UiPixels
 boxSize windowSize =
     Coord.xy
-        (max 1 (Coord.xRaw windowSize - 16 - 2 * (sidebarWidth + gap)))
+        (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
         (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title init 1000)) - gap))
 
 
@@ -1948,7 +1966,6 @@ view screen windowSize usages pictures model =
 
                   else
                     canvasView windowSize model
-                , modifiersPanel (boxSize windowSize) model
                 ]
             ]
         )
@@ -1991,21 +2008,20 @@ sidebar screen windowSize usages model =
                     , swatch = \index -> UiId.VectorEditor (VectorEditor.Types.ColorButton index)
                     , pick = UiId.VectorEditor VectorEditor.Types.PickButton
                     }
+                , width = sidebarWidth
                 , sliderWidth = 160
                 , perRow = OneOrGreater.atLeastOne 7
                 , extra = []
                 }
                 (pickedColor model)
-    in
-    Ui.left
-        (Units.ui sidebarWidth)
-        (Ui.column
-            gap
-            ([ Ui.text "Layers"
-             , Ui.viewport
+
+        above : List (Ui.Element UiId)
+        above =
+            [ Ui.text "Layers"
+            , Ui.viewport
                 { id = UiId.VectorEditor VectorEditor.Types.LayersViewport, viewportHeight = Units.ui layersHeight }
                 (Ui.column 4 (List.map layerRow (List.reverse model.state.layers)))
-             , Ui.row 4
+            , Ui.row 4
                 [ Ui.button
                     { id = UiId.VectorEditor VectorEditor.Types.AddLayerButton, pad = Ui.padXY 8 3 }
                     (Ui.text "Add layer")
@@ -2013,67 +2029,87 @@ sidebar screen windowSize usages model =
                     { id = UiId.VectorEditor VectorEditor.Types.DuplicateButton, pad = Ui.padXY 8 3 }
                     (Ui.text "Duplicate")
                 ]
-             , Ui.text "Colour of the layer"
-             ]
+            , Ui.text "Colour of the layer"
+            ]
                 ++ colors
-                ++ [ Ui.lazy3 screen.lazyCache previews screen.uiScale model.iconSize (shownLayers windowSize model)
-                   , Ui.button
+                ++ [ Ui.button
                         { id = UiId.VectorEditor VectorEditor.Types.MirrorButton, pad = Ui.padXY 8 3 }
                         (Ui.text "Flip selected points")
                    ]
-                ++ (case usages of
-                        Just box ->
-                            [ Ui.text "Used in code", box ]
 
-                        Nothing ->
-                            []
-                   )
-            )
+        tab : VectorEditor.Types.Panel -> String -> Ui.RadioOption UiId
+        tab panel label =
+            { id = UiId.VectorEditor (VectorEditor.Types.PanelButton panel)
+            , isSelected = model.panel == panel
+            , label = Ui.text label
+            }
+
+        panelView : Ui.Element UiId
+        panelView =
+            case model.panel of
+                VectorEditor.Types.UsagesPanel ->
+                    Maybe.withDefault
+                        (Ui.column 0
+                            [ Ui.colorText Color.dimTextColor "Save the drawing to use it in"
+                            , Ui.colorText Color.dimTextColor "code."
+                            ]
+                        )
+                        usages
+
+                VectorEditor.Types.PreviewPanel ->
+                    Ui.lazy3 screen.lazyCache previews screen.uiScale model.iconSize (shownLayers windowSize model)
+
+                VectorEditor.Types.ModifiersPanel ->
+                    modifiersPanel model
+    in
+    Ui.columnFromTop
+        gap
+        (List.map Ui.fixed2 above
+            ++ [ Ui.columnFromTop
+                    0
+                    [ Ui.fixed2
+                        (Ui.tabRow (Ui.padXY 8 3)
+                            [ tab VectorEditor.Types.UsagesPanel "Usages"
+                            , tab VectorEditor.Types.PreviewPanel "Preview"
+                            , tab VectorEditor.Types.ModifiersPanel "Modifiers"
+                            ]
+                        )
+                    , Ui.tabViewport
+                        (Ui.padXY panelPad panelPad)
+                        (UiId.VectorEditor (VectorEditor.Types.PanelViewport model.panel))
+                        (Ui.fixed2 panelView)
+                    ]
+               ]
         )
+        { width = Just sidebarWidth, height = Just (Coord.yRaw (boxSize windowSize)) }
 
 
 {-| The current layer's modifiers, in the order they are applied, and buttons to add more.
 -}
-modifiersPanel : Coord Units.UiPixels -> Model -> Ui.Element UiId
-modifiersPanel box model =
+modifiersPanel : Model -> Ui.Element UiId
+modifiersPanel model =
     let
         ( _, layer ) =
             getLayer model.state
-
-        header : Ui.Element UiId
-        header =
-            Ui.column gap
-                [ Ui.text "Modifiers of the layer"
-                , Ui.row 4
-                    [ Ui.button
-                        { id = UiId.VectorEditor VectorEditor.Types.AddMirrorButton, pad = Ui.padXY 8 3 }
-                        (Ui.text "Add mirror")
-                    , Ui.button
-                        { id = UiId.VectorEditor VectorEditor.Types.AddCopiesButton, pad = Ui.padXY 8 3 }
-                        (Ui.text "Add copies")
-                    ]
-                ]
     in
-    Ui.left
-        (Units.ui sidebarWidth)
-        (Ui.column
-            gap
-            [ header
-            , Ui.viewport
-                { id = UiId.VectorEditor VectorEditor.Types.ModifiersViewport
-                , viewportHeight = Units.ui (max 1 (Coord.yRaw box - Coord.yRaw (Ui.size header) - gap))
-                }
-                (Ui.column gap
-                    (if List.isEmpty layer.modifiers then
-                        [ Ui.colorText Color.dimTextColor "Mirror or copy the shape."
-                        , Ui.colorText Color.dimTextColor "Applied from the top down."
-                        ]
-
-                     else
-                        List.indexedMap modifierView layer.modifiers
-                    )
-                )
+    Ui.column
+        gap
+        (Ui.row 4
+            [ Ui.button
+                { id = UiId.VectorEditor VectorEditor.Types.AddMirrorButton, pad = Ui.padXY 8 3 }
+                (Ui.text "Add mirror")
+            , Ui.button
+                { id = UiId.VectorEditor VectorEditor.Types.AddCopiesButton, pad = Ui.padXY 8 3 }
+                (Ui.text "Add copies")
             ]
+            :: (if List.isEmpty layer.modifiers then
+                    [ Ui.colorText Color.dimTextColor "Mirror or copy the layer's shape."
+                    , Ui.colorText Color.dimTextColor "Applied from the top down."
+                    ]
+
+                else
+                    List.indexedMap modifierView layer.modifiers
+               )
         )
 
 
@@ -2123,7 +2159,7 @@ modifierView place modifier =
     Ui.el
         { pad = Ui.padXY 4 4, style = Ui.defaultElBorderAndFill }
         (Ui.column 4
-            [ Ui.leftAndRight (Units.ui (sidebarWidth - 12))
+            [ Ui.leftAndRight (Units.ui (panelWidth - 12))
                 (Ui.checkbox
                     { id = UiId.VectorEditor (VectorEditor.Types.ModifierCheckbox index)
                     , pad = Ui.padXY 6 3
@@ -2293,8 +2329,7 @@ previews uiScale iconSize layers =
             Ui.row 4 [ before, picture (Quantity.unwrap (Sprite.lineHeight fontSize)), after ]
     in
     Ui.column gap
-        [ Ui.text "Preview"
-        , between Sprite.Small (Ui.text "Small") (Ui.text "text")
+        [ between Sprite.Small (Ui.text "Small") (Ui.text "text")
         , between Sprite.Big (Ui.bigText "Big") (Ui.bigText "text")
         , Ui.row 4 [ Ui.text "Tiled", Ui.radioRow (Ui.padXY 8 3) (List.map (iconSizeOption iconSize) iconSizes) ]
         , tiled iconSize (picture iconSize)
@@ -2312,7 +2347,7 @@ tiled : Int -> Ui.Element UiId -> Ui.Element UiId
 tiled size picture =
     let
         columns =
-            sidebarWidth // size
+            panelWidth // size
 
         rows =
             tiledHeight // size

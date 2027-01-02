@@ -1065,19 +1065,25 @@ view : Maybe Time.Posix -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view now windowSize model =
     App.smallWindow2
         "Music"
-        (case model.screen of
-            LibraryScreen ->
-                libraryView now model
+        (Ui.columnFromTop
+            0
+            [ tabs model
+            , Ui.tabSection (Ui.padXY 6 6)
+                (case model.screen of
+                    LibraryScreen ->
+                        libraryView now model
 
-            FindScreen ->
-                findView model
+                    FindScreen ->
+                        findView model
+                )
+            ]
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
 
 
 tabs : Model -> Ui.TargetSize -> Ui.Element UiId
 tabs model _ =
-    Ui.radioRow (Ui.padXY 8 2)
+    Ui.tabRow (Ui.padXY 8 2)
         [ { id = UiId.Music Music.Types.LibraryButton
           , isSelected = model.screen == LibraryScreen
           , label = Ui.text "Library"
@@ -1117,8 +1123,7 @@ libraryView now model =
     in
     Ui.columnFromTop
         gap
-        ([ tabs model
-         , \_ ->
+        ([ \_ ->
             Ui.row
                 gap
                 [ Ui.textInput { id = addressInputId, style = textInputStyle, isValid = True }
@@ -1246,8 +1251,7 @@ findView : Model -> Ui.TargetSize -> Ui.Element UiId
 findView model =
     Ui.columnFromTop
         gap
-        ([ tabs model
-         , \_ ->
+        ([ \_ ->
             Ui.row
                 gap
                 [ Ui.textInput { id = searchInputId, style = textInputStyle, isValid = True }

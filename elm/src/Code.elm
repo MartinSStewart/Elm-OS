@@ -63,6 +63,8 @@ module Code exposing
     , syncChanges
     , syncDeclarations
     , syncSearch
+    , tabPadding
+    , tabSectionPad
     , testFact
     , tokenText
     , typeCheckAnswer
@@ -5346,11 +5348,47 @@ lineHeight =
 
 
 {-| The window's height besides its lines of code: the pad, the title, the status
-line, the gap between them and the text box's own pad.
+line, the gap between them and the text box's own pad. Where the tabs show (not in a narrow
+window), the title's row is as tall as they are, and instead of a gap under it there is the
+tabs' section, with its pad and border.
 -}
-chrome : Int
-chrome =
-    2 * 8 + Quantity.unwrap (Sprite.lineHeight Sprite.Big) + lineHeight + 2 * 6 + 2 * 4 + 6
+chrome : Coord Units.UiPixels -> Int
+chrome windowSize =
+    if narrow windowSize then
+        2 * 8 + Quantity.unwrap (Sprite.lineHeight Sprite.Big) + lineHeight + 2 * 6 + 2 * 4 + 6
+
+    else
+        2
+            * 8
+            + max (Quantity.unwrap (Sprite.lineHeight Sprite.Big)) (lineHeight + tabPadding.top + tabPadding.bottom)
+            + lineHeight
+            + 6
+            + 2
+            * tabSectionInset
+            + 2
+            * 4
+            + 6
+
+
+{-| Around the names of the tabs that switch to the msgs (Replay.tabs).
+-}
+tabPadding : Ui.Padding
+tabPadding =
+    Ui.padXY 8 6
+
+
+{-| Between the border of the section under the tabs and what is in it.
+-}
+tabSectionPad : Int
+tabSectionPad =
+    6
+
+
+{-| `tabSectionPad` and the border.
+-}
+tabSectionInset : Int
+tabSectionInset =
+    tabSectionPad + 2
 
 
 {-| The space between the list of modules and what is beside it, and between the parts
@@ -5391,7 +5429,7 @@ style windowSize model =
                         0
 
                        else
-                        sidebarWidth + gap
+                        sidebarWidth + gap + 2 * tabSectionInset
                       )
                 )
     in
@@ -5431,7 +5469,7 @@ over and under the code.
 -}
 linesIn : Coord Units.UiPixels -> Int -> Int
 linesIn windowSize barHeight =
-    max 1 ((Coord.yRaw windowSize - chrome - barHeight) // lineHeight)
+    max 1 ((Coord.yRaw windowSize - chrome windowSize - barHeight) // lineHeight)
 
 
 {-| The window: the module's name and buttons, the code (or the list of modules, or the
@@ -5879,28 +5917,41 @@ view lazyCache tabs windowSize input moveTarget searchTyped tokenTyped running s
         content =
             Ui.column
                 6
-                [ Ui.leftAndRight (Units.ui (Coord.xRaw windowSize - 16))
-                    (if narrow windowSize then
-                        Ui.row 6
-                            [ Ui.checkbox
-                                { id = UiId.Code Code.Types.ModulesButton
-                                , pad = Ui.padXY 6 3
-                                , isChecked = modulesShown model
-                                }
-                                (Ui.text "Modules")
-                            , tabs.msgs
-                            , heading
-                            ]
+                [ if narrow windowSize then
+                    Ui.column 6 [ header, body ]
 
-                     else
-                        Ui.row 6 [ tabs.both, heading ]
-                    )
-                    (Ui.row 6 buttons)
-                , body
+                  else
+                    Ui.column 0
+                        [ header
+                        , Ui.tabSection
+                            (Ui.padXY tabSectionPad tabSectionPad)
+                            (Ui.fixed2 body)
+                            { width = Just (Coord.xRaw windowSize - 16), height = Nothing }
+                        ]
                 , Ui.customText
                     Sprite.Small
                     (fitSegments (Coord.xRaw windowSize - 16) (fileStatus ++ checkStatus ++ buildStatus))
                 ]
+
+        header : Ui.Element UiId
+        header =
+            Ui.leftAndRight (Units.ui (Coord.xRaw windowSize - 16))
+                (if narrow windowSize then
+                    Ui.row 6
+                        [ Ui.checkbox
+                            { id = UiId.Code Code.Types.ModulesButton
+                            , pad = Ui.padXY 6 3
+                            , isChecked = modulesShown model
+                            }
+                            (Ui.text "Modules")
+                        , tabs.msgs
+                        , heading
+                        ]
+
+                 else
+                    Ui.rowBottom 6 [ tabs.both, heading ]
+                )
+                (Ui.row 6 buttons)
 
         newAppButton : Ui.Element UiId
         newAppButton =

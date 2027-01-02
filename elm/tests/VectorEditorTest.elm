@@ -233,10 +233,10 @@ middle =
         height =
             List.range 0 999
                 |> List.filterMap
-                    (\y -> VectorEditor.onCanvas window VectorEditor.init (Coord.xy 696 y))
+                    (\y -> VectorEditor.onCanvas window VectorEditor.init (Coord.xy 819 y))
                 |> List.length
     in
-    Coord.xy 696 (height // 2)
+    Coord.xy 819 (height // 2)
 
 
 {-| Presses the left button at a place of the canvas, moves to another and lets go.

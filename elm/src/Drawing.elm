@@ -478,33 +478,30 @@ decodeLayers =
 
 
 {-| Where code uses a picture (`Code.drawingUsages`), one use to a line: a button that
-goes there, in a viewport `height` tall and `width` wide. Both editors show it.
+goes there. Both editors show it, in a viewport `width` wide.
 -}
 usagesList :
-    { viewport : id, button : Int -> id, width : Int, height : Int, found : List Code.Index.Usage }
+    { button : Int -> id, width : Int, found : List Code.Index.Usage }
     -> Ui.Element id
 usagesList config =
-    Ui.viewport
-        { id = config.viewport, viewportHeight = Units.ui config.height }
-        (Ui.column 4
-            (if List.isEmpty config.found then
-                [ Ui.colorText Color.dimTextColor "Not used in code" ]
+    Ui.column 4
+        (if List.isEmpty config.found then
+            [ Ui.colorText Color.dimTextColor "Not used in code" ]
 
-             else
-                List.indexedMap
-                    (\index usage ->
-                        Ui.button { id = config.button index, pad = Ui.padXY 8 3 }
-                            (Ui.text
-                                (Sprite.ellipsis
-                                    Sprite.Small
-                                    (Sprite.Sans Sprite.Regular)
-                                    (Units.ui (config.width - 24))
-                                    (usage.module_ ++ ":" ++ String.fromInt (usage.line + 1) ++ "  " ++ usage.text)
-                                )
+         else
+            List.indexedMap
+                (\index usage ->
+                    Ui.button { id = config.button index, pad = Ui.padXY 8 3 }
+                        (Ui.text
+                            (Sprite.ellipsis
+                                Sprite.Small
+                                (Sprite.Sans Sprite.Regular)
+                                (Units.ui (config.width - 24))
+                                (usage.module_ ++ ":" ++ String.fromInt (usage.line + 1) ++ "  " ++ usage.text)
                             )
-                    )
-                    config.found
-            )
+                        )
+                )
+                config.found
         )
 
 

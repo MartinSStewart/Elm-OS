@@ -6253,14 +6253,7 @@ openUsage kind index model =
 usagesBox : Drawing.Kind -> String -> Code.Types.Files -> Ui.Element UiId
 usagesBox kind name files =
     Drawing.usagesList
-        { viewport =
-            case kind of
-                Drawing.Painted ->
-                    UiId.Paint Paint.Types.UsagesViewport
-
-                Drawing.Vector ->
-                    UiId.VectorEditor VectorEditor.Types.UsagesViewport
-        , button =
+        { button =
             \index ->
                 case kind of
                     Drawing.Painted ->
@@ -6274,8 +6267,7 @@ usagesBox kind name files =
                     Paint.sidebarWidth
 
                 Drawing.Vector ->
-                    VectorEditor.sidebarWidth
-        , height = 90
+                    VectorEditor.panelWidth
         , found = Code.drawingUsages (Drawing.identifier name) files
         }
 
